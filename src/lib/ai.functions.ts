@@ -1,0 +1,84 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { CREATOR_ROBLOX_ID } from "./ranks";
+import { runAdminAi, runMemberAi } from "./ai.server";
+
+const TurnSchema = z.object({
+  role: z.enum(["user", "model"]),
+  text: z.string().min(1).max(4000),
+});
+
+/** IA dos Membros: estritamente texto, sem anexos e sem geração de imagens. */
+export const askMemberAi = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        message: z.string().trim().min(1).max(2000),
+        history: z.array(TurnSchema).max(16).default([]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return runMemberAi({
+      message: data.message,
+      history: data.history,
+    });
+  });
+
+const AttachmentSchema = z.object({
+  name: z.string().min(1).max(120),
+  mimeType: z
+    .string()
+    .refine(
+      (m) => m.startsWith("image/") || m.startsWith("video/"),
+      "Apenas imagens e vídeos são suportados na IA Administrativa.",
+    ),
+  dataBase64: z.string().min(4).max(8_000_000),
+});
+
+/** IA Administrativa: restrita a Admin, HeadAdmin, Sub-Creator e Creator. */
+export const askAdminAi = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        message: z.string().trim().min(1).max(4000),
+        history: z.array(TurnSchema).max(16).default([]),
+        attachments: z.array(AttachmentSchema).max(3).default([]),
+        generateArt: z.boolean().default(false),
+        callerUserId: z.string().min(1),
+        callerRobloxId: z.number().nullable().default(null),
+        callerRank: z.string().default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const isCreator = data.callerRobloxId === CREATOR_ROBLOX_ID;
+    const isStaffRank =
+      data.callerRank === "Creator" ||
+      data.callerRank === "Sub-Creator" ||
+      data.callerRank === "HeadAdmin";
+
+    if (
+      !isCreator &&
+      !isStaffRank &&
+      process.env["SUPABASE_URL"] &&
+      process.env["SUPABASE_SERVICE_ROLE_KEY"]
+    ) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: roles } = await supabaseAdmin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", data.callerUserId)
+        .in("role", ["admin", "owner"]);
+      if (!roles || roles.length === 0) {
+        throw new Error("Acesso negado: a IA Administrativa é exclusiva para Admins e Creator.");
+      }
+    }
+
+    return runAdminAi({
+      message: data.message,
+      history: data.history,
+      attachments: data.attachments,
+      generateArt: data.generateArt,
+    });
+  });

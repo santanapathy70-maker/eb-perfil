@@ -1,0 +1,6 @@
+{
+  "name": "EB Perfil",
+  "description": "Ficha, treinos, patentes, loja e gerenciamento militar do EB Emperor (Grupo Roblox 739314350).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

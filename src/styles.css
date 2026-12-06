@@ -1,0 +1,562 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * - Keep every @import in this top block, above @theme and the rest of the file. Install an
+ *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
+ *   build resolves @import from the filesystem. Load those with a <link> in the head() of
+ *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design system definition.
+ *
+ * The design lives in this file: oklch color tokens on the shadcn variables
+ * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
+ * new tokens as needed, font tokens, and custom styles and animations.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ *
+ * The :root and .dark blocks define the actual color values using oklch.
+ * All colors MUST use oklch format.
+ *
+ * To add a new semantic color:
+ * 1. Add the variable to :root (light value) and .dark (dark value)
+ * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ */
+
+@theme inline {
+  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-discord: var(--discord);
+  --color-online: var(--online);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  color-scheme: dark;
+  --radius: 0.75rem;
+  --background: oklch(0.204 0.022 152.6);
+  --foreground: oklch(0.94 0.013 130.8);
+  --card: oklch(0.262 0.032 153);
+  --card-foreground: oklch(0.94 0.013 130.8);
+  --popover: oklch(0.262 0.032 153);
+  --popover-foreground: oklch(0.94 0.013 130.8);
+  --primary: oklch(0.769 0.165 70.1);
+  --primary-foreground: oklch(0.204 0.022 152.6);
+  --secondary: oklch(0.319 0.036 153.5);
+  --secondary-foreground: oklch(0.94 0.013 130.8);
+  --muted: oklch(0.299 0.036 153.3);
+  --muted-foreground: oklch(0.722 0.026 147.2);
+  --accent: oklch(0.319 0.036 153.5);
+  --accent-foreground: oklch(0.94 0.013 130.8);
+  --destructive: oklch(0.65 0.2 25);
+  --destructive-foreground: oklch(0.98 0.005 130);
+  --border: oklch(0.361 0.042 153.1 / 70%);
+  --input: oklch(0.361 0.042 153.1);
+  --ring: oklch(0.769 0.165 70.1);
+  --chart-1: oklch(0.769 0.165 70.1);
+  --chart-2: oklch(0.7 0.12 150);
+  --chart-3: oklch(0.6 0.08 130);
+  --chart-4: oklch(0.85 0.12 90);
+  --chart-5: oklch(0.55 0.06 160);
+  --sidebar: oklch(0.262 0.032 153);
+  --sidebar-foreground: oklch(0.94 0.013 130.8);
+  --sidebar-primary: oklch(0.769 0.165 70.1);
+  --sidebar-primary-foreground: oklch(0.204 0.022 152.6);
+  --sidebar-accent: oklch(0.319 0.036 153.5);
+  --sidebar-accent-foreground: oklch(0.94 0.013 130.8);
+  --sidebar-border: oklch(0.361 0.042 153.1 / 70%);
+  --sidebar-ring: oklch(0.769 0.165 70.1);
+  /* Division badge colors, one per family of divisions */
+  --division-arma: oklch(0.78 0.13 130);
+  --division-servico: oklch(0.8 0.08 220);
+  --division-terreno: oklch(0.76 0.16 150);
+  --division-movel: oklch(0.8 0.11 200);
+  --division-tech: oklch(0.74 0.14 300);
+  --division-guarda: oklch(0.74 0.16 25);
+  --division-elite: oklch(0.84 0.15 88);
+  --online: oklch(0.8 0.2 145);
+  /* Avatar frame colors */
+  --frame-ferro: oklch(0.62 0.01 250);
+  --frame-camuflagem: oklch(0.6 0.11 135);
+  --frame-aco: oklch(0.72 0.06 240);
+  --frame-ouro: oklch(0.84 0.15 88);
+  --frame-fogo: oklch(0.68 0.21 35);
+  --frame-aura: oklch(0.72 0.19 310);
+  /* Profile tag colors */
+  --discord: oklch(0.72 0.14 275);
+  --tag-veterano: oklch(0.78 0.08 130);
+  --tag-atirador: oklch(0.74 0.16 25);
+  --tag-estrategista: oklch(0.78 0.11 220);
+  --tag-lenda: oklch(0.84 0.15 88);
+  --tag-elite: oklch(0.76 0.17 310);
+  --tag-creator: oklch(0.86 0.17 85);
+  --tag-subcreator: oklch(0.8 0.14 75);
+  --tag-zio: oklch(0.82 0.18 55);
+  --tag-headadmin: oklch(0.72 0.19 25);
+  --tag-vip: oklch(0.85 0.16 90);
+  --tag-instrutor: oklch(0.76 0.14 145);
+  --frame-vip: oklch(0.86 0.16 86);
+  --frame-zio: oklch(0.78 0.19 52);
+}
+
+/* Moldura em volta da foto do boneco: o fundo do contêiner aparece como borda. */
+.avatar-frame {
+  padding: 4px;
+  border-radius: 1rem;
+  background: var(--border);
+}
+.avatar-frame-ferro {
+  background: linear-gradient(135deg, var(--frame-ferro), var(--muted), var(--frame-ferro));
+}
+.avatar-frame-camuflagem {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--frame-camuflagem) 0 8px,
+    var(--muted) 8px 14px,
+    var(--background) 14px 18px
+  );
+}
+.avatar-frame-aco {
+  background: linear-gradient(160deg, var(--foreground), var(--frame-aco) 45%, var(--muted));
+  box-shadow: 0 0 0 1px var(--frame-aco);
+}
+.avatar-frame-ouro {
+  background: linear-gradient(135deg, var(--frame-ouro), var(--primary), var(--frame-ouro));
+  box-shadow: 0 0 12px -2px var(--frame-ouro);
+}
+.avatar-frame-fogo {
+  background: linear-gradient(0deg, var(--frame-fogo), var(--primary), var(--frame-ouro));
+  box-shadow: 0 0 16px -2px var(--frame-fogo);
+}
+.avatar-frame-aura {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    var(--frame-aura),
+    var(--frame-ouro),
+    var(--frame-aco),
+    var(--frame-aura)
+  );
+  box-shadow: 0 0 20px -2px var(--frame-aura);
+  animation: aura-spin 6s linear infinite;
+}
+.avatar-frame-vip-dourada {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    var(--frame-vip),
+    oklch(0.95 0.1 95),
+    var(--primary),
+    var(--frame-vip)
+  );
+  box-shadow: 0 0 22px -2px var(--frame-vip);
+  animation: aura-spin 4.5s linear infinite;
+}
+.avatar-frame-zio-secreta {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    var(--frame-zio),
+    oklch(0.18 0.02 150),
+    var(--frame-ouro),
+    oklch(0.18 0.02 150),
+    var(--frame-zio)
+  );
+  box-shadow: 0 0 26px -1px var(--frame-zio);
+  animation: aura-spin 3.5s linear infinite;
+}
+@property --aura-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes aura-spin {
+  to {
+    --aura-angle: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar-frame-aura,
+  .avatar-frame-vip-dourada,
+  .avatar-frame-zio-secreta {
+    animation: none;
+  }
+}
+
+/* Brilho tático nos botões principais */
+.btn-glow {
+  transition:
+    transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.2s ease;
+}
+.btn-glow:hover:not(:disabled) {
+  box-shadow: 0 0 18px -4px color-mix(in oklab, var(--primary) 70%, transparent);
+}
+.btn-glow:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Confetes dourados em queda livre por toda a tela */
+@keyframes confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 40px), var(--ty, 105vh), 0) rotate(var(--rot, 620deg))
+      scale(0.65);
+  }
+}
+.confetti-piece {
+  position: fixed;
+  top: -18px;
+  will-change: transform, opacity;
+  animation: confetti-fall 2.2s cubic-bezier(0.15, 0.85, 0.35, 1) forwards;
+}
+
+@keyframes bulb-blink {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+.roulette-bulb {
+  animation: bulb-blink 0.9s ease-in-out infinite;
+}
+
+/* Entrada suave ao trocar de aba ou abrir um bloco. */
+@utility animate-fade-in {
+  animation: fade-in 0.3s ease-out both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Entrada em cascata para cartões e listas */
+.animate-cascade {
+  animation: cascade-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 55ms);
+}
+@keyframes cascade-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Brilho metálico passando por patentes altas, VIP e exclusivas */
+.rank-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(
+    110deg,
+    currentColor 0%,
+    currentColor 38%,
+    oklch(0.97 0.08 92) 50%,
+    currentColor 62%,
+    currentColor 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: metallic-sweep 3.4s linear infinite;
+}
+.badge-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.badge-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 240, 190, 0.28) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-150%, 0, 0);
+  animation: badge-glint 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes metallic-sweep {
+  0% {
+    background-position: 120% 50%;
+  }
+  100% {
+    background-position: -120% 50%;
+  }
+}
+@keyframes badge-glint {
+  0%,
+  55% {
+    transform: translate3d(-150%, 0, 0);
+  }
+  100% {
+    transform: translate3d(320%, 0, 0);
+  }
+}
+
+/* Pulso leve em notificações e recompensas disponíveis */
+.icon-pulse {
+  animation: icon-pulse 1.8s ease-in-out infinite;
+}
+@keyframes icon-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  50% {
+    transform: scale(1.1);
+    filter: drop-shadow(0 0 8px color-mix(in oklab, var(--primary) 75%, transparent));
+  }
+}
+
+/* Banners animados de perfil (GPU/CSS leve) */
+.profile-banner-base {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.profile-banner-base::after {
+  content: "";
+  position: absolute;
+  inset: -40% -60%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 232, 165, 0.14) 50%,
+    transparent 65%
+  );
+  transform: translate3d(-45%, 0, 0);
+  animation: banner-sheen 5.5s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes banner-sheen {
+  0%,
+  35% {
+    transform: translate3d(-45%, 0, 0);
+  }
+  100% {
+    transform: translate3d(55%, 0, 0);
+  }
+}
+@keyframes banner-gradient-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.banner-tatico-noturno {
+  background: linear-gradient(
+    125deg,
+    oklch(0.18 0.04 160),
+    oklch(0.28 0.09 152),
+    oklch(0.17 0.03 195),
+    oklch(0.32 0.1 148)
+  );
+  background-size: 260% 260%;
+  animation: banner-gradient-flow 9s ease infinite;
+}
+
+.banner-ouro-imperial {
+  background: linear-gradient(
+    120deg,
+    oklch(0.24 0.05 72),
+    oklch(0.55 0.15 76),
+    oklch(0.28 0.07 65),
+    oklch(0.72 0.16 84)
+  );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 6.5s ease infinite;
+}
+
+.banner-fogo-combate {
+  background: linear-gradient(
+    125deg,
+    oklch(0.22 0.08 25),
+    oklch(0.48 0.2 35),
+    oklch(0.62 0.18 60),
+    oklch(0.25 0.09 20)
+  );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 5.5s ease infinite;
+}
+
+.banner-relampago-elite {
+  background: linear-gradient(
+    130deg,
+    oklch(0.18 0.05 250),
+    oklch(0.38 0.14 235),
+    oklch(0.66 0.16 82),
+    oklch(0.2 0.06 260)
+  );
+  background-size: 300% 300%;
+  animation: banner-gradient-flow 5s ease infinite;
+}
+
+.banner-alto-comando {
+  background: linear-gradient(
+    120deg,
+    oklch(0.2 0.04 148),
+    oklch(0.62 0.16 82),
+    oklch(0.25 0.06 75),
+    oklch(0.78 0.17 86),
+    oklch(0.2 0.04 148)
+  );
+  background-size: 320% 320%;
+  animation: banner-gradient-flow 5.8s ease infinite;
+}
+
+.banner-zio-secreto {
+  background: linear-gradient(
+    120deg,
+    oklch(0.14 0.02 150),
+    oklch(0.48 0.18 52),
+    oklch(0.16 0.03 30),
+    oklch(0.76 0.18 82),
+    oklch(0.14 0.02 150)
+  );
+  background-size: 340% 340%;
+  animation: banner-gradient-flow 4.5s ease infinite;
+}
+
+/* Splash de entrada (1,3s): brilho dourado sobre o verde-oliva. */
+.splash {
+  background: radial-gradient(
+    circle at 50% 40%,
+    color-mix(in oklab, var(--primary) 26%, var(--background)),
+    var(--background) 68%
+  );
+}
+.splash-crest {
+  animation:
+    splash-zoom 0.65s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    splash-glow 1.4s ease-in-out infinite;
+}
+@keyframes splash-zoom {
+  from {
+    opacity: 0;
+    transform: scale(0.68);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes splash-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 8px color-mix(in oklab, var(--primary) 50%, transparent));
+  }
+  50% {
+    filter: drop-shadow(0 0 24px var(--primary));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-crest,
+  .animate-fade-in,
+  .animate-cascade,
+  .rank-shimmer,
+  .badge-shimmer::after,
+  .icon-pulse,
+  .profile-banner-base,
+  .profile-banner-base::after,
+  .banner-tatico-noturno,
+  .banner-ouro-imperial,
+  .banner-fogo-combate,
+  .banner-relampago-elite,
+  .banner-alto-comando,
+  .banner-zio-secreto {
+    animation: none;
+  }
+  .rank-shimmer {
+    background-image: none;
+    color: inherit;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+  }
+}

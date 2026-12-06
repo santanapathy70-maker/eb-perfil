@@ -1,0 +1,454 @@
+import { queryOptions } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { CREATOR_ROBLOX_ID, isOfficer } from "@/lib/ranks";
+import { getAvatarUrl } from "@/lib/roblox.functions";
+import type {
+  AuditLogEntry,
+  CommunityChatMessage,
+  CommunityEvent,
+  EventShopItem,
+  SupportTicket,
+  TradeOffer,
+} from "@/lib/app-types";
+import { actionError } from "@/lib/shop";
+
+export async function rpcCall<T = unknown>(
+  fn: string,
+  args?: Record<string, unknown>,
+  fallbackError = "Não foi possível concluir a ação.",
+): Promise<T> {
+  const client = supabase as unknown as {
+    rpc: (
+      name: string,
+      params?: Record<string, unknown>,
+    ) => Promise<{ data: T; error: { code?: string; message: string } | null }>;
+  };
+  const { data, error } = await client.rpc(fn, args);
+  if (error) throw actionError(error, fallbackError);
+  return data;
+}
+
+async function fetchMe() {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Sessão expirada. Entre novamente.");
+  const [profileRes, rolesRes, attendanceRes] = await Promise.all([
+    supabase.from("profiles").select("*").eq("id", user.id).single(),
+    supabase.from("user_roles").select("role").eq("user_id", user.id),
+    supabase
+      .from("training_attendance")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id),
+  ]);
+  if (profileRes.error) throw profileRes.error;
+  if (rolesRes.error) throw rolesRes.error;
+  const profile = profileRes.data;
+  const isCreator = profile.roblox_id === CREATOR_ROBLOX_ID;
+  const isInstructor = isCreator || rolesRes.data.some((r) => r.role === "instructor");
+  const isOwner = isCreator || rolesRes.data.some((r) => r.role === "owner");
+  const hasStaffRank =
+    profile.rank === "HeadAdmin" || profile.rank === "Sub-Creator" || profile.rank === "Creator";
+  return {
+    id: user.id,
+    email: user.email ?? "",
+    profile,
+    isCreator,
+    isInstructor,
+    isOwner,
+    // Aba Admin & Cofre: Creator, Sub-Creator, HeadAdmin e Admins adicionados.
+    isAdmin: isOwner || hasStaffRank || rolesRes.data.some((r) => r.role === "admin"),
+    // Instrutores, oficiais (2º Tenente+) e staff registram promoções e divisões.
+    canRegister: isInstructor || isOfficer(profile.rank),
+    attendanceCount: attendanceRes.count ?? 0,
+  };
+}
+export type Me = Awaited<ReturnType<typeof fetchMe>>;
+export const meQuery = queryOptions({ queryKey: ["me"], queryFn: fetchMe });
+
+async function fetchTrainings() {
+  const since = new Date(Date.now() - 2 * 3_600_000).toISOString();
+  const { data, error } = await supabase
+    .from("trainings")
+    .select(
+      "id, title, location, starts_at, created_by, profiles(nick), training_attendance(user_id)",
+    )
+    .gte("starts_at", since)
+    .order("starts_at");
+  if (error) throw error;
+  return data;
+}
+export type Training = Awaited<ReturnType<typeof fetchTrainings>>[number];
+export const trainingsQuery = queryOptions({ queryKey: ["trainings"], queryFn: fetchTrainings });
+
+const PROMOTION_FIELDS =
+  "id, kind, player_nick, player_id, old_rank, new_rank, old_division, new_division, reason, proof_path, created_at, instructor:profiles!promotions_instructor_id_fkey(nick)";
+
+async function fetchPromotions() {
+  const { data, error } = await supabase
+    .from("promotions")
+    .select(PROMOTION_FIELDS)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return data;
+}
+export type Promotion = Awaited<ReturnType<typeof fetchPromotions>>[number];
+export const promotionsQuery = queryOptions({ queryKey: ["promotions"], queryFn: fetchPromotions });
+
+export const myPromotionsQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ["promotions", "mine", userId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("promotions")
+        .select(PROMOTION_FIELDS)
+        .eq("player_id", userId)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+
+export const membersQuery = queryOptions({
+  queryKey: ["members"],
+  queryFn: async () => {
+    const [profiles, roles] = await Promise.all([
+      supabase.from("profiles").select("id, nick, rank").order("nick"),
+      supabase.from("user_roles").select("user_id, role"),
+    ]);
+    if (profiles.error) throw profiles.error;
+    if (roles.error) throw roles.error;
+    const instructors = new Set(
+      roles.data.filter((r) => r.role === "instructor").map((r) => r.user_id),
+    );
+    return profiles.data.map((p) => ({ ...p, isInstructor: instructors.has(p.id) }));
+  },
+});
+
+const DIRECTORY_FIELDS =
+  "id, nick, war_name, display_name, rank, rank_since, division, group_role, roblox_id, equipped_frame, equipped_tag, discord_username, created_at, extra_data";
+
+// Aba Militares: só os dados públicos da ficha (sem moedas, giros ou pedidos).
+async function fetchDirectory() {
+  const { data, error } = await supabase.from("profiles").select(DIRECTORY_FIELDS).order("nick");
+  if (error) throw error;
+  return data;
+}
+export type DirectoryMember = Awaited<ReturnType<typeof fetchDirectory>>[number];
+export const directoryQuery = queryOptions({
+  queryKey: ["members", "directory"],
+  queryFn: fetchDirectory,
+  refetchInterval: 60_000,
+});
+
+async function fetchAvisos() {
+  const { data, error } = await supabase
+    .from("avisos_eb")
+    .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+    .eq("tipo", "aviso")
+    .order("criado_em", { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return data;
+}
+export const avisosQuery = queryOptions({ queryKey: ["avisos"], queryFn: fetchAvisos });
+
+export const avatarQuery = (robloxId: number | null) =>
+  queryOptions({
+    queryKey: ["avatar", robloxId],
+    queryFn: () => (robloxId ? getAvatarUrl({ data: { robloxId } }) : null),
+    staleTime: 3_600_000,
+  });
+
+function must<T>(res: { data: T | null; error: { message: string } | null }): T {
+  if (res.error || res.data === null) throw new Error(res.error?.message ?? "Sem dados");
+  return res.data;
+}
+
+async function fetchEventShopItems(): Promise<EventShopItem[]> {
+  const { data, error } = await supabase
+    .from("avisos_eb")
+    .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+    .eq("tipo", "event_shop")
+    .order("criado_em", { ascending: false });
+  if (error) throw error;
+  return data.map((row) => {
+    const d = (row.dados ?? {}) as Record<string, unknown>;
+    return {
+      id: row.id,
+      title: String(d["title"] ?? row.titulo),
+      description: String(d["description"] ?? row.mensagem),
+      priceCoins: Number(d["priceCoins"] ?? 5000),
+      rewardType: (d["rewardType"] as EventShopItem["rewardType"]) ?? "tag",
+      rewardValue: String(d["rewardValue"] ?? ""),
+      createdBy: String(d["createdBy"] ?? row.autor_nick),
+      createdAt: String(d["createdAt"] ?? row.criado_em),
+    };
+  });
+}
+export const eventShopQuery = queryOptions({
+  queryKey: ["event-shop"],
+  queryFn: fetchEventShopItems,
+});
+
+async function fetchShop() {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Sessão expirada. Entre novamente.");
+  const [settings, items, owned, products, prizes, orders, eventItems] = await Promise.all([
+    supabase.from("app_settings").select("coin_discount, vip_discount").single(),
+    supabase.from("shop_items").select("id, kind, name, price").order("sort"),
+    supabase.from("user_items").select("item_id"),
+    supabase
+      .from("vip_products")
+      .select("id, kind, name, description, price_cents, spins")
+      .order("sort"),
+    supabase.from("roulette_prizes").select("rank, tier, weight"),
+    supabase
+      .from("pix_orders")
+      .select("id, product_name, division, amount_cents, status, created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(20),
+    fetchEventShopItems(),
+  ]);
+  return {
+    settings: must(settings),
+    items: must(items),
+    owned: must(owned).map((o) => o.item_id),
+    products: must(products),
+    prizes: must(prizes),
+    orders: must(orders),
+    eventItems,
+  };
+}
+export type Shop = Awaited<ReturnType<typeof fetchShop>>;
+export type VipProduct = Shop["products"][number];
+export const shopQuery = queryOptions({ queryKey: ["shop"], queryFn: fetchShop });
+
+function parseTickets(
+  rows: Array<{
+    id: string;
+    titulo: string;
+    mensagem: string;
+    categoria: string;
+    autor_nick: string;
+    criado_em: string;
+    dados: unknown;
+  }>,
+): SupportTicket[] {
+  return rows.map((row) => {
+    const d = (row.dados ?? {}) as Record<string, unknown>;
+    return {
+      id: row.id,
+      userId: String(d["userId"] ?? ""),
+      userNick: String(d["userNick"] ?? row.autor_nick),
+      category: (d["category"] as SupportTicket["category"]) ?? "Dúvidas",
+      subject: String(d["subject"] ?? row.titulo),
+      message: String(d["message"] ?? row.mensagem),
+      proofUrl: typeof d["proofUrl"] === "string" ? d["proofUrl"] : null,
+      status: (d["status"] as SupportTicket["status"]) ?? "aberto",
+      replies: Array.isArray(d["replies"]) ? (d["replies"] as SupportTicket["replies"]) : [],
+      createdAt: String(d["createdAt"] ?? row.criado_em),
+      updatedAt: String(d["updatedAt"] ?? row.criado_em),
+    };
+  });
+}
+
+export const supportTicketsQuery = queryOptions({
+  queryKey: ["support-tickets"],
+  queryFn: async (): Promise<SupportTicket[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+      .eq("tipo", "ticket")
+      .order("criado_em", { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    return parseTickets(data);
+  },
+});
+
+export const communityChatQuery = queryOptions({
+  queryKey: ["community-chat"],
+  queryFn: async (): Promise<CommunityChatMessage[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, mensagem, autor_nick, criado_em, dados")
+      .eq("tipo", "community_chat")
+      .order("criado_em", { ascending: false })
+      .limit(80);
+    if (error) throw error;
+    return data
+      .map((row) => {
+        const d = (row.dados ?? {}) as Record<string, unknown>;
+        return {
+          id: row.id,
+          userId: String(d["userId"] ?? ""),
+          nick: String(d["nick"] ?? row.autor_nick),
+          rank: String(d["rank"] ?? "Militar"),
+          equippedTag: typeof d["equippedTag"] === "string" ? d["equippedTag"] : null,
+          equippedFrame: typeof d["equippedFrame"] === "string" ? d["equippedFrame"] : null,
+          message: String(d["message"] ?? row.mensagem),
+          createdAt: String(d["createdAt"] ?? row.criado_em),
+        };
+      })
+      .reverse();
+  },
+  refetchInterval: 10_000,
+});
+
+export const communityEventsQuery = queryOptions({
+  queryKey: ["community-events"],
+  queryFn: async (): Promise<CommunityEvent[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+      .eq("tipo", "community_event")
+      .order("criado_em", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    return data.map((row) => {
+      const d = (row.dados ?? {}) as Record<string, unknown>;
+      return {
+        id: row.id,
+        title: row.titulo,
+        description: row.mensagem,
+        location: String(d["location"] ?? "Quartel General"),
+        category: String(d["category"] ?? row.categoria),
+        startsAt: String(d["startsAt"] ?? row.criado_em),
+        authorNick: row.autor_nick,
+        createdAt: row.criado_em,
+      };
+    });
+  },
+});
+
+export const tradeOffersQuery = queryOptions({
+  queryKey: ["trade-offers"],
+  queryFn: async (): Promise<TradeOffer[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, autor_nick, criado_em, dados")
+      .eq("tipo", "trade_offer")
+      .order("criado_em", { ascending: false })
+      .limit(60);
+    if (error) throw error;
+    return data.map((row) => {
+      const d = (row.dados ?? {}) as Record<string, unknown>;
+      return {
+        id: row.id,
+        fromUserId: String(d["fromUserId"] ?? ""),
+        fromNick: String(d["fromNick"] ?? row.autor_nick),
+        offerCoins: Number(d["offerCoins"] ?? 0),
+        offerItemId: typeof d["offerItemId"] === "string" ? d["offerItemId"] : null,
+        requestCoins: Number(d["requestCoins"] ?? 0),
+        requestItemId: typeof d["requestItemId"] === "string" ? d["requestItemId"] : null,
+        note: String(d["note"] ?? ""),
+        status: (d["status"] as TradeOffer["status"]) ?? "open",
+        acceptedByNick: typeof d["acceptedByNick"] === "string" ? d["acceptedByNick"] : null,
+        createdAt: String(d["createdAt"] ?? row.criado_em),
+      };
+    });
+  },
+});
+
+export const auditLogsQuery = queryOptions({
+  queryKey: ["audit-logs"],
+  queryFn: async (): Promise<AuditLogEntry[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+      .eq("tipo", "audit_log")
+      .order("criado_em", { ascending: false })
+      .limit(150);
+    if (error) throw error;
+    return data.map((row) => {
+      const d = (row.dados ?? {}) as Record<string, unknown>;
+      return {
+        id: row.id,
+        actorId: String(d["actorId"] ?? ""),
+        actorNick: String(d["actorNick"] ?? row.autor_nick),
+        action: String(d["action"] ?? row.titulo),
+        target: String(d["target"] ?? ""),
+        details: String(d["details"] ?? row.mensagem),
+        createdAt: String(d["createdAt"] ?? row.criado_em),
+      };
+    });
+  },
+});
+
+async function fetchAdmin() {
+  const [settings, orders, ledger, codes, members, roles, eventItems, ticketsRes, auditRes] =
+    await Promise.all([
+      supabase.from("app_settings").select("coin_discount, vip_discount").single(),
+      supabase
+        .from("pix_orders")
+        .select(
+          "id, product_name, division, amount_cents, discount_pct, proof_path, created_at, buyer:profiles!pix_orders_user_id_fkey(nick)",
+        )
+        .eq("status", "pending")
+        .order("created_at"),
+      supabase
+        .from("bank_ledger")
+        .select("id, kind, amount_cents, note, created_at")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("promo_codes")
+        .select("id, code, reward_kind, coins, max_uses, uses")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("profiles")
+        .select("id, nick, rank, coins, roblox_id, banned, cdp_cleared, extra_data")
+        .order("nick"),
+      supabase.from("user_roles").select("user_id, role").in("role", ["admin", "owner"]),
+      fetchEventShopItems(),
+      supabase
+        .from("avisos_eb")
+        .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+        .eq("tipo", "ticket")
+        .order("criado_em", { ascending: false })
+        .limit(100),
+      supabase
+        .from("avisos_eb")
+        .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+        .eq("tipo", "audit_log")
+        .order("criado_em", { ascending: false })
+        .limit(150),
+    ]);
+  const roleRows = must(roles);
+  // Creator (5858801016) nunca exibe nem salva tag "admin" no perfil.
+  const roleOf = (id: string, robloxId: number | null) =>
+    robloxId === CREATOR_ROBLOX_ID || roleRows.some((r) => r.user_id === id && r.role === "owner")
+      ? ("owner" as const)
+      : roleRows.some((r) => r.user_id === id && r.role === "admin")
+        ? ("admin" as const)
+        : null;
+  const tickets = parseTickets(must(ticketsRes));
+  const auditLogs: AuditLogEntry[] = must(auditRes).map((row) => {
+    const d = (row.dados ?? {}) as Record<string, unknown>;
+    return {
+      id: row.id,
+      actorId: String(d["actorId"] ?? ""),
+      actorNick: String(d["actorNick"] ?? row.autor_nick),
+      action: String(d["action"] ?? row.titulo),
+      target: String(d["target"] ?? ""),
+      details: String(d["details"] ?? row.mensagem),
+      createdAt: String(d["createdAt"] ?? row.criado_em),
+    };
+  });
+  return {
+    settings: must(settings),
+    orders: must(orders),
+    ledger: must(ledger),
+    codes: must(codes),
+    members: must(members).map((m) => ({ ...m, adminRole: roleOf(m.id, m.roblox_id) })),
+    eventItems,
+    tickets,
+    auditLogs,
+  };
+}
+export type AdminData = Awaited<ReturnType<typeof fetchAdmin>>;
+export const adminQuery = queryOptions({ queryKey: ["admin"], queryFn: fetchAdmin });

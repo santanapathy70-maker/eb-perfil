@@ -1,0 +1,185 @@
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { ArrowLeft, Award, Layers } from "lucide-react";
+
+import { directoryQuery, meQuery } from "@/lib/queries";
+import { divisionInfo } from "@/lib/divisions";
+import { syncedDiscordRole } from "@/lib/discord";
+import {
+  TRAINING_STATUS_LABEL,
+  isHighOrSpecialRank,
+  readMedalsFromExtra,
+  readSlotsFromExtra,
+  syncTrainingStatusForRank,
+  visibleRankLabel,
+} from "@/lib/ranks";
+import { parseExtraData } from "@/lib/app-types";
+import { formatDate } from "@/lib/format";
+import { DiscordBadge, MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { ProfileBanner } from "@/components/profile-banner";
+import { PageHeader } from "@/components/brand";
+import { DivisionBadge } from "@/components/division-badge";
+import { EmptyState, RouteError } from "@/components/states";
+
+export const Route = createFileRoute("/_authenticated/militares/$id")({
+  head: () => ({
+    meta: [
+      { title: "Ficha do militar — EB Perfil" },
+      { name: "description", content: "Ficha pública de um militar do EB Emperor." },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  loader: async ({ context, params }) => {
+    const [members] = await Promise.all([
+      context.queryClient.ensureQueryData(directoryQuery),
+      context.queryClient.ensureQueryData(meQuery),
+    ]);
+    if (!members.some((m) => m.id === params.id)) throw notFound();
+  },
+  component: FichaPage,
+  errorComponent: RouteError,
+  notFoundComponent: () => (
+    <>
+      <BackLink />
+      <EmptyState>Militar não encontrado.</EmptyState>
+    </>
+  ),
+});
+
+function BackLink() {
+  return (
+    <Link
+      to="/militares"
+      search={{ q: "" }}
+      className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-primary"
+    >
+      <ArrowLeft className="size-4" /> Militares
+    </Link>
+  );
+}
+
+// Ficha de outro militar: somente leitura, sem moedas, giros, pedidos ou botões de edição.
+function FichaPage() {
+  const { id } = Route.useParams();
+  const { data: members } = useSuspenseQuery(directoryQuery);
+  const { data: me } = useSuspenseQuery(meQuery);
+  const member = members.find((m) => m.id === id);
+  if (!member) return <EmptyState>Militar não encontrado.</EmptyState>;
+
+  const isSelf = member.id === me.id;
+  const visibleRank = visibleRankLabel(member.rank, me.profile.roblox_id, isSelf);
+  const extra = parseExtraData(member.extra_data);
+  const statusKey =
+    extra.training_status ?? syncTrainingStatusForRank(member.rank, member.group_role);
+  const status = TRAINING_STATUS_LABEL[statusKey];
+  const { slots, maxSlots } = readSlotsFromExtra(member.extra_data, visibleRank, member.division);
+  const medals = readMedalsFromExtra(member.extra_data);
+
+  const rows: [string, string][] = [
+    ["Nick do Roblox", `@${member.nick}`],
+    ["Patente Principal", visibleRank],
+    ["Status de Treino", `${status.emoji} ${status.label}`],
+    ["Divisão", divisionInfo(member.division).name],
+    ["Cargo no grupo", member.group_role ?? "Fora do grupo"],
+    [
+      "Discord",
+      member.discord_username
+        ? `@${member.discord_username} (${syncedDiscordRole(visibleRank, member.group_role)})`
+        : "Não vinculado",
+    ],
+    ["Na patente desde", formatDate(member.rank_since)],
+    ["Alistado em", formatDate(member.created_at)],
+  ];
+
+  return (
+    <>
+      <BackLink />
+      <PageHeader title="Ficha do militar" />
+      <section className="animate-cascade rounded-xl border border-border bg-card p-5">
+        {extra.equipped_banner ? (
+          <div className="mb-4">
+            <ProfileBanner bannerId={extra.equipped_banner} />
+          </div>
+        ) : null}
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
+          <MemberAvatar robloxId={member.roblox_id} frame={member.equipped_frame} />
+          <div className="min-w-0">
+            <p className="truncate font-display text-2xl font-bold leading-none tracking-wide">
+              {member.war_name ?? member.nick}
+            </p>
+            <p className="mt-1 truncate text-sm text-muted-foreground">@{member.nick}</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <DivisionBadge code={member.division} />
+              {member.discord_username ? (
+                <DiscordBadge rank={syncedDiscordRole(visibleRank, member.group_role)} />
+              ) : null}
+              <TagBadge tag={member.equipped_tag} />
+            </div>
+          </div>
+        </div>
+
+        <dl className="mt-4 divide-y divide-border">
+          {rows.map(([label, value]) => (
+            <div
+              key={label}
+              className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-4 py-2.5 text-sm"
+            >
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd
+                className={`min-w-0 truncate text-right font-semibold ${
+                  label === "Patente Principal" && isHighOrSpecialRank(member.rank)
+                    ? "rank-shimmer text-primary"
+                    : ""
+                }`}
+              >
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        {slots.length > 1 ? (
+          <div className="mt-4 border-t border-border pt-4">
+            <h2 className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-muted-foreground">
+              <Layers className="size-4 text-primary" /> Slots de Patente ({slots.length}/{maxSlots}
+              )
+            </h2>
+            <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+              {slots.map((s) => (
+                <li
+                  key={s.slot}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/60 px-3 py-2 text-xs"
+                >
+                  <span className="font-semibold">
+                    Slot {s.slot}: {visibleRankLabel(s.rank, me.profile.roblox_id, isSelf)}
+                  </span>
+                  <DivisionBadge code={s.division} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="mt-4 border-t border-border pt-4">
+          <h2 className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-muted-foreground">
+            <Award className="size-4 text-primary" /> Medalhas e Condecorações
+          </h2>
+          {medals.length === 0 ? (
+            <p className="mt-2 text-xs text-muted-foreground">Nenhuma medalha registrada ainda.</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {medals.map((medal) => (
+                <span
+                  key={medal}
+                  className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
+                >
+                  🏅 {medal}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}

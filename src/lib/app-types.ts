@@ -1,0 +1,118 @@
+import type { TrainingStatus } from "./ranks";
+
+export type VipTier = "vip_14" | "vip_19";
+
+export type ExtraProfileData = {
+  last_seen?: string;
+  training_status?: TrainingStatus;
+  max_slots?: number;
+  active_slot?: number;
+  slots?: Array<{ slot: number; rank: string; division: string | null }>;
+  medals?: string[];
+  vip_tier?: VipTier | null;
+  vip_expires_at?: string | null;
+  vip_cdp_reset_used?: boolean;
+  equipped_banner?: string | null;
+};
+
+export function parseExtraData(raw: unknown): ExtraProfileData {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return raw as ExtraProfileData;
+}
+
+export function isVipActive(extra: unknown, now = new Date()): boolean {
+  const data = parseExtraData(extra);
+  if (!data.vip_tier) return false;
+  if (!data.vip_expires_at) return true;
+  return new Date(data.vip_expires_at).getTime() > now.getTime();
+}
+
+export type EventShopRewardType =
+  "rank" | "division" | "frame" | "tag" | "banner" | "skip_cdp" | "extra_slot" | "spins";
+
+export type EventShopItem = {
+  id: string;
+  title: string;
+  description: string;
+  priceCoins: number;
+  rewardType: EventShopRewardType;
+  rewardValue: string;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type TicketCategory =
+  "Dúvidas" | "Erro de Patente/Treino" | "Pagamento VIP/Pix" | "Denúncia de Admin Abuser";
+
+export type TicketStatus = "aberto" | "em_atendimento" | "resolvido";
+
+export type TicketReply = {
+  id: string;
+  authorId: string;
+  authorNick: string;
+  isStaff: boolean;
+  message: string;
+  createdAt: string;
+};
+
+export type SupportTicket = {
+  id: string;
+  userId: string;
+  userNick: string;
+  category: TicketCategory;
+  subject: string;
+  message: string;
+  proofUrl: string | null;
+  status: TicketStatus;
+  replies: TicketReply[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CommunityChatMessage = {
+  id: string;
+  userId: string;
+  nick: string;
+  rank: string;
+  equippedTag: string | null;
+  equippedFrame: string | null;
+  message: string;
+  createdAt: string;
+};
+
+export type CommunityEvent = {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  category: string;
+  startsAt: string;
+  authorNick: string;
+  createdAt: string;
+};
+
+export type TradeOfferStatus = "open" | "accepted" | "cancelled";
+
+export type TradeOffer = {
+  id: string;
+  fromUserId: string;
+  fromNick: string;
+  offerCoins: number;
+  offerItemId: string | null;
+  requestCoins: number;
+  requestItemId: string | null;
+  note: string;
+  status: TradeOfferStatus;
+  acceptedByNick: string | null;
+  createdAt: string;
+};
+
+export type AuditLogEntry = {
+  id: string;
+  actorId: string;
+  actorNick: string;
+  action: string;
+  target: string;
+  details: string;
+  createdAt: string;
+};

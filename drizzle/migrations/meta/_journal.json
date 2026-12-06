@@ -1,0 +1,76 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796164062276,
+      "tag": "0000_eb_perfil_base",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796165591288,
+      "tag": "0001_roblox_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796170199132,
+      "tag": "0002_first_roblox_account_is_instructor",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796170590676,
+      "tag": "0003_divisions_and_full_hierarchy",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796170641206,
+      "tag": "0004_officers_register_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796258324618,
+      "tag": "0005_add_admin_owner_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796258526883,
+      "tag": "0006_shop_coins_pix_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796431090098,
+      "tag": "0007_discord_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796431352687,
+      "tag": "0008_avisos_eb",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796515836513,
+      "tag": "0009_ranks27_divisions27_extra_data",
+      "breakpoints": true
+    }
+  ]
+}

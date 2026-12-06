@@ -1,0 +1,755 @@
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  ArrowLeftRight,
+  Bot,
+  CalendarClock,
+  Check,
+  Coins,
+  ExternalLink,
+  Gamepad2,
+  Gift,
+  KeyRound,
+  Layers,
+  LogOut,
+  MapPin,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Store,
+  Ticket,
+  User,
+} from "lucide-react";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import { supabase } from "@/integrations/supabase/client";
+import {
+  clearVerifiedSession,
+  readSavedAccounts,
+  subscribeSavedAccounts,
+  upsertSavedAccount,
+  type SavedAccount,
+} from "@/lib/auth-storage";
+import { meQuery, rpcCall, trainingsQuery } from "@/lib/queries";
+import {
+  TRAINING_STATUS_LABEL,
+  cdpProgress,
+  isHighOrSpecialRank,
+  readMedalsFromExtra,
+  readSlotsFromExtra,
+  syncTrainingStatusForRank,
+  visibleRankLabel,
+} from "@/lib/ranks";
+import { isVipActive, parseExtraData } from "@/lib/app-types";
+import { formatCompactCoins, formatDateTime } from "@/lib/format";
+import { DAILY_COINS, VIP_DAILY_BONUS, actionError, dailyClaim } from "@/lib/shop";
+import {
+  configureAdminShortcut,
+  getAdminShortcutStatus,
+  verifyAdminShortcut,
+} from "@/lib/roblox.functions";
+import { useAction } from "@/hooks/use-action";
+import { useToggleAttendance } from "@/hooks/use-attendance";
+import {
+  BrandMark,
+  DISCORD_INVITE_URL,
+  GAME_MAP_URL,
+  GROUP_ID,
+  GROUP_NAME,
+  GROUP_URL,
+  PageHeader,
+} from "@/components/brand";
+import { DivisionBadge } from "@/components/division-badge";
+import { MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { ProfileBanner } from "@/components/profile-banner";
+import { ConfettiBurst } from "@/components/confetti";
+import {
+  AccountVerificationDialog,
+  SwitchAccountDialog,
+} from "@/components/account-verification-dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Carousel, CarouselContent, CarouselItem } from "@/components/ui/carousel";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+
+export const Route = createFileRoute("/_authenticated/painel")({
+  head: () => ({
+    meta: [
+      { title: "Painel — EB Perfil" },
+      {
+        name: "description",
+        content:
+          "Sua identificação, progresso de promoção, moedas e acessos rápidos do EB Emperor.",
+      },
+      { property: "og:title", content: "Painel — EB Perfil" },
+      {
+        property: "og:description",
+        content:
+          "Sua identificação, progresso de promoção, moedas e acessos rápidos do EB Emperor.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(meQuery),
+      context.queryClient.ensureQueryData(trainingsQuery),
+    ]),
+  component: PainelPage,
+  errorComponent: RouteError,
+  notFoundComponent: RouteNotFound,
+});
+
+const CONDUCT = [
+  "Respeite a hierarquia: trate superiores e subordinados com disciplina e educação.",
+  "Use o fardamento correto em treinos, formaturas e operações.",
+  "Proibido ofender, discriminar ou assediar qualquer membro.",
+  "Não use trapaças, exploits ou programas de terceiros.",
+  "Siga as ordens do instrutor durante o treino e peça permissão para falar.",
+  "Promoções só valem quando registradas por instrutor, oficial ou admin com prova.",
+];
+
+const HOW_TO = [
+  "No Painel você vê sua patente, status de treinamento, slots ativos e progresso do CDP.",
+  "Resgate 500 Emperor Coins a cada 16 horas no Painel (+100 extras com VIP Mensal).",
+  "Na Loja, gire a Roleta da Sorte Militar, compre molduras/tags, Loja de Eventos e VIP Mensal.",
+  "Em Operações, confirme presença nos treinos agendados para subir no grupo 739314350.",
+  "Use a aba IA EB para tirar dúvidas de treinamento e a aba Suporte para abrir chamados.",
+];
+
+function PainelPage() {
+  const { data: me } = useSuspenseQuery(meQuery);
+  const { data: trainings } = useSuspenseQuery(trainingsQuery);
+  const toggle = useToggleAttendance(me.id);
+  const [now, setNow] = useState(() => new Date());
+  const [confettiKey, setConfettiKey] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const cdp = cdpProgress(
+    me.profile.rank,
+    new Date(me.profile.rank_since),
+    now,
+    me.profile.cdp_cleared,
+  );
+  const upcoming = trainings.slice(0, 8);
+  const daily = dailyClaim(me.profile.last_daily_claim, now);
+  const vipActive = isVipActive(me.profile.extra_data, now);
+  const dailyTotal = DAILY_COINS + (vipActive ? VIP_DAILY_BONUS : 0);
+
+  const extra = parseExtraData(me.profile.extra_data);
+  const trainingStatusKey =
+    extra.training_status ?? syncTrainingStatusForRank(me.profile.rank, me.profile.group_role);
+  const trainingStatus = TRAINING_STATUS_LABEL[trainingStatusKey];
+  const { maxSlots, slots } = readSlotsFromExtra(
+    me.profile.extra_data,
+    me.profile.rank,
+    me.profile.division,
+  );
+  const medals = readMedalsFromExtra(me.profile.extra_data);
+
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [secretOpen, setSecretOpen] = useState(false);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [exitVerifyOpen, setExitVerifyOpen] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => readSavedAccounts());
+
+  useEffect(() => {
+    setSavedAccounts(readSavedAccounts());
+    return subscribeSavedAccounts(() => {
+      setSavedAccounts(readSavedAccounts());
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!me.profile.roblox_id) return;
+    upsertSavedAccount({
+      userId: me.id,
+      email: me.email || `roblox-${me.profile.roblox_id}@ebperfil.local`,
+      nick: me.profile.nick,
+      robloxId: me.profile.roblox_id,
+      displayName: me.profile.display_name ?? me.profile.nick,
+      groupRole: me.profile.group_role,
+      rank: me.profile.rank,
+    });
+  }, [
+    me.id,
+    me.email,
+    me.profile.roblox_id,
+    me.profile.nick,
+    me.profile.display_name,
+    me.profile.group_role,
+    me.profile.rank,
+  ]);
+
+  const canSwitchAccount = savedAccounts.length > 1;
+
+  const claim = useAction(
+    async () => {
+      const { data, error } = await supabase.rpc("claim_daily");
+      if (error) throw actionError(error, "Não foi possível resgatar as moedas.");
+      return Number(data ?? dailyTotal);
+    },
+    {
+      refresh: ["me"],
+      success: (amount) => {
+        setConfettiKey((k) => k + 1);
+        return `🪙 +${amount} Emperor Coins resgatadas!`;
+      },
+    },
+  );
+
+  const displayRank = visibleRankLabel(me.profile.rank, me.profile.roblox_id, true);
+
+  return (
+    <>
+      <ConfettiBurst key={confettiKey} active={confettiKey > 0} />
+
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+        <PageHeader title="Painel" />
+        <div className="flex items-center gap-2">
+          <Link
+            to="/loja"
+            aria-label={`${me.profile.coins.toLocaleString("pt-BR")} Emperor Coins. Abrir a Loja`}
+            title={`${me.profile.coins.toLocaleString("pt-BR")} Emperor Coins`}
+            className="badge-shimmer inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-bold tabular-nums text-primary"
+          >
+            <Coins className="size-4" /> {formatCompactCoins(me.profile.coins)}
+          </Link>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-9 rounded-full border-border bg-card"
+                aria-label="Menu e Configurações"
+                title="Menu e Configurações"
+              >
+                <Settings className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">
+                Configurações
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void navigate({ to: "/perfil" })}>
+                <User className="size-4" />
+                <span>Meu Perfil</span>
+              </DropdownMenuItem>
+              {canSwitchAccount ? (
+                <DropdownMenuItem onSelect={() => setSwitchOpen(true)}>
+                  <ArrowLeftRight className="size-4 text-primary" />
+                  <span>Trocar de conta</span>
+                  <span className="ml-auto rounded bg-primary/15 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary">
+                    {savedAccounts.length}
+                  </span>
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => setExitVerifyOpen(true)}
+                className="text-destructive focus:text-destructive"
+              >
+                <LogOut className="size-4" />
+                <span>Sair da conta</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {canSwitchAccount ? (
+        <SwitchAccountDialog
+          open={switchOpen}
+          onOpenChange={setSwitchOpen}
+          accounts={savedAccounts}
+          currentRobloxId={me.profile.roblox_id}
+          currentUserId={me.id}
+        />
+      ) : null}
+
+      <AccountVerificationDialog
+        open={exitVerifyOpen}
+        onOpenChange={setExitVerifyOpen}
+        mode="exit"
+        targetNick={me.profile.nick}
+        targetDisplayName={me.profile.display_name}
+        targetRank={me.profile.rank}
+        targetRobloxId={me.profile.roblox_id}
+        onVerified={async () => {
+          clearVerifiedSession();
+          await queryClient.cancelQueries();
+          queryClient.clear();
+          await supabase.auth.signOut();
+          setExitVerifyOpen(false);
+          toast.success("Saída confirmada com sucesso.");
+          await navigate({ to: "/auth", replace: true });
+        }}
+      />
+
+      {/* Cartão de identificação */}
+      <section
+        aria-label="Cartão de identificação"
+        className="animate-cascade relative overflow-hidden rounded-xl border border-border bg-card p-5"
+      >
+        <BrandMark className="pointer-events-none absolute -right-6 -bottom-8 size-40 opacity-10" />
+        {extra.equipped_banner ? (
+          <div className="mb-4">
+            <ProfileBanner bannerId={extra.equipped_banner} />
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+            🪖 Identificação Militar
+          </p>
+          <span className="inline-flex items-center gap-1 rounded-md border border-border bg-background/80 px-2 py-0.5 text-[0.7rem] font-semibold">
+            {trainingStatus.emoji} Treino: {trainingStatus.label}
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
+          <MemberAvatar robloxId={me.profile.roblox_id} frame={me.profile.equipped_frame} />
+          <div className="min-w-0">
+            <p className="truncate font-display text-3xl font-bold leading-none tracking-wide">
+              {me.profile.war_name ?? me.profile.nick}
+            </p>
+            <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <p className="text-base font-semibold text-primary">
+                🎖️{" "}
+                <span className={isHighOrSpecialRank(me.profile.rank) ? "rank-shimmer" : ""}>
+                  {displayRank}
+                </span>
+              </p>
+              <DivisionBadge code={me.profile.division} />
+              <TagBadge tag={me.profile.equipped_tag} />
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="rounded-md border border-border px-2.5 py-1">
+            {GROUP_NAME} · ID {GROUP_ID}
+          </span>
+          {me.profile.group_role ? (
+            <span className="rounded-md border border-border px-2.5 py-1">
+              Cargo no grupo: {me.profile.group_role}
+            </span>
+          ) : null}
+          {me.isCreator ? (
+            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+              👑 Creator
+            </span>
+          ) : me.isAdmin ? (
+            <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+              <Shield className="size-3.5" /> Admin
+            </span>
+          ) : null}
+          {me.isInstructor ? (
+            <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+              <ShieldCheck className="size-3.5" /> Instrutor
+            </span>
+          ) : null}
+          {vipActive ? (
+            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-primary/50 bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+              🌟 VIP Mensal Ativo
+            </span>
+          ) : null}
+        </div>
+
+        {/* Slots múltiplos & Medalhas */}
+        <div className="mt-4 grid gap-2 border-t border-border/70 pt-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <Layers className="size-3.5 text-primary" /> Slots ({slots.length}/{maxSlots})
+            </span>
+            <Link to="/perfil" className="font-semibold text-primary hover:underline">
+              Gerenciar slots →
+            </Link>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-muted-foreground">
+              🏅 Medalhas: <strong className="text-foreground">{medals.length}</strong>
+            </span>
+            <Link
+              to="/ia"
+              className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+            >
+              <Bot className="size-3.5" /> IA EB →
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Moedas a cada 16h + Código Promocional */}
+      <section
+        aria-label="Emperor Coins"
+        style={{ "--stagger": 1 } as Record<string, number>}
+        className="animate-cascade mt-4 grid gap-3 sm:grid-cols-2"
+      >
+        <Button
+          className="btn-glow h-auto min-h-12 whitespace-normal py-2.5 font-semibold"
+          disabled={!daily.available || claim.isPending}
+          onClick={() => claim.mutate(undefined)}
+        >
+          <Gift className={daily.available ? "icon-pulse" : ""} />
+          {daily.available
+            ? `Resgatar ${dailyTotal} Coins (16h)`
+            : `Próximo resgate em ${daily.formattedLeft}`}
+        </Button>
+        <Button
+          variant="secondary"
+          className="btn-glow h-auto min-h-12 whitespace-normal py-2.5 font-semibold"
+          onClick={() => setCodeOpen(true)}
+        >
+          <Ticket /> Resgatar Código Promocional
+        </Button>
+      </section>
+      <RedeemCodeDialog open={codeOpen} onOpenChange={setCodeOpen} />
+
+      {/* Botões de Acesso Rápido */}
+      <section aria-label="Acesso rápido" className="mt-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="font-display text-base font-bold uppercase tracking-wide text-muted-foreground">
+            Acesso Rápido EB Emperor
+          </h2>
+          <button
+            type="button"
+            onClick={() => setSecretOpen(true)}
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-primary"
+          >
+            <KeyRound className="size-3" /> Código Admin
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <a
+            href={GAME_MAP_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-glow flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/60"
+          >
+            <Gamepad2 className="size-4 text-primary" /> Mapa Roblox{" "}
+            <ExternalLink className="size-3 text-muted-foreground" />
+          </a>
+          <a
+            href={GROUP_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-glow flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/60"
+          >
+            <Shield className="size-4 text-primary" /> Grupo {GROUP_ID}{" "}
+            <ExternalLink className="size-3 text-muted-foreground" />
+          </a>
+          <a
+            href={DISCORD_INVITE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-glow flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/60"
+          >
+            💬 Discord <ExternalLink className="size-3 text-muted-foreground" />
+          </a>
+          <Link
+            to="/loja"
+            className="btn-glow flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+          >
+            <Store className="size-4" /> Loja Oficial
+          </Link>
+        </div>
+      </section>
+      <AdminSecretDialog open={secretOpen} onOpenChange={setSecretOpen} />
+
+      {/* Progresso do CDP */}
+      <section className="mt-4 rounded-xl border border-border bg-card p-5">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-lg font-bold uppercase tracking-wide">
+            Próxima promoção (CDP)
+          </h2>
+          <span className="shrink-0 text-sm font-semibold tabular-nums text-primary">
+            {cdp.percent}%
+          </span>
+        </div>
+        <Progress
+          value={cdp.percent}
+          aria-label="Progresso do tempo para a próxima promoção"
+          className="mt-3 h-3"
+        />
+        <p className="mt-3 text-sm text-muted-foreground">
+          {cdp.nextRank === null
+            ? "Você está na patente máxima da sua linha hierárquica."
+            : cdp.ready
+              ? `Tempo cumprido! Você já pode ser promovido a ${cdp.nextRank}.`
+              : `Faltam ${cdp.daysLeft} ${cdp.daysLeft === 1 ? "dia" : "dias"} para poder ser promovido a ${cdp.nextRank}.`}
+        </p>
+      </section>
+
+      {/* Próximos treinos */}
+      <section className="mt-6">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="font-display text-lg font-bold uppercase tracking-wide">
+            Próximos treinos
+          </h2>
+          <Link to="/operacoes" className="text-sm font-medium text-primary">
+            Ver todos
+          </Link>
+        </div>
+        {upcoming.length === 0 ? (
+          <EmptyState>Nenhum treino agendado no momento.</EmptyState>
+        ) : (
+          <Carousel opts={{ align: "start", dragFree: true }} aria-label="Próximos treinos">
+            <CarouselContent className="-ml-3">
+              {upcoming.map((t) => {
+                const confirmed = t.training_attendance.some((a) => a.user_id === me.id);
+                return (
+                  <CarouselItem key={t.id} className="basis-[82%] pl-3 sm:basis-[48%]">
+                    <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
+                      <h3 className="truncate font-display text-xl font-bold uppercase tracking-wide">
+                        {t.title}
+                      </h3>
+                      <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+                        <CalendarClock className="size-4 shrink-0 text-primary" />
+                        <span className="truncate capitalize">{formatDateTime(t.starts_at)}</span>
+                      </p>
+                      {t.location ? (
+                        <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+                          <MapPin className="size-4 shrink-0 text-primary" />
+                          <span className="truncate">{t.location}</span>
+                        </p>
+                      ) : null}
+                      <Button
+                        className="mt-4 w-full font-semibold"
+                        variant={confirmed ? "secondary" : "default"}
+                        disabled={toggle.isPending}
+                        onClick={() => toggle.mutate({ trainingId: t.id, confirmed })}
+                      >
+                        {confirmed ? (
+                          <>
+                            <Check /> Presença confirmada
+                          </>
+                        ) : (
+                          "Confirmar Presença"
+                        )}
+                      </Button>
+                    </article>
+                  </CarouselItem>
+                );
+              })}
+            </CarouselContent>
+          </Carousel>
+        )}
+      </section>
+
+      <Accordion type="multiple" className="mt-6 rounded-xl border border-border bg-card px-4">
+        <AccordionItem value="conduta">
+          <AccordionTrigger className="font-display text-lg font-bold uppercase tracking-wide">
+            Código de Conduta
+          </AccordionTrigger>
+          <AccordionContent>
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+              {CONDUCT.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ol>
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="como-usar" className="border-b-0">
+          <AccordionTrigger className="font-display text-lg font-bold uppercase tracking-wide">
+            Como Usar
+          </AccordionTrigger>
+          <AccordionContent>
+            <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">
+              {HOW_TO.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    </>
+  );
+}
+
+const redeemResult = z.object({ kind: z.enum(["coins", "cdp"]), coins: z.number() });
+
+function RedeemCodeDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [code, setCode] = useState("");
+  const redeem = useAction(
+    async () => {
+      if (code.trim().length < 3) throw new Error("Digite o código.");
+      const { data, error } = await supabase.rpc("redeem_code", { _code: code });
+      if (error) throw actionError(error, "Não foi possível resgatar o código.");
+      return redeemResult.parse(data);
+    },
+    {
+      refresh: ["me"],
+      success: (reward) =>
+        reward.kind === "coins"
+          ? `Código resgatado: +${formatCompactCoins(reward.coins)} Emperor Coins!`
+          : "Código resgatado: seu CDP foi zerado!",
+    },
+  );
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    redeem.mutate(undefined, {
+      onSuccess: () => {
+        setCode("");
+        onOpenChange(false);
+      },
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl uppercase tracking-wide">
+            Resgatar Código
+          </DialogTitle>
+          <DialogDescription>
+            Digite um código promocional para ganhar moedas ou zerar seu CDP.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-3">
+          <Input
+            aria-label="Código promocional"
+            placeholder="Ex.: EMPEROR2026"
+            autoCapitalize="characters"
+            autoComplete="off"
+            maxLength={24}
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+          />
+          <Button type="submit" className="w-full font-semibold" disabled={redeem.isPending}>
+            Resgatar
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AdminSecretDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const router = useRouter();
+  const checkStatus = useServerFn(getAdminShortcutStatus);
+  const setupSecret = useServerFn(configureAdminShortcut);
+  const verifySecret = useServerFn(verifyAdminShortcut);
+  const [code, setCode] = useState("");
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    void checkStatus()
+      .then((res) => setNeedsSetup(!res.configured))
+      .catch(() => {});
+  }, [open, checkStatus]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!code.trim()) return;
+    setBusy(true);
+    try {
+      if (needsSetup) {
+        await setupSecret({ data: { code } });
+        toast.success("Código secreto configurado! Validando acesso...");
+      }
+      const res = await verifySecret({ data: { code } });
+      if (res.needsSetup) {
+        setNeedsSetup(true);
+        toast.info("Defina o código secreto administrativo de primeiro uso.");
+        return;
+      }
+      if (!res.ok) {
+        toast.error("Código administrativo incorreto.");
+        return;
+      }
+      await rpcCall("activate_admin_shortcut", {}, "Não foi possível liberar o painel admin.");
+      toast.success("Acesso administrativo liberado!");
+      setCode("");
+      onOpenChange(false);
+      await router.navigate({ to: "/admin" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao validar código.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl uppercase tracking-wide">
+            Atalho Secreto Admin
+          </DialogTitle>
+          <DialogDescription>
+            {needsSetup
+              ? "Nenhum código configurado no servidor. Defina agora o código secreto de acesso rápido."
+              : "Digite o código secreto do comando para acessar rapidamente o painel administrativo."}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => void submit(e)} className="space-y-3">
+          <Input
+            type="password"
+            aria-label="Código secreto administrativo"
+            placeholder={
+              needsSetup ? "Crie um código (mín. 4 caracteres)" : "Digite o código secreto"
+            }
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            required
+          />
+          <Button type="submit" className="w-full font-semibold" disabled={busy}>
+            {busy ? "Verificando…" : needsSetup ? "Salvar e Entrar" : "Desbloquear Admin"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

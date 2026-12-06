@@ -1,0 +1,153 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { ChevronRight, Search } from "lucide-react";
+
+import { directoryQuery, meQuery } from "@/lib/queries";
+import { matchesMember } from "@/lib/discord";
+import {
+  TRAINING_STATUS_LABEL,
+  isHighOrSpecialRank,
+  readMedalsFromExtra,
+  syncTrainingStatusForRank,
+  visibleRankLabel,
+} from "@/lib/ranks";
+import { parseExtraData } from "@/lib/app-types";
+import { DivisionBadge } from "@/components/division-badge";
+import { DiscordBadge, MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { ProfileBanner } from "@/components/profile-banner";
+import { GROUP_ID, GROUP_NAME, PageHeader } from "@/components/brand";
+import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { Input } from "@/components/ui/input";
+
+const MAX_SHOWN = 50;
+
+export const Route = createFileRoute("/_authenticated/militares/")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    q: typeof search["q"] === "string" ? search["q"] : "",
+  }),
+  head: () => ({
+    meta: [
+      { title: "Militares — EB Perfil" },
+      {
+        name: "description",
+        content: "Busque militares do EB Emperor e veja patentes, divisões, treino e medalhas.",
+      },
+      { property: "og:title", content: "Militares — EB Perfil" },
+      {
+        property: "og:description",
+        content: "Busque militares do EB Emperor e veja patentes, divisões, treino e medalhas.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(directoryQuery),
+      context.queryClient.ensureQueryData(meQuery),
+    ]),
+  component: MilitaresPage,
+  errorComponent: RouteError,
+  notFoundComponent: RouteNotFound,
+});
+
+function MilitaresPage() {
+  const { data: members } = useSuspenseQuery(directoryQuery);
+  const { data: me } = useSuspenseQuery(meQuery);
+  const { q } = Route.useSearch();
+  const navigate = Route.useNavigate();
+
+  const found = members.filter((m) => matchesMember(m, q));
+  const shown = found.slice(0, MAX_SHOWN);
+
+  return (
+    <>
+      <PageHeader title="Militares" />
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          className="pl-9"
+          placeholder="Buscar por Nick, @Discord, patente ou cargo..."
+          aria-label="Buscar militar por nick do Roblox, @ do Discord ou patente"
+          value={q}
+          onChange={(e) => void navigate({ to: ".", search: { q: e.target.value }, replace: true })}
+        />
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {found.length} {found.length === 1 ? "militar" : "militares"} · {GROUP_NAME} · ID {GROUP_ID}
+      </p>
+
+      {shown.length === 0 ? (
+        <div className="mt-4">
+          <EmptyState>Nenhum militar encontrado.</EmptyState>
+        </div>
+      ) : (
+        <ul className="mt-4 grid gap-2.5 md:grid-cols-2">
+          {shown.map((m, idx) => {
+            const rankLabel = visibleRankLabel(m.rank, me.profile.roblox_id, m.id === me.id);
+            const extra = parseExtraData(m.extra_data);
+            const statusKey =
+              extra.training_status ?? syncTrainingStatusForRank(m.rank, m.group_role);
+            const status = TRAINING_STATUS_LABEL[statusKey];
+            const medals = readMedalsFromExtra(m.extra_data);
+            const highRank = isHighOrSpecialRank(m.rank);
+
+            return (
+              <li
+                key={m.id}
+                style={{ "--stagger": Math.min(idx, 10) } as Record<string, number>}
+                className="animate-cascade"
+              >
+                <Link
+                  to="/militares/$id"
+                  params={{ id: m.id }}
+                  className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/50"
+                >
+                  {extra.equipped_banner ? (
+                    <ProfileBanner bannerId={extra.equipped_banner} compact className="mb-2.5" />
+                  ) : null}
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
+                    <MemberAvatar
+                      robloxId={m.roblox_id}
+                      frame={m.equipped_frame}
+                      className="size-13"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate font-semibold">{m.war_name ?? m.nick}</p>
+                        <TagBadge tag={m.equipped_tag} />
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">@{m.nick}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold text-primary">
+                          🎖️ <span className={highRank ? "rank-shimmer" : ""}>{rankLabel}</span>
+                        </span>
+                        <DivisionBadge code={m.division} />
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[0.7rem] text-muted-foreground">
+                        <span>
+                          {status.emoji} {status.label}
+                        </span>
+                        {medals.length > 0 ? <span>🏅 {medals.length}</span> : null}
+                        {m.discord_username ? (
+                          <DiscordBadge className="px-1.5 py-0 text-[0.65rem]" />
+                        ) : null}
+                      </div>
+                    </div>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {found.length > MAX_SHOWN ? (
+        <p className="mt-3 text-center text-xs text-muted-foreground">
+          Mostrando os primeiros {MAX_SHOWN}. Use a busca para encontrar os demais.
+        </p>
+      ) : null}
+    </>
+  );
+}

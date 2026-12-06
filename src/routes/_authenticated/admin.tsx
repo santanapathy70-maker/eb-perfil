@@ -1,0 +1,1421 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useState, type FormEvent } from "react";
+import {
+  Award,
+  Bot,
+  Coins,
+  Download,
+  Image as ImageIcon,
+  Lock,
+  Paperclip,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { supabase } from "@/integrations/supabase/client";
+import { askAdminAi } from "@/lib/ai.functions";
+import type { AdminAttachment } from "@/lib/ai.server";
+import type { EventShopRewardType, TicketStatus } from "@/lib/app-types";
+import { DIVISIONS } from "@/lib/divisions";
+import { CREATOR_ROBLOX_ID, TRAINING_STATUS_LABEL, grantableRanks } from "@/lib/ranks";
+import { adminQuery, meQuery, rpcCall, type AdminData, type Me } from "@/lib/queries";
+import { divisionInfo } from "@/lib/divisions";
+import { formatCompactCoins, formatDate, formatDateTime } from "@/lib/format";
+import { actionError, formatBRL, parseBRL, PIX_KEY } from "@/lib/shop";
+import { useAction } from "@/hooks/use-action";
+import { PageHeader } from "@/components/brand";
+import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
+export const Route = createFileRoute("/_authenticated/admin")({
+  head: () => ({
+    meta: [
+      { title: "Admin & Banco — EB Perfil" },
+      { name: "description", content: "Área restrita do comando do EB Emperor." },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  loader: ({ context }) => context.queryClient.ensureQueryData(meQuery),
+  component: AdminPage,
+  errorComponent: RouteError,
+  notFoundComponent: RouteNotFound,
+});
+
+const CARD = "rounded-xl border border-border bg-card p-5";
+const SECTION_TITLE = "font-display text-lg font-bold uppercase tracking-wide";
+const SELECT_CLASS =
+  "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
+
+function AdminPage() {
+  const { data: me } = useSuspenseQuery(meQuery);
+  const { data, isPending, isError } = useQuery({ ...adminQuery, enabled: me.isAdmin });
+
+  if (!me.isAdmin) {
+    return (
+      <>
+        <PageHeader title="Admin & Banco" />
+        <EmptyState>Esta área é exclusiva do Creator, HeadAdmin e Admins autorizados.</EmptyState>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="🏦 Painel Admin & Cofre"
+        subtitle="Cofre Pix, Loja de Eventos, Suporte, Membros, Auditoria Anti-Admin Abuser e IA Admin."
+      />
+      {isPending ? (
+        <p className="text-sm text-muted-foreground">Carregando…</p>
+      ) : isError ? (
+        <EmptyState>Não foi possível carregar. Verifique sua conexão e tente de novo.</EmptyState>
+      ) : (
+        <Tabs defaultValue="cofre">
+          <TabsList className="flex w-full justify-start overflow-x-auto [scrollbar-width:none]">
+            <TabsTrigger value="cofre" className="gap-1.5">
+              🏦 Cofre
+              {data.orders.length > 0 ? (
+                <span className="icon-pulse inline-flex size-4 items-center justify-center rounded-full bg-primary text-[0.65rem] font-bold text-primary-foreground">
+                  {data.orders.length}
+                </span>
+              ) : null}
+            </TabsTrigger>
+            <TabsTrigger value="eventos">🎪 Eventos</TabsTrigger>
+            <TabsTrigger value="suporte" className="gap-1.5">
+              🎫 Suporte
+              {data.tickets.filter((t) => t.status !== "resolvido").length > 0 ? (
+                <span className="icon-pulse inline-flex size-4 items-center justify-center rounded-full bg-primary text-[0.65rem] font-bold text-primary-foreground">
+                  {data.tickets.filter((t) => t.status !== "resolvido").length}
+                </span>
+              ) : null}
+            </TabsTrigger>
+            <TabsTrigger value="membros">👥 Membros</TabsTrigger>
+            <TabsTrigger value="auditoria">🛡️ Auditoria</TabsTrigger>
+            <TabsTrigger value="ia_admin">🤖 IA Admin</TabsTrigger>
+            <TabsTrigger value="config">⚙️ Config</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="cofre" className="mt-4 space-y-4">
+            <Bank data={data} />
+          </TabsContent>
+
+          <TabsContent value="eventos" className="mt-4 space-y-4">
+            <EventShopManager me={me} data={data} />
+          </TabsContent>
+
+          <TabsContent value="suporte" className="mt-4 space-y-4">
+            <SupportQueue data={data} />
+          </TabsContent>
+
+          <TabsContent value="membros" className="mt-4">
+            <Members me={me} data={data} />
+          </TabsContent>
+
+          <TabsContent value="auditoria" className="mt-4">
+            <AuditLogViewer data={data} />
+          </TabsContent>
+
+          <TabsContent value="ia_admin" className="mt-4">
+            <AdminAiPanel me={me} />
+          </TabsContent>
+
+          <TabsContent value="config" className="mt-4 space-y-4">
+            <Discounts data={data} />
+            <Codes me={me} data={data} />
+          </TabsContent>
+        </Tabs>
+      )}
+    </>
+  );
+}
+
+function Bank({ data }: { data: AdminData }) {
+  const income = data.ledger
+    .filter((l) => l.kind === "income")
+    .reduce((sum, l) => sum + l.amount_cents, 0);
+  const withdrawn = data.ledger
+    .filter((l) => l.kind === "withdrawal")
+    .reduce((sum, l) => sum + l.amount_cents, 0);
+  const [proof, setProof] = useState<{ url: string; nick: string } | null>(null);
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+
+  const decide = useAction(
+    async ({ id, approve }: { id: string; approve: boolean }) => {
+      const { error } = approve
+        ? await supabase.rpc("approve_pix_order", { _order: id })
+        : await supabase.rpc("reject_pix_order", { _order: id });
+      if (error) throw actionError(error, "Não foi possível atualizar o pedido.");
+      return approve;
+    },
+    {
+      refresh: ["admin", "promotions", "me"],
+      success: (approved) =>
+        approved ? "Pedido aprovado: valor somado e item entregue" : "Pedido recusado",
+    },
+  );
+  const withdraw = useAction(
+    async () => {
+      const cents = parseBRL(amount);
+      if (cents === null) throw new Error("Informe um valor em reais, como 25,00.");
+      const { error } = await supabase.rpc("register_withdrawal", {
+        _amount_cents: cents,
+        _note: note,
+      });
+      if (error) throw actionError(error, "Não foi possível registrar a transferência.");
+    },
+    { refresh: ["admin"], success: () => "Transferência registrada" },
+  );
+
+  async function openProof(path: string, nick: string) {
+    const { data: signed, error } = await supabase.storage
+      .from("comprovantes")
+      .createSignedUrl(path, 300);
+    if (error || !signed) {
+      toast.error("Não foi possível abrir o comprovante.");
+      return;
+    }
+    setProof({ url: signed.signedUrl, nick });
+  }
+  function submitWithdraw(event: FormEvent) {
+    event.preventDefault();
+    withdraw.mutate(undefined, {
+      onSuccess: () => {
+        setAmount("");
+        setNote("");
+      },
+    });
+  }
+
+  return (
+    <>
+      <section className={CARD}>
+        <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
+          Saldo Total Arrecadado (Pix)
+        </p>
+        <p className="mt-1 font-display text-4xl font-bold tabular-nums text-primary">
+          {formatBRL(income)}
+        </p>
+        <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+          <div>
+            <dt className="text-muted-foreground">Já transferido</dt>
+            <dd className="font-semibold tabular-nums">{formatBRL(withdrawn)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Disponível no cofre</dt>
+            <dd className="font-semibold tabular-nums">{formatBRL(income - withdrawn)}</dd>
+          </div>
+        </dl>
+        <p className="mt-4 text-xs uppercase tracking-wider text-muted-foreground">
+          Chave Pix fixa
+        </p>
+        <p className="mt-1 flex items-center gap-2 font-semibold">
+          <Lock className="size-4 shrink-0 text-primary" />
+          <span className="truncate">{PIX_KEY}</span>
+        </p>
+      </section>
+
+      <section>
+        <h2 className={`${SECTION_TITLE} mb-3`}>Pedidos Pendentes</h2>
+        {data.orders.length === 0 ? (
+          <EmptyState>Nenhum pedido aguardando aprovação.</EmptyState>
+        ) : (
+          <ul className="space-y-3">
+            {data.orders.map((order) => {
+              const nick = order.buyer?.nick ?? "militar";
+              return (
+                <li key={order.id} className="rounded-xl border border-border bg-card p-4">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
+                    <p className="truncate font-display text-xl font-bold tracking-wide">@{nick}</p>
+                    <p className="font-bold text-primary">{formatBRL(order.amount_cents)}</p>
+                  </div>
+                  <p className="mt-1 text-sm">
+                    {order.product_name}
+                    {order.division ? ` · ${divisionInfo(order.division).short}` : ""}
+                    {order.discount_pct > 0 ? ` · ${order.discount_pct}% de desconto` : ""}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{formatDate(order.created_at)}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void openProof(order.proof_path, nick)}
+                    >
+                      <ImageIcon /> Ver comprovante
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={decide.isPending}
+                      onClick={() => decide.mutate({ id: order.id, approve: true })}
+                    >
+                      Aprovar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={decide.isPending}
+                      onClick={() => decide.mutate({ id: order.id, approve: false })}
+                    >
+                      Recusar
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className={CARD}>
+        <h2 className={SECTION_TITLE}>Registrar Transferência / Saque</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Dê baixa no cofre quando transferir o valor para o Nubank.
+        </p>
+        <form onSubmit={submitWithdraw} className="mt-3 space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="withdraw-amount">Valor (R$)</Label>
+            <Input
+              id="withdraw-amount"
+              inputMode="decimal"
+              placeholder="25,00"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="withdraw-note">Observação (opcional)</Label>
+            <Input
+              id="withdraw-note"
+              placeholder="Transferência para o Nubank"
+              maxLength={200}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+          <Button type="submit" className="w-full font-semibold" disabled={withdraw.isPending}>
+            Registrar transferência
+          </Button>
+        </form>
+      </section>
+
+      {data.ledger.length > 0 ? (
+        <section>
+          <h2 className={`${SECTION_TITLE} mb-3`}>Movimentações</h2>
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card px-4">
+            {data.ledger.slice(0, 30).map((entry) => (
+              <li
+                key={entry.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">
+                    {entry.note || (entry.kind === "income" ? "Entrada" : "Transferência / Saque")}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{formatDate(entry.created_at)}</p>
+                </div>
+                <span
+                  className={
+                    entry.kind === "income"
+                      ? "font-bold tabular-nums text-primary"
+                      : "font-bold tabular-nums text-destructive"
+                  }
+                >
+                  {entry.kind === "income" ? "+" : "−"}
+                  {formatBRL(entry.amount_cents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <Dialog open={proof !== null} onOpenChange={(open) => !open && setProof(null)}>
+        <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl uppercase tracking-wide">
+              Comprovante
+            </DialogTitle>
+            <DialogDescription>Enviado por @{proof?.nick}</DialogDescription>
+          </DialogHeader>
+          {proof ? (
+            <img
+              src={proof.url}
+              alt={`Comprovante do Pix enviado por ${proof.nick}`}
+              className="max-h-[70dvh] w-full rounded-lg object-contain"
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function EventShopManager({ me, data }: { me: Me; data: AdminData }) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [priceCoins, setPriceCoins] = useState("20000");
+  const [rewardType, setRewardType] = useState<EventShopRewardType>("division");
+  const [rewardValue, setRewardValue] = useState("COPESP");
+
+  const allowedRanks = grantableRanks(me.profile.roblox_id);
+
+  const addItem = useAction(
+    () =>
+      rpcCall(
+        "admin_add_event_item",
+        {
+          _title: title,
+          _description: description,
+          _price_coins: Number(priceCoins) || 20000,
+          _reward_type: rewardType,
+          _reward_value: rewardValue,
+        },
+        "Não foi possível publicar o item na Loja de Eventos.",
+      ),
+    {
+      refresh: ["admin", "shop"],
+      success: () => {
+        setTitle("");
+        setDescription("");
+        return "🎪 Item adicionado à Loja de Eventos!";
+      },
+    },
+  );
+
+  const removeItem = useAction(
+    (id: string) =>
+      rpcCall("admin_remove_event_item", { _id: id }, "Não foi possível remover o item."),
+    { refresh: ["admin", "shop"], success: () => "Item encerrado da Loja de Eventos." },
+  );
+
+  return (
+    <>
+      <section className={CARD}>
+        <h2 className={SECTION_TITLE}>🎪 Gerenciar Loja de Eventos (Coins)</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Enquanto não houver itens aqui, a Loja de Eventos fica inativa para os membros. Todos os
+          itens de evento são comprados com Emperor Coins.
+        </p>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            addItem.mutate(undefined);
+          }}
+          className="mt-4 space-y-3"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="ev-name">Nome do Item</Label>
+              <Input
+                id="ev-name"
+                placeholder="Ex.: Ingresso Especial COpEsp"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="ev-price">Preço em Coins</Label>
+              <Input
+                id="ev-price"
+                inputMode="numeric"
+                value={priceCoins}
+                onChange={(e) => setPriceCoins(e.target.value.replace(/\D/g, ""))}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="ev-type">Tipo de Recompensa</Label>
+              <select
+                id="ev-type"
+                className={SELECT_CLASS}
+                value={rewardType}
+                onChange={(e) => {
+                  const next = e.target.value as EventShopRewardType;
+                  setRewardType(next);
+                  if (next === "rank") setRewardValue(allowedRanks[2] ?? "Soldado");
+                  else if (next === "division") setRewardValue("COPESP");
+                  else if (next === "frame") setRewardValue("frame_vip_dourada");
+                  else if (next === "tag") setRewardValue("tag_elite");
+                  else if (next === "banner") setRewardValue("banner_ouro_imperial");
+                  else if (next === "spins") setRewardValue("3");
+                  else setRewardValue("1");
+                }}
+              >
+                <option value="division" className="bg-card">
+                  Divisão Rara / Especial
+                </option>
+                <option value="rank" className="bg-card">
+                  Patente Especial
+                </option>
+                <option value="banner" className="bg-card">
+                  Banner Animado
+                </option>
+                <option value="frame" className="bg-card">
+                  Moldura Exclusiva
+                </option>
+                <option value="tag" className="bg-card">
+                  Tag Exclusiva
+                </option>
+                <option value="skip_cdp" className="bg-card">
+                  Pular CDP
+                </option>
+                <option value="extra_slot" className="bg-card">
+                  Slot Extra
+                </option>
+                <option value="spins" className="bg-card">
+                  Giros na Roleta
+                </option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="ev-val">Valor / Prêmio</Label>
+              {rewardType === "rank" ? (
+                <select
+                  id="ev-val"
+                  className={SELECT_CLASS}
+                  value={rewardValue}
+                  onChange={(e) => setRewardValue(e.target.value)}
+                >
+                  {allowedRanks.map((r) => (
+                    <option key={r} value={r} className="bg-card">
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              ) : rewardType === "division" ? (
+                <select
+                  id="ev-val"
+                  className={SELECT_CLASS}
+                  value={rewardValue}
+                  onChange={(e) => setRewardValue(e.target.value)}
+                >
+                  {DIVISIONS.map((d) => (
+                    <option key={d.code} value={d.code} className="bg-card">
+                      {d.code} — {d.short}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Input
+                  id="ev-val"
+                  value={rewardValue}
+                  onChange={(e) => setRewardValue(e.target.value)}
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="ev-desc">Descrição</Label>
+            <Input
+              id="ev-desc"
+              placeholder="Descrição curta para os membros"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+
+          <Button
+            type="submit"
+            className="btn-glow w-full font-semibold"
+            disabled={addItem.isPending}
+          >
+            Publicar Item de Evento
+          </Button>
+        </form>
+      </section>
+
+      <section>
+        <h2 className={`${SECTION_TITLE} mb-3`}>Itens Ativos ({data.eventItems.length})</h2>
+        {data.eventItems.length === 0 ? (
+          <EmptyState>Loja de Eventos inativa (nenhum item adicionado).</EmptyState>
+        ) : (
+          <ul className="space-y-2">
+            {data.eventItems.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{item.title}</p>
+                  <p
+                    title={`${item.priceCoins.toLocaleString("pt-BR")} coins`}
+                    className="text-xs text-muted-foreground"
+                  >
+                    🪙 {formatCompactCoins(item.priceCoins)} coins · {item.rewardType}:{" "}
+                    {item.rewardValue}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={removeItem.isPending}
+                  onClick={() => removeItem.mutate(item.id)}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
+function SupportQueue({ data }: { data: AdminData }) {
+  const [replies, setReplies] = useState<Record<string, string>>({});
+
+  const setStatus = useAction(
+    ({ id, status }: { id: string; status: TicketStatus }) =>
+      rpcCall(
+        "update_ticket_status",
+        { _ticket_id: id, _status: status },
+        "Não foi possível atualizar o status.",
+      ),
+    { refresh: ["admin", "support-tickets"], success: () => "Status do ticket atualizado!" },
+  );
+
+  const reply = useAction(
+    ({ id, message }: { id: string; message: string }) =>
+      rpcCall(
+        "reply_support_ticket",
+        { _ticket_id: id, _message: message },
+        "Não foi possível responder.",
+      ),
+    { refresh: ["admin", "support-tickets"], success: () => "Resposta enviada ao militar!" },
+  );
+
+  if (data.tickets.length === 0) {
+    return <EmptyState>Nenhum chamado de suporte aberto.</EmptyState>;
+  }
+
+  return (
+    <ul className="space-y-3">
+      {data.tickets.map((t) => (
+        <li key={t.id} className="rounded-xl border border-border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="rounded-md bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary">
+                {t.category}
+              </span>
+              <span className="ml-2 text-xs text-muted-foreground">@{t.userNick}</span>
+            </div>
+            <select
+              aria-label={`Status do ticket ${t.subject}`}
+              className="h-8 rounded-md border border-input bg-background px-2 text-xs font-semibold"
+              value={t.status}
+              onChange={(e) =>
+                setStatus.mutate({ id: t.id, status: e.target.value as TicketStatus })
+              }
+            >
+              <option value="aberto">🟡 Aberto</option>
+              <option value="em_atendimento">🔵 Em Atendimento</option>
+              <option value="resolvido">🟢 Resolvido</option>
+            </select>
+          </div>
+          <h3 className="mt-2 font-display text-lg font-bold uppercase tracking-wide">
+            {t.subject}
+          </h3>
+          <p className="mt-1 text-sm whitespace-pre-wrap">{t.message}</p>
+          {t.replies.length > 0 ? (
+            <div className="mt-3 space-y-1.5 border-t border-border pt-2">
+              {t.replies.map((r) => (
+                <p key={r.id} className="text-xs">
+                  <strong className={r.isStaff ? "text-primary" : ""}>@{r.authorNick}:</strong>{" "}
+                  {r.message}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const msg = replies[t.id]?.trim();
+              if (!msg) return;
+              reply.mutate(
+                { id: t.id, message: msg },
+                { onSuccess: () => setReplies((prev) => ({ ...prev, [t.id]: "" })) },
+              );
+            }}
+            className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2"
+          >
+            <Input
+              placeholder="Responder chamado..."
+              value={replies[t.id] ?? ""}
+              onChange={(e) => setReplies((prev) => ({ ...prev, [t.id]: e.target.value }))}
+            />
+            <Button type="submit" size="sm" disabled={reply.isPending}>
+              <Send className="size-3.5" />
+            </Button>
+          </form>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Members({ me, data }: { me: Me; data: AdminData }) {
+  const [search, setSearch] = useState("");
+  const [coinTarget, setCoinTarget] = useState<string | null>(null);
+  const [coinDelta, setCoinDelta] = useState("500");
+  const [medalTarget, setMedalTarget] = useState<string | null>(null);
+  const [medalName, setMedalName] = useState("");
+
+  const clearCdp = useAction(
+    async (user: string) => {
+      const { error } = await supabase.rpc("admin_clear_cdp", { _user: user });
+      if (error) throw actionError(error, "Não foi possível zerar o CDP.");
+    },
+    { refresh: ["admin", "me"], success: () => "CDP zerado: promoção liberada" },
+  );
+  const setBan = useAction(
+    async ({ user, banned }: { user: string; banned: boolean }) => {
+      const { error } = await supabase.rpc("admin_set_ban", { _user: user, _banned: banned });
+      if (error) throw actionError(error, "Não foi possível alterar o banimento.");
+      return banned;
+    },
+    { refresh: ["admin"], success: (banned) => (banned ? "Militar banido" : "Militar desbanido") },
+  );
+  const setAdmin = useAction(
+    async ({ user, admin }: { user: string; admin: boolean }) => {
+      const { error } = admin
+        ? await supabase.from("user_roles").insert({ user_id: user, role: "admin" })
+        : await supabase.from("user_roles").delete().eq("user_id", user).eq("role", "admin");
+      if (error) throw actionError(error, "Apenas o Creator pode gerenciar Admins.");
+      return admin;
+    },
+    {
+      refresh: ["admin"],
+      success: (admin) => (admin ? "Adicionado aos admins" : "Removido dos admins"),
+    },
+  );
+  const giveCoins = useAction(
+    ({ user, amount }: { user: string; amount: number }) =>
+      rpcCall("admin_give_coins", { _user: user, _amount: amount }, "Erro ao ajustar coins."),
+    {
+      refresh: ["admin", "me"],
+      success: () => {
+        setCoinTarget(null);
+        return "🪙 Saldo de Emperor Coins atualizado!";
+      },
+    },
+  );
+  const giveMedal = useAction(
+    ({ user, medal }: { user: string; medal: string }) =>
+      rpcCall("admin_give_medal", { _user: user, _medal: medal }, "Erro ao conceder medalha."),
+    {
+      refresh: ["admin", "me", "members"],
+      success: () => {
+        setMedalTarget(null);
+        setMedalName("");
+        return "🏅 Medalha concedida ao militar!";
+      },
+    },
+  );
+  const setTraining = useAction(
+    ({ user, status }: { user: string; status: string }) =>
+      rpcCall(
+        "admin_set_training_status",
+        { _user: user, _status: status },
+        "Erro ao atualizar status.",
+      ),
+    { refresh: ["admin", "me", "members"], success: () => "Status de treino atualizado!" },
+  );
+
+  const busy =
+    clearCdp.isPending ||
+    setBan.isPending ||
+    setAdmin.isPending ||
+    giveCoins.isPending ||
+    giveMedal.isPending ||
+    setTraining.isPending;
+
+  const term = search.trim().toLowerCase();
+  const shown = data.members.filter((m) => m.nick.toLowerCase().includes(term)).slice(0, 30);
+
+  return (
+    <section className={CARD}>
+      <h2 className={SECTION_TITLE}>Gestão de Membros &amp; Permissões</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Todas as ações aqui são gravadas no Log Anti-Admin Abuser.{" "}
+        {me.isCreator
+          ? "👑 Trava Creator ativa: apenas você gerencia Admins e cargos exclusivos."
+          : ""}
+      </p>
+      <Input
+        className="mt-3"
+        placeholder="Buscar por nick"
+        aria-label="Buscar militar por nick"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      {shown.length === 0 ? (
+        <p className="mt-3 text-sm text-muted-foreground">Nenhum militar encontrado.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-border">
+          {shown.map((m) => {
+            const isCreatorTarget = m.roblox_id === CREATOR_ROBLOX_ID || m.adminRole === "owner";
+            return (
+              <li key={m.id} className="py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="truncate font-semibold">@{m.nick}</p>
+                    <p
+                      title={`🪙 ${m.coins.toLocaleString("pt-BR")} coins`}
+                      className="truncate text-xs text-muted-foreground"
+                    >
+                      {[
+                        m.rank,
+                        isCreatorTarget ? "👑 Creator" : m.adminRole === "admin" ? "Admin" : null,
+                        `🪙 ${formatCompactCoins(m.coins)}`,
+                        m.cdp_cleared ? "CDP zerado" : null,
+                        m.banned ? "Banido" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+
+                  <select
+                    aria-label={`Status de treino de ${m.nick}`}
+                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setTraining.mutate({ user: m.id, status: e.target.value });
+                      }
+                    }}
+                  >
+                    <option value="">Status Treino…</option>
+                    {Object.entries(TRAINING_STATUS_LABEL).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v.emoji} {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || m.cdp_cleared}
+                    onClick={() => clearCdp.mutate(m.id)}
+                  >
+                    Zerar CDP
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setCoinTarget(coinTarget === m.id ? null : m.id)}
+                  >
+                    <Coins className="size-3.5" /> Coins
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setMedalTarget(medalTarget === m.id ? null : m.id)}
+                  >
+                    <Award className="size-3.5" /> Medalha
+                  </Button>
+                  {m.id !== me.id && !isCreatorTarget && m.adminRole === null ? (
+                    <Button
+                      size="sm"
+                      variant={m.banned ? "outline" : "destructive"}
+                      disabled={busy}
+                      onClick={() => setBan.mutate({ user: m.id, banned: !m.banned })}
+                    >
+                      {m.banned ? "Desbanir" : "Banir"}
+                    </Button>
+                  ) : null}
+                  {me.isCreator && !isCreatorTarget && !m.banned ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setAdmin.mutate({ user: m.id, admin: m.adminRole === null })}
+                    >
+                      {m.adminRole === "admin" ? "Remover admin" : "Tornar admin"}
+                    </Button>
+                  ) : null}
+                </div>
+
+                {coinTarget === m.id ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/60 p-2">
+                    <Input
+                      className="w-32"
+                      inputMode="numeric"
+                      value={coinDelta}
+                      onChange={(e) => setCoinDelta(e.target.value.replace(/[^\d-]/g, ""))}
+                    />
+                    <Button
+                      size="sm"
+                      onClick={() => giveCoins.mutate({ user: m.id, amount: Number(coinDelta) })}
+                    >
+                      Aplicar Coins
+                    </Button>
+                  </div>
+                ) : null}
+
+                {medalTarget === m.id ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/60 p-2">
+                    <Input
+                      className="min-w-44 flex-1"
+                      placeholder="Ex.: Cruz de Bravura EB"
+                      value={medalName}
+                      onChange={(e) => setMedalName(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      onClick={() => giveMedal.mutate({ user: m.id, medal: medalName })}
+                    >
+                      Conceder Medalha
+                    </Button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AuditLogViewer({ data }: { data: AdminData }) {
+  return (
+    <section className={CARD}>
+      <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide">
+        <ShieldAlert className="size-5 text-primary" /> Auditoria Anti-Admin Abuser
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Registro imutável de promoções, alterações de coins, pedidos Pix, eventos e banimentos.
+      </p>
+      {data.auditLogs.length === 0 ? (
+        <div className="mt-4">
+          <EmptyState>Nenhuma ação administrativa registrada ainda.</EmptyState>
+        </div>
+      ) : (
+        <ul className="mt-4 divide-y divide-border">
+          {data.auditLogs.map((log) => (
+            <li key={log.id} className="py-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-primary">{log.action}</span>
+                <span className="text-xs text-muted-foreground">
+                  {formatDateTime(log.createdAt)}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs">
+                Autor: <strong>@{log.actorNick}</strong> · Alvo: <strong>{log.target}</strong>
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{log.details}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+type AdminAiMsg = {
+  id: string;
+  role: "user" | "model";
+  text: string;
+  svgArtwork?: string | null;
+  artworkTitle?: string | null;
+};
+
+function AdminAiPanel({ me }: { me: Me }) {
+  const ask = useServerFn(askAdminAi);
+  const [messages, setMessages] = useState<AdminAiMsg[]>([
+    {
+      id: "admin-welcome",
+      role: "model",
+      text: `Comando, ${me.profile.war_name ?? me.profile.nick}! Sou a IA Estratégica Administrativa do EB Emperor. Posso analisar imagens/vídeos, links, planejar eventos, ajudar na gestão Anti-Admin Abuser e criar artes/brasões militares em SVG sob comando.`,
+    },
+  ]);
+  const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<AdminAttachment[]>([]);
+  const [generateArt, setGenerateArt] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function onFilesSelected(files: FileList | null) {
+    if (!files) return;
+    const next: AdminAttachment[] = [];
+    for (const file of Array.from(files).slice(0, 3)) {
+      if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+        toast.error(`Arquivo ignorado (${file.name}): envie apenas imagem ou vídeo.`);
+        continue;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`Arquivo ${file.name} excede 5 MB.`);
+        continue;
+      }
+      const dataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(file);
+      });
+      const base64 = dataUrl.split(",")[1];
+      if (base64) {
+        next.push({ name: file.name, mimeType: file.type, dataBase64: base64 });
+      }
+    }
+    setAttachments((prev) => [...prev, ...next].slice(0, 3));
+  }
+
+  function downloadSvg(svg: string, title: string) {
+    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "eb-arte"}.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || busy) return;
+
+    const history = messages
+      .filter((m) => m.id !== "admin-welcome")
+      .map((m) => ({ role: m.role, text: m.text }));
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        role: "user",
+        text:
+          attachments.length > 0
+            ? `${text}\n📎 ${attachments.map((a) => a.name).join(", ")}`
+            : text,
+      },
+    ]);
+    setInput("");
+    setBusy(true);
+    try {
+      const res = await ask({
+        data: {
+          message: text,
+          history,
+          attachments,
+          generateArt,
+          callerUserId: me.id,
+          callerRobloxId: me.profile.roblox_id,
+          callerRank: me.profile.rank,
+        },
+      });
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: "model",
+          text: res.reply,
+          svgArtwork: res.svgArtwork,
+          artworkTitle: res.artworkTitle,
+        },
+      ]);
+      setAttachments([]);
+      setGenerateArt(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Erro ao consultar IA Administrativa.";
+      toast.error(msg);
+      setMessages((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), role: "model", text: `⚠️ ${msg}` },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className={CARD}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide">
+            <Bot className="size-5 text-primary" /> IA Administrativa do Alto Comando
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Aceita imagens, vídeos, links no texto e gera brasões/artes militares sob comando.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant={generateArt ? "default" : "outline"}
+          onClick={() => setGenerateArt((v) => !v)}
+        >
+          <Sparkles className="size-3.5" /> {generateArt ? "Modo Arte Ativo" : "Gerar Arte SVG"}
+        </Button>
+      </div>
+
+      <div className="max-h-[48dvh] min-h-[260px] space-y-3 overflow-y-auto rounded-lg border border-border bg-background p-3">
+        {messages.map((m) => (
+          <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+            <div
+              className={`max-w-[90%] rounded-xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
+                m.role === "user"
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-border bg-card text-foreground"
+              }`}
+            >
+              {m.text}
+              {m.svgArtwork ? (
+                <div className="mt-3 rounded-lg border border-primary/40 bg-background p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-primary">
+                      🎨 {m.artworkTitle ?? "Arte Militar"}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        downloadSvg(m.svgArtwork!, m.artworkTitle ?? "arte-eb-emperor")
+                      }
+                    >
+                      <Download className="size-3.5" /> Baixar SVG
+                    </Button>
+                  </div>
+                  <div
+                    className="overflow-hidden rounded-md border border-border"
+                    dangerouslySetInnerHTML={{ __html: m.svgArtwork }}
+                  />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ))}
+        {busy ? <p className="text-xs text-muted-foreground">🤖 Processando comando…</p> : null}
+      </div>
+
+      {attachments.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {attachments.map((att, i) => (
+            <span
+              key={`${att.name}-${i}`}
+              className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-1 text-xs"
+            >
+              📎 {att.name}
+              <button
+                type="button"
+                className="ml-1 text-destructive"
+                onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <form onSubmit={(e) => void submit(e)} className="mt-3 space-y-2">
+        <Textarea
+          rows={2}
+          placeholder="Pergunte ideias de eventos, cole um link, envie mídia ou peça: 'Crie um emblema dourado para a COpEsp'..."
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-input bg-secondary px-3 py-1.5 text-xs font-semibold hover:bg-secondary/80">
+            <Paperclip className="size-3.5" /> Anexar Foto/Vídeo
+            <input
+              type="file"
+              accept="image/*,video/*"
+              multiple
+              className="hidden"
+              onChange={(e) => void onFilesSelected(e.target.files)}
+            />
+          </label>
+          <Button type="submit" disabled={busy || !input.trim()} className="btn-glow">
+            <Send className="size-3.5" /> Enviar Comando
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+const DISCOUNT_OPTIONS = [0, 10, 20, 30, 50];
+
+function Discounts({ data }: { data: AdminData }) {
+  const [coin, setCoin] = useState(String(data.settings.coin_discount));
+  const [vip, setVip] = useState(String(data.settings.vip_discount));
+  const save = useAction(
+    async () => {
+      const values = [Number(coin), Number(vip)];
+      if (values.some((v) => !Number.isInteger(v) || v < 0 || v > 90)) {
+        throw new Error("O desconto deve ficar entre 0 e 90 por cento.");
+      }
+      const { error } = await supabase.rpc("set_discounts", {
+        _coin: values[0]!,
+        _vip: values[1]!,
+      });
+      if (error) throw actionError(error, "Não foi possível salvar os descontos.");
+    },
+    { refresh: ["admin", "shop"], success: () => "Descontos atualizados para todos" },
+  );
+  const fields = [
+    { id: "discount-coin", label: "Loja de Moedas", value: coin, set: setCoin },
+    { id: "discount-vip", label: "Loja VIP & Pix", value: vip, set: setVip },
+  ];
+
+  return (
+    <section className={CARD}>
+      <h2 className={SECTION_TITLE}>Descontos nas Lojas</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        A porcentagem vale para todos na hora. Use 0 para desligar.
+      </p>
+      <form
+        className="mt-3 space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate(undefined);
+        }}
+      >
+        {fields.map((field) => (
+          <div key={field.id} className="space-y-1.5">
+            <Label htmlFor={field.id}>{field.label} (%)</Label>
+            <Input
+              id={field.id}
+              inputMode="numeric"
+              value={field.value}
+              onChange={(e) => field.set(e.target.value.replace(/\D/g, "").slice(0, 2))}
+            />
+            <div className="flex flex-wrap gap-2">
+              {DISCOUNT_OPTIONS.map((pct) => (
+                <Button
+                  key={pct}
+                  type="button"
+                  size="sm"
+                  variant={field.value === String(pct) ? "default" : "outline"}
+                  onClick={() => field.set(String(pct))}
+                >
+                  {pct === 0 ? "Sem desconto" : `${pct}%`}
+                </Button>
+              ))}
+            </div>
+          </div>
+        ))}
+        <Button type="submit" className="w-full font-semibold" disabled={save.isPending}>
+          Salvar descontos
+        </Button>
+      </form>
+    </section>
+  );
+}
+
+const COIN_PRESETS = [
+  { label: "500", value: "500" },
+  { label: "50K", value: "50000" },
+  { label: "1M", value: "1000000" },
+  { label: "1B", value: "1000000000" },
+  { label: "1T", value: "1000000000000" },
+] as const;
+
+function Codes({ me, data }: { me: Me; data: AdminData }) {
+  const [code, setCode] = useState("");
+  const [reward, setReward] = useState<"coins" | "cdp">("coins");
+  const [coins, setCoins] = useState("500");
+  const [maxUses, setMaxUses] = useState("10");
+
+  const create = useAction(
+    async () => {
+      const text = code.trim().toUpperCase();
+      const uses = Number(maxUses);
+      const amount = reward === "coins" ? Number(coins) : 0;
+      if (text.length < 3 || text.length > 24)
+        throw new Error("O código deve ter de 3 a 24 letras.");
+      if (!Number.isInteger(uses) || uses < 1) throw new Error("Informe o limite de usos.");
+      if (reward === "coins" && (!Number.isSafeInteger(amount) || amount < 1)) {
+        throw new Error("Informe uma quantidade válida de moedas (mínimo 1).");
+      }
+      const { error } = await supabase.from("promo_codes").insert({
+        code: text,
+        reward_kind: reward,
+        coins: amount,
+        max_uses: uses,
+        created_by: me.id,
+      });
+      if (error) {
+        throw new Error(
+          error.code === "23505"
+            ? "Já existe um código com este texto."
+            : "Não foi possível criar o código.",
+        );
+      }
+    },
+    { refresh: ["admin"], success: () => "Código criado" },
+  );
+  const remove = useAction(
+    async (id: string) => {
+      const { error } = await supabase.from("promo_codes").delete().eq("id", id);
+      if (error) throw new Error("Não foi possível excluir o código.");
+    },
+    { refresh: ["admin"], success: () => "Código excluído" },
+  );
+
+  const parsedAmount = Number(coins) || 0;
+
+  return (
+    <>
+      <section className={CARD}>
+        <h2 className={SECTION_TITLE}>Gerador de Códigos Promocionais</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Digite qualquer valor ilimitado de Emperor Coins ou use os atalhos de 1M, 1B e 1T.
+        </p>
+        <form
+          className="mt-3 space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            create.mutate(undefined, { onSuccess: () => setCode("") });
+          }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="code-text">Texto do código</Label>
+            <Input
+              id="code-text"
+              placeholder="EMPEROR2026"
+              maxLength={24}
+              autoComplete="off"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="code-reward">Recompensa</Label>
+            <select
+              id="code-reward"
+              className={SELECT_CLASS}
+              value={reward}
+              onChange={(e) => setReward(e.target.value === "cdp" ? "cdp" : "coins")}
+            >
+              <option value="coins">Emperor Coins (Ilimitado)</option>
+              <option value="cdp">Zerar CDP</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {reward === "coins" ? (
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <Label htmlFor="code-coins">Moedas (ilimitado)</Label>
+                  {parsedAmount > 0 ? (
+                    <span className="text-xs font-bold tabular-nums text-primary">
+                      {formatCompactCoins(parsedAmount)}
+                    </span>
+                  ) : null}
+                </div>
+                <Input
+                  id="code-coins"
+                  inputMode="numeric"
+                  placeholder="Ex.: 1000000000"
+                  value={coins}
+                  onChange={(e) => setCoins(e.target.value.replace(/\D/g, "").slice(0, 15))}
+                />
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {COIN_PRESETS.map((preset) => (
+                    <Button
+                      key={preset.label}
+                      type="button"
+                      size="sm"
+                      variant={coins === preset.value ? "default" : "outline"}
+                      className="h-7 px-2.5 text-xs font-bold"
+                      onClick={() => setCoins(preset.value)}
+                    >
+                      +{preset.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div className="space-y-1.5">
+              <Label htmlFor="code-uses">Limite de usos</Label>
+              <Input
+                id="code-uses"
+                inputMode="numeric"
+                value={maxUses}
+                onChange={(e) => setMaxUses(e.target.value.replace(/\D/g, "").slice(0, 8))}
+              />
+            </div>
+          </div>
+          <Button
+            type="submit"
+            className="btn-glow w-full font-semibold"
+            disabled={create.isPending}
+          >
+            Criar código
+          </Button>
+        </form>
+      </section>
+
+      <section>
+        <h2 className={`${SECTION_TITLE} mb-3`}>Códigos criados</h2>
+        {data.codes.length === 0 ? (
+          <EmptyState>Nenhum código criado ainda.</EmptyState>
+        ) : (
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card px-4">
+            {data.codes.map((c) => (
+              <li
+                key={c.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-mono font-bold">{c.code}</p>
+                  <p
+                    title={
+                      c.reward_kind === "coins" ? `${c.coins.toLocaleString("pt-BR")} moedas` : ""
+                    }
+                    className="text-xs text-muted-foreground"
+                  >
+                    {c.reward_kind === "coins"
+                      ? `${formatCompactCoins(c.coins)} moedas`
+                      : "Zerar CDP"}{" "}
+                    · {c.uses}/{c.max_uses} usos
+                  </p>
+                </div>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={`Excluir o código ${c.code}`}
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(c.id)}
+                >
+                  <Trash2 />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
