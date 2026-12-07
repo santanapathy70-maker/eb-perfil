@@ -7,6 +7,7 @@ import {
   RANK_NAMES,
   canZioActOnTarget,
   hasZioPanelAccess,
+  isLimitedRank,
   isOfficer,
   isSecretRank,
   normalizeRankName,
@@ -21,12 +22,18 @@ import {
 import {
   ALL_DIVISION_CODES,
   DIVISION_CODES,
+  LIMITED_DIVISIONS,
   RARE_DIVISION_CODES,
   specialDivisionByItemId,
 } from "@/lib/divisions";
 import {
+  CREATOR_PRISMATIC_FRAME_ID,
+  CREATOR_PRISMATIC_IDS,
+  CREATOR_PRISMATIC_NICK_ID,
+  CREATOR_PRISMATIC_TAG_ID,
   DAILY_COINS,
   DAILY_INTERVAL_MS,
+  LIMITED_SHOP_ITEMS,
   ROULETTE_COST_COINS,
   SECRET_BANNER_ID,
   SHOP_CATALOG_SEED,
@@ -35,8 +42,10 @@ import {
   VIP_DAILY_BONUS,
   bannerInfo,
   discounted,
+  hasCreatorPrismaticAccess,
   hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
+  isCreatorExclusiveCosmetic,
   limitedItemInfo,
   nickEffectInfo,
   tagInfo,
@@ -970,24 +979,49 @@ function upsertRobloxProfile(
         if (!store.user_roles.some((r) => r.user_id === existing.id && r.role === "instructor")) {
           store.user_roles.push({ id: makeUuid(), user_id: existing.id, role: "instructor" });
         }
-        if (
-          !store.user_items.some(
-            (u) => u.user_id === existing.id && u.item_id === SUPREME_CREATOR_BANNER_ID,
-          )
-        ) {
-          store.user_items.push({
-            user_id: existing.id,
-            item_id: SUPREME_CREATOR_BANNER_ID,
-            created_at: new Date().toISOString(),
-          });
+        for (const exclusiveId of [SUPREME_CREATOR_BANNER_ID, ...CREATOR_PRISMATIC_IDS]) {
+          if (
+            !store.user_items.some((u) => u.user_id === existing.id && u.item_id === exclusiveId)
+          ) {
+            store.user_items.push({
+              user_id: existing.id,
+              item_id: exclusiveId,
+              created_at: new Date().toISOString(),
+            });
+          }
         }
-      } else if (input.fixedRank && input.rank && profile.rank !== input.rank) {
-        profile.rank = input.rank;
-        profile.rank_since = new Date().toISOString();
+      } else {
+        // Garante que nenhuma conta não-Creator retenha cosméticos exclusivos do Creator.
+        store.user_items = store.user_items.filter(
+          (u) => !(u.user_id === existing.id && isCreatorExclusiveCosmetic(u.item_id)),
+        );
+        if (profile.equipped_frame && isCreatorExclusiveCosmetic(profile.equipped_frame)) {
+          profile.equipped_frame = null;
+        }
+        if (profile.equipped_tag && isCreatorExclusiveCosmetic(profile.equipped_tag)) {
+          profile.equipped_tag = null;
+        }
+        if (input.fixedRank && input.rank && profile.rank !== input.rank) {
+          profile.rank = input.rank;
+          profile.rank_since = new Date().toISOString();
+        }
       }
       const extra = parseExtraData(profile.extra_data);
+      const cleanedExtra: Record<string, unknown> = { ...extra };
+      if (!isCreator) {
+        if (isCreatorExclusiveCosmetic(extra.equipped_banner))
+          cleanedExtra["equipped_banner"] = null;
+        if (isCreatorExclusiveCosmetic(extra.equipped_nick_effect)) {
+          cleanedExtra["equipped_nick_effect"] = null;
+        }
+        if (isCreatorExclusiveCosmetic(extra.slot1_banner)) cleanedExtra["slot1_banner"] = null;
+        if (isCreatorExclusiveCosmetic(extra.slot1_tag)) cleanedExtra["slot1_tag"] = null;
+        if (isCreatorExclusiveCosmetic(extra.slot1_nick_effect)) {
+          cleanedExtra["slot1_nick_effect"] = null;
+        }
+      }
       profile.extra_data = {
-        ...extra,
+        ...cleanedExtra,
         ...(isCreator && !extra.equipped_banner
           ? { equipped_banner: SUPREME_CREATOR_BANNER_ID }
           : {}),
@@ -1020,8 +1054,8 @@ function upsertRobloxProfile(
     coins: isCreator ? 5000 : 500,
     last_daily_claim: null,
     spins: isCreator ? 3 : 0,
-    equipped_frame: null,
-    equipped_tag: isCreator ? "tag_creator" : null,
+    equipped_frame: isCreator ? CREATOR_PRISMATIC_FRAME_ID : null,
+    equipped_tag: isCreator ? CREATOR_PRISMATIC_TAG_ID : null,
     cdp_cleared: false,
     banned: false,
     discord_username: null,
@@ -1034,8 +1068,10 @@ function upsertRobloxProfile(
       ...(isCreator
         ? {
             equipped_banner: SUPREME_CREATOR_BANNER_ID,
+            equipped_nick_effect: CREATOR_PRISMATIC_NICK_ID,
             slot1_banner: SUPREME_CREATOR_BANNER_ID,
-            slot1_tag: "tag_creator",
+            slot1_tag: CREATOR_PRISMATIC_TAG_ID,
+            slot1_nick_effect: CREATOR_PRISMATIC_NICK_ID,
           }
         : {}),
       slots: [],
@@ -1047,11 +1083,13 @@ function upsertRobloxProfile(
     // Creator recebe apenas "owner" e "instructor" — NUNCA "admin".
     store.user_roles.push({ id: makeUuid(), user_id: id, role: "owner" });
     store.user_roles.push({ id: makeUuid(), user_id: id, role: "instructor" });
-    store.user_items.push({
-      user_id: id,
-      item_id: SUPREME_CREATOR_BANNER_ID,
-      created_at: now,
-    });
+    for (const exclusiveId of [SUPREME_CREATOR_BANNER_ID, ...CREATOR_PRISMATIC_IDS]) {
+      store.user_items.push({
+        user_id: id,
+        item_id: exclusiveId,
+        created_at: now,
+      });
+    }
   } else if (!store.user_roles.some((r) => r.role === "instructor")) {
     store.user_roles.push({ id: makeUuid(), user_id: id, role: "instructor" });
   }
@@ -1116,8 +1154,8 @@ function canMemberRegisterActions(store: MockStore, userId: string): boolean {
 
 function hasSpecialEntitlement(store: MockStore, p: ProfileRow, itemId: string): boolean {
   const { slots } = readSlotsFromExtra(p.extra_data, p.rank, p.division);
-  if (itemId === SUPREME_CREATOR_BANNER_ID) {
-    return hasSupremeCreatorBannerAccess(p.roblox_id, p.rank, p.nick);
+  if (isCreatorExclusiveCosmetic(itemId)) {
+    return hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick);
   }
   if (itemId === "tag_creator") return p.rank === "Creator" || p.roblox_id === CREATOR_ROBLOX_ID;
   if (itemId === "tag_subcreator") {
@@ -1810,6 +1848,15 @@ export function createMockSupabaseClient() {
           case "buy_item": {
             const p = getCurrentProfile(store);
             const itemId = String(args["_item"] ?? "");
+            if (
+              isCreatorExclusiveCosmetic(itemId) &&
+              !hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)
+            ) {
+              throw {
+                code: "P0001",
+                message: "Item exclusivo da conta Creator (rip_zio850 / 5858801016).",
+              };
+            }
             const item = store.shop_items.find((i) => i.id === itemId);
             if (!item) throw { code: "P0001", message: "Item não encontrado." };
             if (
@@ -1893,7 +1940,6 @@ export function createMockSupabaseClient() {
               });
             }
             if (
-              (item.kind === "banner" || item.kind === "frame") &&
               !store.user_items.some((u) => u.user_id === p.id && u.item_id === item.rewardValue)
             ) {
               store.user_items.push({
@@ -1923,6 +1969,10 @@ export function createMockSupabaseClient() {
             } else if (item.kind === "frame") {
               p.equipped_frame = item.rewardValue;
             } else if (item.kind === "rank") {
+              const prevExtra = parseExtraData(p.extra_data);
+              if (!isLimitedRank(p.rank) && !prevExtra.previous_base_rank) {
+                p.extra_data = { ...prevExtra, previous_base_rank: p.rank };
+              }
               applyPromotionRecord(store, {
                 kind: "promotion",
                 player_nick: p.nick,
@@ -1959,26 +2009,45 @@ export function createMockSupabaseClient() {
             const p = getCurrentProfile(store);
             const kind = String(args["_kind"] ?? "");
             const itemId = args["_item"] ? String(args["_item"]) : null;
+            const extra0 = parseExtraData(p.extra_data);
+            const slotInfo0 = readSlotsFromExtra(
+              extra0,
+              p.rank,
+              p.division,
+              extra0.equipped_banner,
+              p.equipped_tag,
+            );
+            const requestedSlot =
+              args["_slot"] !== undefined ? Number(args["_slot"]) : slotInfo0.activeSlot;
+            const targetSlotNum =
+              Number.isInteger(requestedSlot) &&
+              requestedSlot >= 1 &&
+              requestedSlot <= slotInfo0.maxSlots
+                ? requestedSlot
+                : slotInfo0.activeSlot;
+            const isTargetActive = targetSlotNum === slotInfo0.activeSlot;
+
             if (
               kind !== "frame" &&
               kind !== "tag" &&
               kind !== "banner" &&
               kind !== "nick_effect" &&
-              kind !== "division_special"
+              kind !== "division_special" &&
+              kind !== "division" &&
+              kind !== "rank"
             ) {
               throw { code: "P0001", message: "Tipo de item inválido." };
             }
-            if (
-              itemId === SUPREME_CREATOR_BANNER_ID &&
-              !hasSupremeCreatorBannerAccess(p.roblox_id, p.rank, p.nick)
-            ) {
-              throw {
-                code: "P0001",
-                message:
-                  "Somente o Creator (rip_zio850 / 5858801016) pode equipar o Banner Supremo.",
-              };
+            if (itemId && isCreatorExclusiveCosmetic(itemId)) {
+              if (!hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)) {
+                throw {
+                  code: "P0001",
+                  message:
+                    "Item exclusivo bloqueado: somente o Creator (rip_zio850 / 5858801016) pode equipar este visual.",
+                };
+              }
             }
-            if (itemId) {
+            if (itemId && kind !== "rank" && kind !== "division") {
               const owned = store.user_items.some(
                 (u) => u.user_id === p.id && u.item_id === itemId,
               );
@@ -1987,92 +2056,145 @@ export function createMockSupabaseClient() {
                 throw { code: "P0001", message: "Você não possui este item." };
               }
             }
+
+            const rawSlots0 = Array.isArray(extra0.slots) ? extra0.slots : [];
+            const mergeSlotUpdate = (
+              overrideTarget: (base: SlotExtraConfig) => SlotExtraConfig,
+            ): SlotExtraConfig[] =>
+              slotInfo0.slots.map((s) => {
+                const prevRaw = rawSlots0.find((r) => r.slot === s.slot);
+                const merged: SlotExtraConfig = {
+                  ...s,
+                  ...(prevRaw?.nick_effect !== undefined
+                    ? { nick_effect: prevRaw.nick_effect }
+                    : {}),
+                  ...(prevRaw?.special_division !== undefined
+                    ? { special_division: prevRaw.special_division }
+                    : {}),
+                };
+                return s.slot === targetSlotNum ? overrideTarget(merged) : merged;
+              });
+
             if (kind === "frame") {
               p.equipped_frame = itemId;
             } else if (kind === "tag") {
-              p.equipped_tag = itemId;
-              const extra = parseExtraData(p.extra_data);
-              const { activeSlot, slots } = readSlotsFromExtra(
-                extra,
-                p.rank,
-                p.division,
-                extra.equipped_banner,
-                itemId,
-              );
-              const updated = slots.map((s) => (s.slot === activeSlot ? { ...s, tag: itemId } : s));
+              const updated = mergeSlotUpdate((s) => ({ ...s, tag: itemId }));
+              if (isTargetActive) p.equipped_tag = itemId;
               p.extra_data = {
-                ...extra,
-                ...(activeSlot === 1 ? { slot1_tag: itemId } : {}),
-                slots: updated as unknown as SlotExtraConfig[],
+                ...extra0,
+                ...(targetSlotNum === 1 ? { slot1_tag: itemId } : {}),
+                slots: updated,
               };
             } else if (kind === "nick_effect") {
               if (itemId && !nickEffectInfo(itemId)) {
                 throw { code: "P0001", message: "Efeito de nick inválido." };
               }
-              const extra = parseExtraData(p.extra_data);
-              const { activeSlot, slots } = readSlotsFromExtra(
-                extra,
-                p.rank,
-                p.division,
-                extra.equipped_banner,
-                p.equipped_tag,
-              );
-              const updated = slots.map((s) =>
-                s.slot === activeSlot ? { ...s, nick_effect: itemId } : s,
-              );
+              const updated = mergeSlotUpdate((s) => ({ ...s, nick_effect: itemId }));
               p.extra_data = {
-                ...extra,
-                equipped_nick_effect: itemId,
-                ...(activeSlot === 1 ? { slot1_nick_effect: itemId } : {}),
-                slots: updated as unknown as SlotExtraConfig[],
+                ...extra0,
+                ...(isTargetActive ? { equipped_nick_effect: itemId } : {}),
+                ...(targetSlotNum === 1 ? { slot1_nick_effect: itemId } : {}),
+                slots: updated,
               };
-            } else if (kind === "division_special") {
-              const divDef = itemId ? specialDivisionByItemId(itemId) : null;
-              if (itemId && !divDef) {
-                throw { code: "P0001", message: "Divisão especial inválida." };
+            } else if (kind === "division_special" || kind === "division") {
+              let divCode: string | null = null;
+              if (itemId) {
+                const spDef = specialDivisionByItemId(itemId);
+                const limDef = LIMITED_DIVISIONS.find(
+                  (d) =>
+                    d.code === itemId ||
+                    LIMITED_SHOP_ITEMS.some(
+                      (li) =>
+                        li.id === itemId && li.kind === "division" && li.rewardValue === d.code,
+                    ),
+                );
+                if (spDef) {
+                  const owned = store.user_items.some(
+                    (u) => u.user_id === p.id && u.item_id === (spDef.specialItemId ?? spDef.code),
+                  );
+                  if (!owned) {
+                    throw { code: "P0001", message: "Você não possui esta divisão especial." };
+                  }
+                  divCode = spDef.code;
+                } else if (limDef) {
+                  const limItem = LIMITED_SHOP_ITEMS.find(
+                    (li) => li.kind === "division" && li.rewardValue === limDef.code,
+                  );
+                  const owned = store.user_items.some(
+                    (u) =>
+                      u.user_id === p.id &&
+                      (u.item_id === limDef.code || (limItem && u.item_id === limItem.id)),
+                  );
+                  if (!owned) {
+                    throw { code: "P0001", message: "Você não possui esta divisão limitada." };
+                  }
+                  divCode = limDef.code;
+                } else {
+                  throw { code: "P0001", message: "Divisão especial ou limitada inválida." };
+                }
               }
-              const divCode = divDef ? divDef.code : null;
-              const extra = parseExtraData(p.extra_data);
-              const { activeSlot, slots } = readSlotsFromExtra(
-                extra,
-                p.rank,
-                p.division,
-                extra.equipped_banner,
-                p.equipped_tag,
-              );
-              const updated = slots.map((s) =>
-                s.slot === activeSlot
-                  ? {
-                      ...s,
-                      special_division: divCode,
-                      ...(divCode ? { division: divCode } : {}),
-                    }
-                  : s,
-              );
-              if (divCode) p.division = divCode;
+              const updated = mergeSlotUpdate((s) => ({
+                ...s,
+                special_division: divCode,
+                division: divCode,
+              }));
+              if (isTargetActive) p.division = divCode;
               p.extra_data = {
-                ...extra,
-                equipped_special_division: divCode,
-                ...(activeSlot === 1 ? { slot1_special_division: divCode } : {}),
-                slots: updated as unknown as SlotExtraConfig[],
+                ...extra0,
+                ...(isTargetActive ? { equipped_special_division: divCode } : {}),
+                ...(targetSlotNum === 1 ? { slot1_special_division: divCode } : {}),
+                slots: updated,
               };
+            } else if (kind === "rank") {
+              if (itemId) {
+                const limItem = LIMITED_SHOP_ITEMS.find(
+                  (li) => li.kind === "rank" && (li.id === itemId || li.rewardValue === itemId),
+                );
+                const rankName = limItem ? limItem.rewardValue : itemId;
+                const owned =
+                  isLimitedRank(rankName) &&
+                  store.user_items.some(
+                    (u) =>
+                      u.user_id === p.id &&
+                      (u.item_id === rankName || (limItem && u.item_id === limItem.id)),
+                  );
+                if (!owned) {
+                  throw {
+                    code: "P0001",
+                    message: "Você só pode equipar patentes limitadas que já comprou.",
+                  };
+                }
+                const prevBase = !isLimitedRank(p.rank)
+                  ? p.rank
+                  : (extra0.previous_base_rank ?? "Recruta");
+                const updated = mergeSlotUpdate((s) => ({ ...s, rank: rankName }));
+                if (isTargetActive) p.rank = rankName;
+                p.extra_data = {
+                  ...extra0,
+                  previous_base_rank: prevBase,
+                  slots: updated,
+                };
+              } else {
+                const fallbackRank =
+                  extra0.previous_base_rank && !isLimitedRank(extra0.previous_base_rank)
+                    ? extra0.previous_base_rank
+                    : p.group_role
+                      ? (rankForGroupRole(p.group_role)?.rank ?? "Recruta")
+                      : "Recruta";
+                const updated = mergeSlotUpdate((s) => ({ ...s, rank: fallbackRank }));
+                if (isTargetActive) p.rank = fallbackRank;
+                p.extra_data = {
+                  ...extra0,
+                  slots: updated,
+                };
+              }
             } else {
-              const extra = parseExtraData(p.extra_data);
-              const { activeSlot, slots } = readSlotsFromExtra(
-                extra,
-                p.rank,
-                p.division,
-                itemId,
-                p.equipped_tag,
-              );
-              const updated = slots.map((s) =>
-                s.slot === activeSlot ? { ...s, banner: itemId } : s,
-              );
+              const updated = mergeSlotUpdate((s) => ({ ...s, banner: itemId }));
               p.extra_data = {
-                ...extra,
-                equipped_banner: itemId,
-                ...(activeSlot === 1 ? { slot1_banner: itemId } : {}),
-                slots: updated as unknown as SlotExtraConfig[],
+                ...extra0,
+                ...(isTargetActive ? { equipped_banner: itemId } : {}),
+                ...(targetSlotNum === 1 ? { slot1_banner: itemId } : {}),
+                slots: updated,
               };
             }
             saveStore(store);
@@ -2120,19 +2242,29 @@ export function createMockSupabaseClient() {
               { ...extra, slots: normalizedSlots as unknown as SlotExtraConfig[] },
               targetSlotNum,
             );
+            const isCreatorOk = hasCreatorPrismaticAccess(p.roblox_id, chosen.rank, p.nick);
             const allowedBanner =
-              chosen.banner === SUPREME_CREATOR_BANNER_ID &&
-              !hasSupremeCreatorBannerAccess(p.roblox_id, chosen.rank, p.nick)
+              chosen.banner && isCreatorExclusiveCosmetic(chosen.banner) && !isCreatorOk
                 ? null
                 : chosen.banner;
+            const allowedTag =
+              chosen.tag && isCreatorExclusiveCosmetic(chosen.tag) && !isCreatorOk
+                ? null
+                : (chosen.tag ?? null);
+            const allowedNickEffect =
+              targetCosmetics.nickEffect &&
+              isCreatorExclusiveCosmetic(targetCosmetics.nickEffect) &&
+              !isCreatorOk
+                ? null
+                : (targetCosmetics.nickEffect ?? null);
             p.rank = chosen.rank;
             p.division = chosen.division;
-            p.equipped_tag = chosen.tag ?? null;
+            p.equipped_tag = allowedTag;
             p.extra_data = {
               ...extra,
               active_slot: targetSlotNum,
               equipped_banner: allowedBanner ?? null,
-              equipped_nick_effect: targetCosmetics.nickEffect ?? null,
+              equipped_nick_effect: allowedNickEffect,
               equipped_special_division: targetCosmetics.specialDivision ?? null,
               training_status: syncTrainingStatusForRank(chosen.rank, p.group_role),
               slots: normalizedSlots as unknown as SlotExtraConfig[],
@@ -2169,12 +2301,12 @@ export function createMockSupabaseClient() {
                 throw { code: "P0001", message: "Banner inválido." };
               }
               if (
-                reqBanner === SUPREME_CREATOR_BANNER_ID &&
-                !hasSupremeCreatorBannerAccess(p.roblox_id, p.rank, p.nick)
+                isCreatorExclusiveCosmetic(reqBanner) &&
+                !hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)
               ) {
                 throw {
                   code: "P0001",
-                  message: "Apenas o Creator (rip_zio850) pode equipar o Banner Supremo.",
+                  message: "Apenas o Creator (rip_zio850) pode equipar este banner.",
                 };
               }
               const owned = store.user_items.some(
@@ -2188,6 +2320,15 @@ export function createMockSupabaseClient() {
               if (!tagInfo(reqTag)) {
                 throw { code: "P0001", message: "Tag inválida." };
               }
+              if (
+                isCreatorExclusiveCosmetic(reqTag) &&
+                !hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)
+              ) {
+                throw {
+                  code: "P0001",
+                  message: "Tag exclusiva da conta Creator (rip_zio850).",
+                };
+              }
               const owned = store.user_items.some(
                 (u) => u.user_id === p.id && u.item_id === reqTag,
               );
@@ -2199,10 +2340,19 @@ export function createMockSupabaseClient() {
               if (!nickEffectInfo(reqNickEffect)) {
                 throw { code: "P0001", message: "Efeito de nick inválido." };
               }
+              if (
+                isCreatorExclusiveCosmetic(reqNickEffect) &&
+                !hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)
+              ) {
+                throw {
+                  code: "P0001",
+                  message: "Efeito de nick exclusivo da conta Creator (rip_zio850).",
+                };
+              }
               const owned = store.user_items.some(
                 (u) => u.user_id === p.id && u.item_id === reqNickEffect,
               );
-              if (!owned) {
+              if (!owned && !hasSpecialEntitlement(store, p, reqNickEffect)) {
                 throw { code: "P0001", message: "Você não possui este efeito de nick." };
               }
             }
@@ -2695,11 +2845,10 @@ export function createMockSupabaseClient() {
             if (!title || priceCoins < 100) {
               throw { code: "P0001", message: "Informe título e preço mínimo de 100 coins." };
             }
-            if (rewardType === "banner" && rewardValue === SUPREME_CREATOR_BANNER_ID) {
+            if (isCreatorExclusiveCosmetic(rewardValue)) {
               throw {
                 code: "P0001",
-                message:
-                  "O Banner Supremo Creator é exclusivo e não pode ir para a Loja de Eventos.",
+                message: "Itens exclusivos do Creator não podem ir para a Loja de Eventos.",
               };
             }
             if (
@@ -2808,12 +2957,12 @@ export function createMockSupabaseClient() {
               });
             } else if (rewardType === "frame" || rewardType === "tag" || rewardType === "banner") {
               if (
-                rewardValue === SUPREME_CREATOR_BANNER_ID &&
-                !hasSupremeCreatorBannerAccess(p.roblox_id, p.rank, p.nick)
+                isCreatorExclusiveCosmetic(rewardValue) &&
+                !hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)
               ) {
                 throw {
                   code: "P0001",
-                  message: "O Banner Supremo Creator não pode ser adquirido por outros usuários.",
+                  message: "Este item exclusivo não pode ser adquirido por outros usuários.",
                 };
               }
               if (!store.user_items.some((u) => u.user_id === p.id && u.item_id === rewardValue)) {

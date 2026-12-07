@@ -248,6 +248,77 @@
   box-shadow: 0 0 22px -2px oklch(0.86 0.17 86);
   animation: aura-spin 3.8s linear infinite;
 }
+
+/* Moldura Exclusiva Prismática Giratória do Creator (anéis e segmentos separados com rastro luminoso) */
+.avatar-frame-creator-prismatico {
+  position: relative;
+  padding: 5px;
+  border-radius: 1.15rem;
+  background: transparent;
+  overflow: visible;
+  box-shadow:
+    0 0 22px -1px oklch(0.76 0.22 210 / 70%),
+    0 0 34px -2px oklch(0.74 0.24 310 / 55%);
+}
+.avatar-frame-creator-prismatico-ring-outer {
+  position: absolute;
+  inset: -4px;
+  border-radius: 1.35rem;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.76 0.24 25) 0deg 38deg,
+    transparent 38deg 52deg,
+    oklch(0.88 0.2 88) 52deg 90deg,
+    transparent 90deg 104deg,
+    oklch(0.82 0.22 145) 104deg 144deg,
+    transparent 144deg 158deg,
+    oklch(0.82 0.2 205) 158deg 202deg,
+    transparent 202deg 216deg,
+    oklch(0.74 0.23 265) 216deg 260deg,
+    transparent 260deg 274deg,
+    oklch(0.78 0.24 325) 274deg 344deg,
+    transparent 344deg 360deg
+  );
+  filter: drop-shadow(0 0 8px oklch(0.84 0.2 200 / 85%));
+  animation: prism-spin 3.2s linear infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+.avatar-frame-creator-prismatico-ring-inner {
+  position: absolute;
+  inset: 0px;
+  border-radius: 1.12rem;
+  background: conic-gradient(
+    from 180deg,
+    oklch(0.92 0.16 95) 0deg 45deg,
+    transparent 45deg 72deg,
+    oklch(0.8 0.22 190) 72deg 130deg,
+    transparent 130deg 162deg,
+    oklch(0.78 0.24 310) 162deg 230deg,
+    transparent 230deg 258deg,
+    oklch(0.76 0.24 25) 258deg 325deg,
+    transparent 325deg 360deg
+  );
+  animation: prism-spin-reverse 2.4s linear infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+@keyframes prism-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes prism-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
 .avatar-frame-fogo-carmesim-pulsante {
   background: linear-gradient(
     135deg,
@@ -708,7 +779,56 @@
   animation: tag-pulse-glow 1.85s ease-in-out infinite;
 }
 
-/* 5 Efeitos Animados de Nick */
+/* Tag Exclusiva 'CREATOR' Prismática (arco-íris holográfico + brilho + pulso + partículas) */
+.tag-anim-creator-prismatico {
+  position: relative;
+  overflow: hidden;
+  border-color: oklch(0.92 0.16 200 / 85%) !important;
+  color: oklch(0.99 0.01 100) !important;
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.62 0.24 25),
+    oklch(0.68 0.2 75),
+    oklch(0.6 0.21 148),
+    oklch(0.58 0.2 210),
+    oklch(0.56 0.24 295),
+    oklch(0.62 0.24 25)
+  );
+  background-size: 320% 320%;
+  text-shadow:
+    0 1px 2px oklch(0.12 0.02 250 / 90%),
+    0 0 10px oklch(0.96 0.12 90 / 85%);
+  animation:
+    banner-gradient-flow 2.8s linear infinite,
+    prism-tag-pulse 1.9s ease-in-out infinite;
+}
+.tag-prism-sparkle {
+  position: absolute;
+  border-radius: 9999px;
+  background: oklch(0.99 0.04 95);
+  box-shadow: 0 0 6px oklch(0.96 0.14 95);
+  pointer-events: none;
+  animation: prism-sparkle-twinkle 1.6s ease-in-out infinite;
+}
+@keyframes prism-tag-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow:
+      0 0 14px 0px oklch(0.76 0.22 200 / 80%),
+      0 0 26px -2px oklch(0.74 0.24 310 / 65%),
+      inset 0 0 10px -2px oklch(0.98 0.08 95 / 60%);
+  }
+  50% {
+    transform: scale(1.03);
+    box-shadow:
+      0 0 22px 2px oklch(0.84 0.2 145 / 90%),
+      0 0 34px 0px oklch(0.78 0.24 320 / 80%),
+      inset 0 0 14px -1px oklch(0.99 0.06 95 / 80%);
+  }
+}
+
+/* 5 Efeitos Animados de Nick + Nick Exclusivo Prismático do Creator */
 .nick-effect-dourado {
   background-image: linear-gradient(
     110deg,
@@ -777,6 +897,82 @@
   color: transparent;
   filter: drop-shadow(0 0 10px oklch(0.76 0.22 305 / 70%));
   animation: metallic-sweep 2.8s linear infinite;
+}
+.nick-creator-prismatic-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.nick-prism-char {
+  display: inline-block;
+  font-weight: 800;
+  animation: nick-prism-cycle 2.8s linear infinite;
+  animation-delay: calc(var(--char-i, 0) * -0.22s);
+}
+.nick-prism-crown {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: prism-crown-float 2.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 8px oklch(0.88 0.19 88 / 90%));
+}
+.nick-prism-sparkle {
+  display: inline-block;
+  font-size: 0.72em;
+  line-height: 1;
+  color: oklch(0.95 0.14 95);
+  text-shadow: 0 0 8px oklch(0.84 0.2 200);
+  animation: prism-sparkle-twinkle 1.7s ease-in-out infinite;
+}
+@keyframes nick-prism-cycle {
+  0%,
+  100% {
+    color: oklch(0.78 0.24 25);
+    text-shadow: 0 0 10px oklch(0.74 0.24 25 / 80%);
+  }
+  16% {
+    color: oklch(0.9 0.19 86);
+    text-shadow: 0 0 10px oklch(0.88 0.18 86 / 80%);
+  }
+  33% {
+    color: oklch(0.84 0.22 148);
+    text-shadow: 0 0 10px oklch(0.8 0.22 148 / 80%);
+  }
+  50% {
+    color: oklch(0.85 0.19 205);
+    text-shadow: 0 0 10px oklch(0.82 0.2 205 / 80%);
+  }
+  67% {
+    color: oklch(0.78 0.22 265);
+    text-shadow: 0 0 10px oklch(0.75 0.22 265 / 80%);
+  }
+  84% {
+    color: oklch(0.82 0.24 322);
+    text-shadow: 0 0 10px oklch(0.78 0.24 322 / 80%);
+  }
+}
+@keyframes prism-crown-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+    filter: drop-shadow(0 0 6px oklch(0.88 0.18 86 / 85%));
+  }
+  50% {
+    transform: translateY(-2px) scale(1.1);
+    filter: drop-shadow(0 0 12px oklch(0.82 0.22 205 / 95%));
+  }
+}
+@keyframes prism-sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
 }
 @keyframes tag-pulse-glow {
   0%,
@@ -1344,11 +1540,18 @@
   .tag-anim-neon,
   .tag-anim-cosmico,
   .tag-anim-fogo,
+  .tag-anim-creator-prismatico,
+  .tag-prism-sparkle,
+  .avatar-frame-creator-prismatico-ring-outer,
+  .avatar-frame-creator-prismatico-ring-inner,
   .nick-effect-dourado,
   .nick-effect-fogo,
   .nick-effect-neon-azul,
   .nick-effect-rgb,
   .nick-effect-roxo-cosmico,
+  .nick-prism-char,
+  .nick-prism-crown,
+  .nick-prism-sparkle,
   .profile-banner-base,
   .profile-banner-base::after,
   .banner-tatico-noturno,

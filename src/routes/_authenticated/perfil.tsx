@@ -42,6 +42,7 @@ import { isVipActive, parseExtraData } from "@/lib/app-types";
 import {
   ALL_BANNERS_LIST,
   ALL_TAGS_LIST,
+  CREATOR_PRISMATIC_NICK,
   NICK_EFFECTS,
   SECRET_BANNER_ID,
   SUPREME_CREATOR_BANNER_ID,
@@ -49,6 +50,7 @@ import {
   formatBRL,
   hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
+  isCreatorExclusiveCosmetic,
   nickEffectInfo,
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
@@ -228,6 +230,7 @@ function PerfilPage() {
     return shop.owned.includes(b.id);
   });
   const availableTags = ALL_TAGS_LIST.filter((t) => {
+    if (isCreatorExclusiveCosmetic(t.id)) return isCreator;
     if (shop.owned.includes(t.id)) return true;
     if (t.id === "tag_creator" && isCreator) return true;
     if (
@@ -246,44 +249,65 @@ function PerfilPage() {
     return false;
   });
 
-  const availableNickEffects = NICK_EFFECTS.filter((n) => shop.owned.includes(n.id));
+  const availableNickEffects = [
+    ...(isCreator ? [CREATOR_PRISMATIC_NICK] : []),
+    ...NICK_EFFECTS.filter((n) => shop.owned.includes(n.id)),
+  ];
   const availableSpecialDivisions = SPECIAL_SHOP_DIVISIONS.filter(
     (d) => d.specialItemId && shop.owned.includes(d.specialItemId),
   );
+  const safeBanner =
+    extra.equipped_banner && isCreatorExclusiveCosmetic(extra.equipped_banner) && !isCreator
+      ? null
+      : (extra.equipped_banner ?? null);
+  const safeFrame =
+    me.profile.equipped_frame && isCreatorExclusiveCosmetic(me.profile.equipped_frame) && !isCreator
+      ? null
+      : me.profile.equipped_frame;
+  const safeTag =
+    me.profile.equipped_tag && isCreatorExclusiveCosmetic(me.profile.equipped_tag) && !isCreator
+      ? null
+      : me.profile.equipped_tag;
+  const safeNickEffect =
+    extra.equipped_nick_effect &&
+    isCreatorExclusiveCosmetic(extra.equipped_nick_effect) &&
+    !isCreator
+      ? null
+      : (extra.equipped_nick_effect ?? null);
 
   return (
     <>
       <PageHeader title="Perfil" />
 
       <section className="animate-cascade rounded-xl border border-border bg-card p-5">
-        {extra.equipped_banner ? (
+        {safeBanner ? (
           <div className="mb-4">
-            <ProfileBanner
-              bannerId={extra.equipped_banner}
-              slotTitle={activeSlotObj?.title ?? null}
-            />
+            <ProfileBanner bannerId={safeBanner} slotTitle={activeSlotObj?.title ?? null} />
           </div>
         ) : (
           <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-background/50 px-3 py-2 text-xs text-muted-foreground">
             <span>Nenhum banner animado equipado neste slot.</span>
-            <Link
-              to="/loja"
-              search={{ tab: "moedas" }}
-              className="font-semibold text-primary hover:underline"
-            >
-              Ver Banners →
+            <Link to="/inventario" className="font-semibold text-primary hover:underline">
+              Abrir Inventário →
             </Link>
           </div>
         )}
 
-        <h2 className="font-display text-lg font-bold uppercase tracking-wide">Ficha do militar</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-bold uppercase tracking-wide">
+            Ficha do militar
+          </h2>
+          <Link to="/inventario" className="text-xs font-semibold text-primary hover:underline">
+            Gerenciar no Inventário →
+          </Link>
+        </div>
         <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
-          <MemberAvatar robloxId={me.profile.roblox_id} frame={me.profile.equipped_frame} />
+          <MemberAvatar robloxId={me.profile.roblox_id} frame={safeFrame} />
           <div className="min-w-0">
             <p className="truncate font-display text-2xl font-bold leading-none tracking-wide">
               <NickDisplay
                 name={me.profile.war_name ?? me.profile.nick}
-                effectId={extra.equipped_nick_effect}
+                effectId={safeNickEffect}
               />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
@@ -291,7 +315,7 @@ function PerfilPage() {
               {me.profile.discord_username ? (
                 <DiscordBadge rank={syncedDiscordRole(me.profile.rank, me.profile.group_role)} />
               ) : null}
-              <TagBadge tag={me.profile.equipped_tag} />
+              <TagBadge tag={safeTag} />
               {activeSlotObj?.title ? (
                 <span className="rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
                   🏷️ {activeSlotObj.title}
@@ -363,7 +387,7 @@ function PerfilPage() {
                     : "border-border bg-background/70 hover:border-primary/40"
                 }`}
               >
-                {s.banner ? (
+                {s.banner && (!isCreatorExclusiveCosmetic(s.banner) || isCreator) ? (
                   <ProfileBanner
                     bannerId={s.banner}
                     slotTitle={s.title}
@@ -387,7 +411,8 @@ function PerfilPage() {
                           {s.title}
                         </span>
                       ) : null}
-                      {nickEffectMeta ? (
+                      {nickEffectMeta &&
+                      (!isCreatorExclusiveCosmetic(nickEffectMeta.id) || isCreator) ? (
                         <span className="rounded border border-primary/30 bg-background/60 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary">
                           🎨 {nickEffectMeta.name}
                         </span>
@@ -396,7 +421,11 @@ function PerfilPage() {
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <p className="font-semibold text-primary">🎖️ {s.rank}</p>
                       <DivisionBadge code={cosmetics.specialDivision ?? s.division} />
-                      <TagBadge tag={s.tag} />
+                      <TagBadge
+                        tag={
+                          s.tag && isCreatorExclusiveCosmetic(s.tag) && !isCreator ? null : s.tag
+                        }
+                      />
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

@@ -112,6 +112,8 @@ const FRAME_CLASSES: Record<string, string> = {
   // Molduras Limitadas
   lim_frame_coroa_suprema: "avatar-frame-lim-coroa-suprema",
   lim_frame_trono_cosmico: "avatar-frame-lim-trono-cosmico",
+  // Moldura Exclusiva Prismática Giratória do Creator
+  frame_creator_prismatico: "avatar-frame-creator-prismatico",
 };
 
 export const frameClass = (id: string | null | undefined) =>
@@ -121,15 +123,87 @@ export function isKnownFrame(id: string | null | undefined): boolean {
   return Boolean(id && FRAME_CLASSES[id]);
 }
 
+export type FrameMeta = {
+  id: string;
+  name: string;
+  tierLabel: string;
+  limited?: boolean;
+  secret?: boolean;
+  creatorOnly?: boolean;
+};
+
+const EXTRA_FRAMES_META: Record<string, FrameMeta> = {
+  frame_vip_dourada: {
+    id: "frame_vip_dourada",
+    name: "VIP Dourada Real",
+    tierLabel: "VIP / Loja",
+  },
+  frame_zio_secreta: {
+    id: "frame_zio_secreta",
+    name: "Aura Zio Company",
+    tierLabel: "Secreto",
+    secret: true,
+  },
+  lim_frame_coroa_suprema: {
+    id: "lim_frame_coroa_suprema",
+    name: "Moldura Coroa Imperial",
+    tierLabel: "Limitado",
+    limited: true,
+  },
+  lim_frame_trono_cosmico: {
+    id: "lim_frame_trono_cosmico",
+    name: "Moldura Trono Cósmico",
+    tierLabel: "Limitado",
+    limited: true,
+  },
+  frame_creator_prismatico: {
+    id: "frame_creator_prismatico",
+    name: "Moldura Prismática Giratória",
+    tierLabel: "Exclusivo Creator",
+    creatorOnly: true,
+  },
+};
+
+export function frameInfo(id: string | null | undefined): FrameMeta | null {
+  if (!id) return null;
+  if (EXTRA_FRAMES_META[id]) return EXTRA_FRAMES_META[id];
+  const seed = COIN_SHOP_FRAME_ITEMS.find((f) => f.id === id);
+  if (seed) {
+    return {
+      id: seed.id,
+      name: seed.name,
+      tierLabel: seed.price >= 12_000 ? "Supremo" : seed.price >= 4_500 ? "Animada" : "Clássica",
+    };
+  }
+  return isKnownFrame(id) ? { id, name: id, tierLabel: "Moldura" } : null;
+}
+
+export const CREATOR_PRISMATIC_TAG_ID = "tag_creator_prismatico";
+export const CREATOR_PRISMATIC_FRAME_ID = "frame_creator_prismatico";
+export const CREATOR_PRISMATIC_NICK_ID = "nick_creator_prismatico";
+export const CREATOR_PRISMATIC_IDS = [
+  CREATOR_PRISMATIC_TAG_ID,
+  CREATOR_PRISMATIC_FRAME_ID,
+  CREATOR_PRISMATIC_NICK_ID,
+] as const;
+
 export type TagMeta = {
   id: string;
   name: string;
   colorVar: string;
   animClass: string;
   shopPrice?: number;
+  creatorOnly?: boolean;
 };
 
 const TAGS: Record<string, TagMeta> = {
+  [CREATOR_PRISMATIC_TAG_ID]: {
+    id: CREATOR_PRISMATIC_TAG_ID,
+    name: "CREATOR",
+    colorVar: "--tag-creator",
+    animClass: "tag-anim-creator-prismatico",
+    creatorOnly: true,
+  },
   tag_creator: {
     id: "tag_creator",
     name: "👑 Creator",
@@ -687,13 +761,14 @@ export const ALL_BANNERS_LIST: readonly BannerMeta[] = Object.values(BANNERS);
 export const bannerInfo = (id: string | null | undefined): BannerMeta | null =>
   id ? (BANNERS[id] ?? null) : null;
 
-/** 5 Efeitos Animados de Nick equipáveis na Loja de Moedas e Slots. */
+/** 5 Efeitos Animados de Nick equipáveis na Loja de Moedas e Slots + Exclusivo Creator. */
 export type NickEffectMeta = {
   id: string;
   name: string;
   description: string;
   className: string;
   price: number;
+  creatorOnly?: boolean;
 };
 
 export const NICK_EFFECTS: readonly NickEffectMeta[] = [
@@ -734,8 +809,23 @@ export const NICK_EFFECTS: readonly NickEffectMeta[] = [
   },
 ];
 
+export const CREATOR_PRISMATIC_NICK: NickEffectMeta = {
+  id: CREATOR_PRISMATIC_NICK_ID,
+  name: "Nick Prismático Creator",
+  description:
+    "Cada letra exibe uma cor prismática separada em movimento, brilho neon intenso, partículas cintilantes e coroa prismática brilhante.",
+  className: "nick-effect-creator-prismatico",
+  price: 0,
+  creatorOnly: true,
+};
+
+export const ALL_NICK_EFFECTS: readonly NickEffectMeta[] = [
+  ...NICK_EFFECTS,
+  CREATOR_PRISMATIC_NICK,
+];
+
 export const nickEffectInfo = (id: string | null | undefined): NickEffectMeta | null =>
-  id ? (NICK_EFFECTS.find((n) => n.id === id) ?? null) : null;
+  id ? (ALL_NICK_EFFECTS.find((n) => n.id === id) ?? null) : null;
 
 export const nickEffectClass = (id: string | null | undefined): string =>
   nickEffectInfo(id)?.className ?? "";
@@ -1116,6 +1206,28 @@ export function hasSupremeCreatorBannerAccess(
   if (robloxId === CREATOR_ROBLOX_ID) return true;
   if (nick && nick.toLowerCase() === CREATOR_NICK) return true;
   return normalizeRankName(primaryRank) === "Creator";
+}
+
+/**
+ * Trava Rígida do Conjunto Exclusivo Prismático do Creator (Tag 'CREATOR', Moldura Giratória e Nick Prismático).
+ * Apenas a conta rip_zio850 (UserID 5858801016 / patente Creator) pode ver, equipar ou utilizar.
+ */
+export function hasCreatorPrismaticAccess(
+  robloxId: number | null | undefined,
+  primaryRank: string,
+  nick?: string | null,
+): boolean {
+  return hasSupremeCreatorBannerAccess(robloxId, primaryRank, nick);
+}
+
+export function isCreatorExclusiveCosmetic(itemId: string | null | undefined): boolean {
+  if (!itemId) return false;
+  return (
+    itemId === SUPREME_CREATOR_BANNER_ID ||
+    itemId === CREATOR_PRISMATIC_TAG_ID ||
+    itemId === CREATOR_PRISMATIC_FRAME_ID ||
+    itemId === CREATOR_PRISMATIC_NICK_ID
+  );
 }
 
 /** Mensagem escrita pelas regras do banco (em português) ou um aviso genérico. */

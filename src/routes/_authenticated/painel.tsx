@@ -8,6 +8,7 @@ import {
   CalendarClock,
   Check,
   Coins,
+  Crown,
   ExternalLink,
   Gamepad2,
   Gift,
@@ -18,6 +19,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Sparkles,
   Store,
   Ticket,
   User,
@@ -45,7 +47,17 @@ import {
 } from "@/lib/ranks";
 import { isVipActive, parseExtraData } from "@/lib/app-types";
 import { formatCompactCoins, formatDateTime } from "@/lib/format";
-import { DAILY_COINS, VIP_DAILY_BONUS, actionError, dailyClaim } from "@/lib/shop";
+import {
+  CREATOR_PRISMATIC_FRAME_ID,
+  CREATOR_PRISMATIC_NICK_ID,
+  CREATOR_PRISMATIC_TAG_ID,
+  DAILY_COINS,
+  VIP_DAILY_BONUS,
+  actionError,
+  dailyClaim,
+  hasCreatorPrismaticAccess,
+  isCreatorExclusiveCosmetic,
+} from "@/lib/shop";
 import {
   configureAdminShortcut,
   getAdminShortcutStatus,
@@ -233,6 +245,50 @@ function PainelPage() {
     },
   );
 
+  const togglePrismaticItem = useAction(
+    async ({ kind, item }: { kind: "tag" | "frame" | "nick_effect"; item: string | null }) => {
+      const payload: Record<string, unknown> = { _kind: kind };
+      if (item !== null) payload["_item"] = item;
+      await rpcCall("equip_item", payload, "Não foi possível alterar o visual prismático.");
+      return item !== null;
+    },
+    {
+      refresh: ["me", "members", "shop"],
+      success: (on) =>
+        on ? "🌈 Item Prismático do Creator equipado!" : "Item Prismático desequipado.",
+    },
+  );
+
+  const isCreatorPrismatic = hasCreatorPrismaticAccess(
+    me.profile.roblox_id,
+    me.profile.rank,
+    me.profile.nick,
+  );
+  const safeBanner =
+    extra.equipped_banner &&
+    isCreatorExclusiveCosmetic(extra.equipped_banner) &&
+    !isCreatorPrismatic
+      ? null
+      : (extra.equipped_banner ?? null);
+  const safeFrame =
+    me.profile.equipped_frame &&
+    isCreatorExclusiveCosmetic(me.profile.equipped_frame) &&
+    !isCreatorPrismatic
+      ? null
+      : me.profile.equipped_frame;
+  const safeTag =
+    me.profile.equipped_tag &&
+    isCreatorExclusiveCosmetic(me.profile.equipped_tag) &&
+    !isCreatorPrismatic
+      ? null
+      : me.profile.equipped_tag;
+  const safeNickEffect =
+    extra.equipped_nick_effect &&
+    isCreatorExclusiveCosmetic(extra.equipped_nick_effect) &&
+    !isCreatorPrismatic
+      ? null
+      : (extra.equipped_nick_effect ?? null);
+
   const displayRank = visibleRankLabel(me.profile.rank, me.profile.roblox_id, true);
 
   return (
@@ -331,12 +387,9 @@ function PainelPage() {
         className="animate-cascade relative overflow-hidden rounded-xl border border-border bg-card p-5"
       >
         <BrandMark className="pointer-events-none absolute -right-6 -bottom-8 size-40 opacity-10" />
-        {extra.equipped_banner ? (
+        {safeBanner ? (
           <div className="mb-4">
-            <ProfileBanner
-              bannerId={extra.equipped_banner}
-              slotTitle={activeSlotObj?.title ?? null}
-            />
+            <ProfileBanner bannerId={safeBanner} slotTitle={activeSlotObj?.title ?? null} />
           </div>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -349,12 +402,12 @@ function PainelPage() {
         </div>
 
         <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
-          <MemberAvatar robloxId={me.profile.roblox_id} frame={me.profile.equipped_frame} />
+          <MemberAvatar robloxId={me.profile.roblox_id} frame={safeFrame} />
           <div className="min-w-0">
             <p className="truncate font-display text-3xl font-bold leading-none tracking-wide">
               <NickDisplay
                 name={me.profile.war_name ?? me.profile.nick}
-                effectId={extra.equipped_nick_effect}
+                effectId={safeNickEffect}
               />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
@@ -366,7 +419,7 @@ function PainelPage() {
                 </span>
               </p>
               <DivisionBadge code={me.profile.division} />
-              <TagBadge tag={me.profile.equipped_tag} />
+              <TagBadge tag={safeTag} />
               {activeSlotObj?.title ? (
                 <span className="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[0.68rem] font-semibold text-primary">
                   🏷️ {activeSlotObj.title}
@@ -434,6 +487,89 @@ function PainelPage() {
           </div>
         </div>
       </section>
+
+      {/* Interruptores rápidos do Conjunto Exclusivo Prismático (SOMENTE Creator rip_zio850 / 5858801016) */}
+      {isCreatorPrismatic ? (
+        <section
+          aria-label="Conjunto Exclusivo Prismático do Creator"
+          className="animate-cascade mt-4 rounded-xl border border-primary/55 bg-card p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 font-display text-base font-bold uppercase tracking-wide text-primary">
+              <Crown className="size-4" /> Conjunto Prismático Exclusivo do Creator
+            </h2>
+            <Link to="/inventario" className="text-xs font-semibold text-primary hover:underline">
+              Abrir Inventário →
+            </Link>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <Button
+              type="button"
+              size="sm"
+              variant={safeTag === CREATOR_PRISMATIC_TAG_ID ? "default" : "outline"}
+              className="btn-glow justify-between gap-2 font-semibold"
+              disabled={togglePrismaticItem.isPending}
+              onClick={() =>
+                togglePrismaticItem.mutate({
+                  kind: "tag",
+                  item: safeTag === CREATOR_PRISMATIC_TAG_ID ? null : CREATOR_PRISMATIC_TAG_ID,
+                })
+              }
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Sparkles className="size-3.5 shrink-0" /> Tag CREATOR
+              </span>
+              <span className="text-[0.68rem] uppercase">
+                {safeTag === CREATOR_PRISMATIC_TAG_ID ? "Equipado" : "Equipar"}
+              </span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant={safeFrame === CREATOR_PRISMATIC_FRAME_ID ? "default" : "outline"}
+              className="btn-glow justify-between gap-2 font-semibold"
+              disabled={togglePrismaticItem.isPending}
+              onClick={() =>
+                togglePrismaticItem.mutate({
+                  kind: "frame",
+                  item:
+                    safeFrame === CREATOR_PRISMATIC_FRAME_ID ? null : CREATOR_PRISMATIC_FRAME_ID,
+                })
+              }
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Sparkles className="size-3.5 shrink-0" /> Moldura Giratória
+              </span>
+              <span className="text-[0.68rem] uppercase">
+                {safeFrame === CREATOR_PRISMATIC_FRAME_ID ? "Equipada" : "Equipar"}
+              </span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant={safeNickEffect === CREATOR_PRISMATIC_NICK_ID ? "default" : "outline"}
+              className="btn-glow justify-between gap-2 font-semibold"
+              disabled={togglePrismaticItem.isPending}
+              onClick={() =>
+                togglePrismaticItem.mutate({
+                  kind: "nick_effect",
+                  item:
+                    safeNickEffect === CREATOR_PRISMATIC_NICK_ID ? null : CREATOR_PRISMATIC_NICK_ID,
+                })
+              }
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Crown className="size-3.5 shrink-0" /> Nick Prismático
+              </span>
+              <span className="text-[0.68rem] uppercase">
+                {safeNickEffect === CREATOR_PRISMATIC_NICK_ID ? "Equipado" : "Equipar"}
+              </span>
+            </Button>
+          </div>
+        </section>
+      ) : null}
 
       {/* Moedas a cada 16h + Código Promocional */}
       <section

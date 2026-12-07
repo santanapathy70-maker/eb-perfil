@@ -12,7 +12,12 @@ import {
   syncTrainingStatusForRank,
   visibleRankLabel,
 } from "@/lib/ranks";
-import { SUPREME_CREATOR_BANNER_ID, hasSupremeCreatorBannerAccess } from "@/lib/shop";
+import {
+  SUPREME_CREATOR_BANNER_ID,
+  hasCreatorPrismaticAccess,
+  hasSupremeCreatorBannerAccess,
+  isCreatorExclusiveCosmetic,
+} from "@/lib/shop";
 import { parseExtraData } from "@/lib/app-types";
 import { DivisionBadge } from "@/components/division-badge";
 import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
@@ -102,10 +107,25 @@ function MilitaresPage() {
               m.equipped_tag,
             );
             const activeSlotObj = slots.find((s) => s.slot === activeSlot) ?? slots[0];
+            const memberIsCreator = hasCreatorPrismaticAccess(m.roblox_id, m.rank, m.nick);
             const canShowBanner =
               Boolean(extra.equipped_banner) &&
               (extra.equipped_banner !== SUPREME_CREATOR_BANNER_ID ||
                 hasSupremeCreatorBannerAccess(m.roblox_id, m.rank, m.nick));
+            const safeFrame =
+              m.equipped_frame && isCreatorExclusiveCosmetic(m.equipped_frame) && !memberIsCreator
+                ? null
+                : m.equipped_frame;
+            const safeTag =
+              m.equipped_tag && isCreatorExclusiveCosmetic(m.equipped_tag) && !memberIsCreator
+                ? null
+                : m.equipped_tag;
+            const safeNickEffect =
+              extra.equipped_nick_effect &&
+              isCreatorExclusiveCosmetic(extra.equipped_nick_effect) &&
+              !memberIsCreator
+                ? null
+                : extra.equipped_nick_effect;
 
             return (
               <li
@@ -127,20 +147,13 @@ function MilitaresPage() {
                     />
                   ) : null}
                   <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-                    <MemberAvatar
-                      robloxId={m.roblox_id}
-                      frame={m.equipped_frame}
-                      className="size-13"
-                    />
+                    <MemberAvatar robloxId={m.roblox_id} frame={safeFrame} className="size-13" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate font-semibold">
-                          <NickDisplay
-                            name={m.war_name ?? m.nick}
-                            effectId={extra.equipped_nick_effect}
-                          />
+                          <NickDisplay name={m.war_name ?? m.nick} effectId={safeNickEffect} />
                         </p>
-                        <TagBadge tag={m.equipped_tag} />
+                        <TagBadge tag={safeTag} />
                       </div>
                       <p className="truncate text-xs text-muted-foreground">@{m.nick}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">

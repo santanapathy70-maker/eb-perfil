@@ -13,6 +13,7 @@ import {
 } from "@/lib/queries";
 import { formatDateTime } from "@/lib/format";
 import { useAction } from "@/hooks/use-action";
+import { hasCreatorPrismaticAccess, isCreatorExclusiveCosmetic } from "@/lib/shop";
 import { PageHeader } from "@/components/brand";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
@@ -125,27 +126,44 @@ function CommunityChat({
         {messages.length === 0 ? (
           <EmptyState>Nenhuma mensagem ainda. Seja o primeiro a falar!</EmptyState>
         ) : (
-          messages.map((m) => (
-            <div
-              key={m.id}
-              className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3"
-            >
-              <MemberAvatar robloxId={null} frame={m.equippedFrame} className="size-10" />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-sm">
-                    <NickDisplay name={`@${m.nick}`} effectId={m.equippedNickEffect} />
-                  </span>
-                  <span className="text-xs font-medium text-primary">{m.rank}</span>
-                  <TagBadge tag={m.equippedTag} />
-                  <span className="ml-auto text-[0.68rem] text-muted-foreground">
-                    {formatDateTime(m.createdAt)}
-                  </span>
+          messages.map((m) => {
+            const senderIsCreator = hasCreatorPrismaticAccess(null, m.rank, m.nick);
+            const safeFrame =
+              m.equippedFrame && isCreatorExclusiveCosmetic(m.equippedFrame) && !senderIsCreator
+                ? null
+                : m.equippedFrame;
+            const safeTag =
+              m.equippedTag && isCreatorExclusiveCosmetic(m.equippedTag) && !senderIsCreator
+                ? null
+                : m.equippedTag;
+            const safeNickEffect =
+              m.equippedNickEffect &&
+              isCreatorExclusiveCosmetic(m.equippedNickEffect) &&
+              !senderIsCreator
+                ? null
+                : m.equippedNickEffect;
+            return (
+              <div
+                key={m.id}
+                className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3"
+              >
+                <MemberAvatar robloxId={null} frame={safeFrame} className="size-10" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-sm">
+                      <NickDisplay name={`@${m.nick}`} effectId={safeNickEffect} />
+                    </span>
+                    <span className="text-xs font-medium text-primary">{m.rank}</span>
+                    <TagBadge tag={safeTag} />
+                    <span className="ml-auto text-[0.68rem] text-muted-foreground">
+                      {formatDateTime(m.createdAt)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-foreground break-words">{m.message}</p>
                 </div>
-                <p className="mt-1 text-sm text-foreground break-words">{m.message}</p>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -412,11 +430,13 @@ function TradeCenter({
               <option value="" className="bg-card">
                 Nenhum item
               </option>
-              {shop.owned.map((id) => (
-                <option key={id} value={id} className="bg-card">
-                  {itemName(id)}
-                </option>
-              ))}
+              {shop.owned
+                .filter((id) => !isCreatorExclusiveCosmetic(id))
+                .map((id) => (
+                  <option key={id} value={id} className="bg-card">
+                    {itemName(id)}
+                  </option>
+                ))}
             </select>
           </div>
           <div className="space-y-1">
@@ -439,11 +459,13 @@ function TradeCenter({
               <option value="" className="bg-card">
                 Nenhum item
               </option>
-              {shop.items.map((item) => (
-                <option key={item.id} value={item.id} className="bg-card">
-                  {item.name}
-                </option>
-              ))}
+              {shop.items
+                .filter((item) => !isCreatorExclusiveCosmetic(item.id))
+                .map((item) => (
+                  <option key={item.id} value={item.id} className="bg-card">
+                    {item.name}
+                  </option>
+                ))}
             </select>
           </div>
         </div>

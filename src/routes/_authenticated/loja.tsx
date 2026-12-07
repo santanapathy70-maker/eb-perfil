@@ -36,6 +36,7 @@ import {
   formatBRL,
   hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
+  isCreatorExclusiveCosmetic,
   nickEffectInfo,
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
@@ -264,10 +265,16 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
     if (item.id === SUPREME_CREATOR_BANNER_ID) return canUseSupremeCreatorBanner;
     return true;
   });
-  const frameItems = shop.items.filter((item) => item.kind === "frame");
-  const tagItems = shop.items.filter((item) => item.kind === "tag");
+  const frameItems = shop.items.filter(
+    (item) => item.kind === "frame" && !isCreatorExclusiveCosmetic(item.id),
+  );
+  const tagItems = shop.items.filter(
+    (item) => item.kind === "tag" && !isCreatorExclusiveCosmetic(item.id),
+  );
   const specialDivItems = shop.items.filter((item) => item.kind === "division_special");
-  const nickEffectItems = shop.items.filter((item) => item.kind === "nick_effect");
+  const nickEffectItems = shop.items.filter(
+    (item) => item.kind === "nick_effect" && !isCreatorExclusiveCosmetic(item.id),
+  );
 
   const showSection = (k: Exclude<CoinFilter, "all">) => filter === "all" || filter === k;
 

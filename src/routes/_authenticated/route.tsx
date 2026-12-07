@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useEffect, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
+  Backpack,
   Ban,
   Bot,
   ChevronsUp,
@@ -74,6 +75,7 @@ const TABS = [
   { to: "/militares", label: "Militares", icon: Users },
   { to: "/avisos", label: "Updates", icon: Megaphone },
   { to: "/loja", label: "Loja", icon: Store },
+  { to: "/inventario", label: "Inventário", icon: Backpack },
   { to: "/ia", label: "IA EB", icon: Bot },
   { to: "/comunidade", label: "Comunidade", icon: MessageSquare },
   { to: "/suporte", label: "Suporte", icon: LifeBuoy },
@@ -196,6 +198,15 @@ function SideShortcutLinks({
       >
         <Flame className="size-4 shrink-0 text-amber-400" />
         <span>Loja Limitada</span>
+      </Link>
+      <Link
+        to="/inventario"
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <Backpack className="size-4 shrink-0 text-primary" />
+        <span>Inventário</span>
       </Link>
       <Link
         to="/patentes"
@@ -374,6 +385,13 @@ function AppLayout() {
             className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold text-amber-300"
           >
             <Flame className="size-3.5 text-amber-400" /> Limitada
+          </Link>
+          <Link
+            to="/inventario"
+            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+          >
+            <Backpack className="size-3.5 text-primary" /> Inventário
           </Link>
           <button
             type="button"

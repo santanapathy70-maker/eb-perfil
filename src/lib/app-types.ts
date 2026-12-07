@@ -38,6 +38,7 @@ export type ExtraProfileData = {
   equipped_banner?: string | null;
   equipped_nick_effect?: string | null;
   equipped_special_division?: string | null;
+  previous_base_rank?: string | null;
   muted_until?: string | null;
   banned_until?: string | null;
   ban_reason?: string | null;

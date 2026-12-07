@@ -16,7 +16,12 @@ import {
 } from "@/lib/ranks";
 import { parseExtraData } from "@/lib/app-types";
 import { formatDate } from "@/lib/format";
-import { SUPREME_CREATOR_BANNER_ID, hasSupremeCreatorBannerAccess } from "@/lib/shop";
+import {
+  SUPREME_CREATOR_BANNER_ID,
+  hasCreatorPrismaticAccess,
+  hasSupremeCreatorBannerAccess,
+  isCreatorExclusiveCosmetic,
+} from "@/lib/shop";
 import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { PageHeader } from "@/components/brand";
@@ -83,10 +88,25 @@ function FichaPage() {
   );
   const activeSlotObj = slots.find((s) => s.slot === activeSlot) ?? slots[0];
   const medals = readMedalsFromExtra(member.extra_data);
+  const memberIsCreator = hasCreatorPrismaticAccess(member.roblox_id, member.rank, member.nick);
   const canShowMainBanner =
     Boolean(extra.equipped_banner) &&
     (extra.equipped_banner !== SUPREME_CREATOR_BANNER_ID ||
       hasSupremeCreatorBannerAccess(member.roblox_id, member.rank, member.nick));
+  const safeFrame =
+    member.equipped_frame && isCreatorExclusiveCosmetic(member.equipped_frame) && !memberIsCreator
+      ? null
+      : member.equipped_frame;
+  const safeTag =
+    member.equipped_tag && isCreatorExclusiveCosmetic(member.equipped_tag) && !memberIsCreator
+      ? null
+      : member.equipped_tag;
+  const safeNickEffect =
+    extra.equipped_nick_effect &&
+    isCreatorExclusiveCosmetic(extra.equipped_nick_effect) &&
+    !memberIsCreator
+      ? null
+      : extra.equipped_nick_effect;
 
   const rows: [string, string][] = [
     ["Nick do Roblox", `@${member.nick}`],
@@ -118,13 +138,10 @@ function FichaPage() {
           </div>
         ) : null}
         <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
-          <MemberAvatar robloxId={member.roblox_id} frame={member.equipped_frame} />
+          <MemberAvatar robloxId={member.roblox_id} frame={safeFrame} />
           <div className="min-w-0">
             <p className="truncate font-display text-2xl font-bold leading-none tracking-wide">
-              <NickDisplay
-                name={member.war_name ?? member.nick}
-                effectId={extra.equipped_nick_effect}
-              />
+              <NickDisplay name={member.war_name ?? member.nick} effectId={safeNickEffect} />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{member.nick}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -132,7 +149,7 @@ function FichaPage() {
               {member.discord_username ? (
                 <DiscordBadge rank={syncedDiscordRole(visibleRank, member.group_role)} />
               ) : null}
-              <TagBadge tag={member.equipped_tag} />
+              <TagBadge tag={safeTag} />
               {activeSlotObj?.title ? (
                 <span className="rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
                   🏷️ {activeSlotObj.title}
@@ -198,7 +215,13 @@ function FichaPage() {
                       </span>
                       <div className="flex flex-wrap items-center gap-1">
                         <DivisionBadge code={slotCosmetics.specialDivision ?? s.division} />
-                        <TagBadge tag={s.tag} />
+                        <TagBadge
+                          tag={
+                            s.tag && isCreatorExclusiveCosmetic(s.tag) && !memberIsCreator
+                              ? null
+                              : s.tag
+                          }
+                        />
                       </div>
                     </div>
                   </li>
