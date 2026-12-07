@@ -9,6 +9,8 @@ export type SlotExtraConfig = {
   banner?: string | null;
   tag?: string | null;
   title?: string | null;
+  nick_effect?: string | null;
+  special_division?: string | null;
 };
 
 export type PlayerWarning = {
@@ -27,11 +29,15 @@ export type ExtraProfileData = {
   slot1_banner?: string | null;
   slot1_tag?: string | null;
   slot1_title?: string | null;
+  slot1_nick_effect?: string | null;
+  slot1_special_division?: string | null;
   medals?: string[];
   vip_tier?: VipTier | null;
   vip_expires_at?: string | null;
   vip_cdp_reset_used?: boolean;
   equipped_banner?: string | null;
+  equipped_nick_effect?: string | null;
+  equipped_special_division?: string | null;
   muted_until?: string | null;
   banned_until?: string | null;
   ban_reason?: string | null;
@@ -74,6 +80,28 @@ export type EventShopItem = {
   createdAt: string;
 };
 
+export type TafEvaluationResult = "aprovado" | "pendente" | "reprovado";
+
+export type TafEvaluation = {
+  id: string;
+  memberId: string;
+  memberNick: string;
+  evaluatorNick: string;
+  result: TafEvaluationResult;
+  score: string;
+  note: string;
+  createdAt: string;
+};
+
+export type TafScheduleEntry = {
+  id: string;
+  day: string;
+  title: string;
+  requirements: string;
+  instructor: string;
+  createdAt: string;
+};
+
 export type TicketCategory =
   "Dúvidas" | "Erro de Patente/Treino" | "Pagamento VIP/Pix" | "Denúncia de Admin Abuser";
 
@@ -109,6 +137,7 @@ export type CommunityChatMessage = {
   rank: string;
   equippedTag: string | null;
   equippedFrame: string | null;
+  equippedNickEffect?: string | null;
   message: string;
   createdAt: string;
 };

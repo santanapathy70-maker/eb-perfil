@@ -63,7 +63,7 @@ import {
   PageHeader,
 } from "@/components/brand";
 import { DivisionBadge } from "@/components/division-badge";
-import { MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { ConfettiBurst } from "@/components/confetti";
 import {
@@ -138,8 +138,8 @@ const CONDUCT = [
 const HOW_TO = [
   "No Painel você vê sua patente, status de treinamento, slots ativos e progresso do CDP.",
   "Resgate 500 Emperor Coins a cada 16 horas no Painel (+100 extras com VIP Mensal).",
-  "Na Loja, gire a Roleta da Sorte Militar, compre molduras/tags, Loja de Eventos e VIP Mensal.",
-  "Em Operações, confirme presença nos treinos agendados para subir no grupo 739314350.",
+  "Na Loja, explore a Super Coleção, Loja Limitada, Loja de Eventos, VIP e Roleta Militar.",
+  "Em Treinos & TAF, confirme presença, veja cronogramas e acompanhe avaliações no grupo 739314350.",
   "Use a aba IA EB para tirar dúvidas de treinamento e a aba Suporte para abrir chamados.",
 ];
 
@@ -244,6 +244,7 @@ function PainelPage() {
         <div className="flex items-center gap-2">
           <Link
             to="/loja"
+            search={{ tab: "moedas" }}
             aria-label={`${me.profile.coins.toLocaleString("pt-BR")} Emperor Coins. Abrir a Loja`}
             title={`${me.profile.coins.toLocaleString("pt-BR")} Emperor Coins`}
             className="badge-shimmer inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-bold tabular-nums text-primary"
@@ -351,7 +352,10 @@ function PainelPage() {
           <MemberAvatar robloxId={me.profile.roblox_id} frame={me.profile.equipped_frame} />
           <div className="min-w-0">
             <p className="truncate font-display text-3xl font-bold leading-none tracking-wide">
-              {me.profile.war_name ?? me.profile.nick}
+              <NickDisplay
+                name={me.profile.war_name ?? me.profile.nick}
+                effectId={extra.equipped_nick_effect}
+              />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -500,6 +504,7 @@ function PainelPage() {
           </a>
           <Link
             to="/loja"
+            search={{ tab: "moedas" }}
             className="btn-glow flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
           >
             <Store className="size-4" /> Loja Oficial
@@ -538,7 +543,11 @@ function PainelPage() {
           <h2 className="font-display text-lg font-bold uppercase tracking-wide">
             Próximos treinos
           </h2>
-          <Link to="/operacoes" className="text-sm font-medium text-primary">
+          <Link
+            to="/operacoes"
+            search={{ tab: "treinos" }}
+            className="text-sm font-medium text-primary"
+          >
             Ver todos
           </Link>
         </div>

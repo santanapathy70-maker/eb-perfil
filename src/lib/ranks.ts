@@ -124,7 +124,29 @@ export const RANKS: readonly RankDef[] = [
   },
 ];
 
+export const LIMITED_RANKS: readonly RankDef[] = [
+  {
+    name: "General Imperial",
+    short: "Gen Imp",
+    group: "Patentes Limitadas",
+    cdpDays: 0,
+  },
+  {
+    name: "Marechal Supremo",
+    short: "Mar Sup",
+    group: "Patentes Limitadas",
+    cdpDays: 0,
+  },
+];
+
+export const ALL_RANKS: readonly RankDef[] = [...RANKS, ...LIMITED_RANKS];
 export const RANK_NAMES: string[] = RANKS.map((r) => r.name);
+export const ALL_RANK_NAMES: string[] = ALL_RANKS.map((r) => r.name);
+
+export function isLimitedRank(rank: string): boolean {
+  const norm = normalizeRankName(rank);
+  return LIMITED_RANKS.some((r) => r.name === norm);
+}
 
 export const PUBLIC_RANKS = RANKS.filter((r) => !r.secret);
 
@@ -238,7 +260,7 @@ export function zioGrantableRanks(
   actorRobloxId: number | null | undefined,
 ): string[] {
   if (isCreatorAccount(actorRobloxId) || normalizeRankName(actorRank) === "Creator") {
-    return RANK_NAMES;
+    return ALL_RANK_NAMES;
   }
   return RANK_NAMES.filter((r) => !CREATOR_EXCLUSIVE_RANKS.includes(r));
 }
@@ -279,7 +301,12 @@ export function grantableRankGroups(robloxId: number | null) {
 }
 
 export function rankPosition(rank: string): number {
-  return RANK_NAMES.indexOf(normalizeRankName(rank));
+  const norm = normalizeRankName(rank);
+  const idx = RANK_NAMES.indexOf(norm);
+  if (idx >= 0) return idx;
+  const limIdx = LIMITED_RANKS.findIndex((r) => r.name === norm);
+  if (limIdx >= 0) return RANK_NAMES.indexOf("Chefe do Estado-Maior") + 1 + limIdx;
+  return -1;
 }
 
 /** Oficiais (2º Tenente em diante) e cargos especiais registram promoções e divisões. */
@@ -289,6 +316,7 @@ export function isOfficer(rank: string) {
   return (
     (index >= RANK_NAMES.indexOf("2º Tenente") &&
       index <= RANK_NAMES.indexOf("Chefe do Estado-Maior")) ||
+    isLimitedRank(norm) ||
     norm === "HeadAdmin" ||
     norm === "Zio Company" ||
     norm === "Sub-Creator" ||
@@ -299,6 +327,7 @@ export function isOfficer(rank: string) {
 /** Patentes de alto escalão, administração ou exclusivas que recebem brilho metálico. */
 export function isHighOrSpecialRank(rank: string): boolean {
   const norm = normalizeRankName(rank);
+  if (isLimitedRank(norm)) return true;
   const idx = RANK_NAMES.indexOf(norm);
   return idx >= RANK_NAMES.indexOf("General de Brigada");
 }
@@ -306,7 +335,7 @@ export function isHighOrSpecialRank(rank: string): boolean {
 export function rankInfo(rank: string): RankDef {
   const norm = normalizeRankName(rank);
   return (
-    RANKS.find((r) => r.name === norm) ?? {
+    ALL_RANKS.find((r) => r.name === norm) ?? {
       name: rank,
       short: rank,
       group: "Carreira",
@@ -469,4 +498,39 @@ export function readMedalsFromExtra(extra: unknown): string[] {
   const obj = typeof extra === "object" && extra !== null ? (extra as Record<string, unknown>) : {};
   if (!Array.isArray(obj["medals"])) return [];
   return obj["medals"].filter((m): m is string => typeof m === "string");
+}
+
+export function readSlotCosmetics(
+  extra: unknown,
+  slotNum: number,
+): { nickEffect: string | null; specialDivision: string | null } {
+  const obj = typeof extra === "object" && extra !== null ? (extra as Record<string, unknown>) : {};
+  const rawSlots = Array.isArray(obj["slots"]) ? obj["slots"] : [];
+  const found = rawSlots.find(
+    (s): s is Record<string, unknown> =>
+      typeof s === "object" &&
+      s !== null &&
+      Number((s as Record<string, unknown>)["slot"]) === slotNum,
+  );
+  const nickEffect =
+    typeof found?.["nick_effect"] === "string"
+      ? found["nick_effect"]
+      : slotNum === 1
+        ? typeof obj["slot1_nick_effect"] === "string"
+          ? obj["slot1_nick_effect"]
+          : typeof obj["equipped_nick_effect"] === "string"
+            ? obj["equipped_nick_effect"]
+            : null
+        : null;
+  const specialDivision =
+    typeof found?.["special_division"] === "string"
+      ? found["special_division"]
+      : slotNum === 1
+        ? typeof obj["slot1_special_division"] === "string"
+          ? obj["slot1_special_division"]
+          : typeof obj["equipped_special_division"] === "string"
+            ? obj["equipped_special_division"]
+            : null
+        : null;
+  return { nickEffect: nickEffect ?? null, specialDivision: specialDivision ?? null };
 }

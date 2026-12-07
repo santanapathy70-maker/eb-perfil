@@ -9,6 +9,7 @@ import {
   TRAINING_STATUS_LABEL,
   isHighOrSpecialRank,
   readMedalsFromExtra,
+  readSlotCosmetics,
   readSlotsFromExtra,
   syncTrainingStatusForRank,
   visibleRankLabel,
@@ -16,7 +17,7 @@ import {
 import { parseExtraData } from "@/lib/app-types";
 import { formatDate } from "@/lib/format";
 import { SUPREME_CREATOR_BANNER_ID, hasSupremeCreatorBannerAccess } from "@/lib/shop";
-import { DiscordBadge, MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge } from "@/components/division-badge";
@@ -120,7 +121,10 @@ function FichaPage() {
           <MemberAvatar robloxId={member.roblox_id} frame={member.equipped_frame} />
           <div className="min-w-0">
             <p className="truncate font-display text-2xl font-bold leading-none tracking-wide">
-              {member.war_name ?? member.nick}
+              <NickDisplay
+                name={member.war_name ?? member.nick}
+                effectId={extra.equipped_nick_effect}
+              />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{member.nick}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -170,6 +174,7 @@ function FichaPage() {
                   Boolean(s.banner) &&
                   (s.banner !== SUPREME_CREATOR_BANNER_ID ||
                     hasSupremeCreatorBannerAccess(member.roblox_id, member.rank, member.nick));
+                const slotCosmetics = readSlotCosmetics(member.extra_data, s.slot);
                 return (
                   <li
                     key={s.slot}
@@ -192,7 +197,7 @@ function FichaPage() {
                         Slot {s.slot}: {visibleRankLabel(s.rank, me.profile.roblox_id, isSelf)}
                       </span>
                       <div className="flex flex-wrap items-center gap-1">
-                        <DivisionBadge code={s.division} />
+                        <DivisionBadge code={slotCosmetics.specialDivision ?? s.division} />
                         <TagBadge tag={s.tag} />
                       </div>
                     </div>

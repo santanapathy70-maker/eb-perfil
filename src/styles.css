@@ -142,8 +142,24 @@
   --tag-instrutor: oklch(0.78 0.16 145);
   --tag-comandante: oklch(0.78 0.16 205);
   --tag-operacoes: oklch(0.75 0.19 330);
+  --tag-sombra: oklch(0.72 0.12 275);
+  --tag-ciber: oklch(0.8 0.18 205);
+  --tag-cosmico: oklch(0.76 0.2 305);
+  --tag-rubi: oklch(0.72 0.22 22);
+  --tag-prata: oklch(0.88 0.04 240);
   --frame-vip: oklch(0.86 0.16 86);
   --frame-zio: oklch(0.78 0.19 52);
+  /* Special & Limited Shop Division Colors */
+  --div-fantasma: oklch(0.76 0.16 285);
+  --div-choque: oklch(0.82 0.18 195);
+  --div-imperial: oklch(0.86 0.16 85);
+  --div-galactico: oklch(0.74 0.2 310);
+  --div-dourado: oklch(0.88 0.17 88);
+  --div-elite-sp: oklch(0.78 0.16 155);
+  --div-ciber: oklch(0.8 0.19 215);
+  --div-estelar: oklch(0.82 0.15 260);
+  --div-vermelho: oklch(0.72 0.22 25);
+  --div-legiao: oklch(0.8 0.18 55);
 }
 
 /* Moldura em volta da foto do boneco: o fundo do contêiner aparece como borda. */
@@ -209,6 +225,215 @@
   box-shadow: 0 0 26px -1px var(--frame-zio);
   animation: aura-spin 3.5s linear infinite;
 }
+/* 16 Molduras Animadas da Loja de Moedas + 2 Molduras Limitadas */
+.avatar-frame-plasma-azul {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.7 0.22 230),
+    oklch(0.88 0.14 200),
+    oklch(0.42 0.16 255),
+    oklch(0.7 0.22 230)
+  );
+  box-shadow: 0 0 18px -2px oklch(0.74 0.21 220);
+  animation: aura-spin 3.2s linear infinite;
+}
+.avatar-frame-aura-dourada-giratoria {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.88 0.17 88),
+    oklch(0.55 0.14 70),
+    oklch(0.95 0.12 95),
+    oklch(0.88 0.17 88)
+  );
+  box-shadow: 0 0 22px -2px oklch(0.86 0.17 86);
+  animation: aura-spin 3.8s linear infinite;
+}
+.avatar-frame-fogo-carmesim-pulsante {
+  background: linear-gradient(
+    135deg,
+    oklch(0.62 0.24 22),
+    oklch(0.82 0.18 55),
+    oklch(0.58 0.22 18)
+  );
+  box-shadow: 0 0 20px 0px oklch(0.68 0.23 28);
+  animation: frame-pulse 1.8s ease-in-out infinite;
+}
+.avatar-frame-neon-rgb {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.72 0.24 25),
+    oklch(0.85 0.2 95),
+    oklch(0.78 0.22 145),
+    oklch(0.76 0.2 220),
+    oklch(0.72 0.24 310),
+    oklch(0.72 0.24 25)
+  );
+  box-shadow: 0 0 22px -2px oklch(0.78 0.2 260);
+  animation: aura-spin 2.6s linear infinite;
+}
+.avatar-frame-cristal-esmeralda {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.78 0.2 155),
+    oklch(0.92 0.12 165),
+    oklch(0.36 0.12 160),
+    oklch(0.78 0.2 155)
+  );
+  box-shadow: 0 0 18px -2px oklch(0.76 0.19 155);
+  animation: aura-spin 4.4s linear infinite;
+}
+.avatar-frame-trovao-violeta {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.68 0.24 295),
+    oklch(0.92 0.12 275),
+    oklch(0.3 0.14 290),
+    oklch(0.68 0.24 295)
+  );
+  box-shadow: 0 0 20px -2px oklch(0.72 0.22 295);
+  animation: aura-spin 2.8s linear infinite;
+}
+.avatar-frame-escudo-ciano {
+  background: linear-gradient(
+    145deg,
+    oklch(0.84 0.17 195),
+    oklch(0.45 0.15 215),
+    oklch(0.88 0.14 185)
+  );
+  box-shadow: 0 0 18px -2px oklch(0.8 0.18 195);
+  animation: frame-pulse 2.2s ease-in-out infinite;
+}
+.avatar-frame-coroa-luz-branca {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.97 0.02 95),
+    oklch(0.82 0.1 85),
+    oklch(0.99 0.01 90),
+    oklch(0.78 0.06 230),
+    oklch(0.97 0.02 95)
+  );
+  box-shadow: 0 0 24px -1px oklch(0.95 0.04 95 / 75%);
+  animation: aura-spin 4s linear infinite;
+}
+.avatar-frame-orbita-estelar {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.28 0.08 265),
+    oklch(0.86 0.17 85),
+    oklch(0.68 0.21 305),
+    oklch(0.28 0.08 265)
+  );
+  box-shadow: 0 0 20px -2px oklch(0.74 0.19 295);
+  animation: aura-spin 5s linear infinite;
+}
+.avatar-frame-chama-negra-roxa {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.18 0.05 290),
+    oklch(0.68 0.25 315),
+    oklch(0.14 0.04 275),
+    oklch(0.72 0.23 295),
+    oklch(0.18 0.05 290)
+  );
+  box-shadow: 0 0 22px -1px oklch(0.66 0.24 305);
+  animation: aura-spin 3.1s linear infinite;
+}
+.avatar-frame-radar-militar-verde {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.78 0.22 145) 0deg 65deg,
+    oklch(0.22 0.05 155) 65deg 360deg
+  );
+  box-shadow: 0 0 18px -2px oklch(0.74 0.2 145);
+  animation: aura-spin 2.4s linear infinite;
+}
+.avatar-frame-engrenagem-dourada {
+  background: repeating-conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.86 0.16 84) 0deg 18deg,
+    oklch(0.28 0.06 75) 18deg 36deg
+  );
+  box-shadow: 0 0 18px -2px oklch(0.82 0.16 84);
+  animation: aura-spin 6s linear infinite;
+}
+.avatar-frame-estrela-supernova {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.92 0.15 88),
+    oklch(0.72 0.24 35),
+    oklch(0.75 0.22 300),
+    oklch(0.86 0.18 195),
+    oklch(0.92 0.15 88)
+  );
+  box-shadow: 0 0 24px 0px oklch(0.84 0.18 75);
+  animation: aura-spin 2.9s linear infinite;
+}
+.avatar-frame-aura-glacial-azul {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.88 0.12 215),
+    oklch(0.96 0.04 220),
+    oklch(0.64 0.17 235),
+    oklch(0.88 0.12 215)
+  );
+  box-shadow: 0 0 20px -2px oklch(0.84 0.14 218);
+  animation: aura-spin 4.2s linear infinite;
+}
+.avatar-frame-espinhos-rubi {
+  background: repeating-conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.68 0.24 22) 0deg 22deg,
+    oklch(0.22 0.06 20) 22deg 45deg
+  );
+  box-shadow: 0 0 20px -1px oklch(0.68 0.23 22);
+  animation: aura-spin 4.6s linear infinite;
+}
+.avatar-frame-prisma-holografico {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.86 0.18 195),
+    oklch(0.84 0.2 325),
+    oklch(0.9 0.16 95),
+    oklch(0.82 0.18 155),
+    oklch(0.86 0.18 195)
+  );
+  box-shadow: 0 0 24px -1px oklch(0.84 0.18 280);
+  animation: aura-spin 2.2s linear infinite;
+}
+.avatar-frame-lim-coroa-suprema {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.95 0.14 88),
+    oklch(0.32 0.08 65),
+    oklch(0.88 0.18 82),
+    oklch(0.98 0.08 92),
+    oklch(0.95 0.14 88)
+  );
+  box-shadow: 0 0 28px 1px oklch(0.88 0.17 85);
+  animation: aura-spin 2.5s linear infinite;
+}
+.avatar-frame-lim-trono-cosmico {
+  background: conic-gradient(
+    from var(--aura-angle, 0deg),
+    oklch(0.75 0.24 305),
+    oklch(0.92 0.16 86),
+    oklch(0.72 0.22 215),
+    oklch(0.75 0.24 305)
+  );
+  box-shadow: 0 0 30px 1px oklch(0.78 0.22 295);
+  animation: aura-spin 2.1s linear infinite;
+}
+@keyframes frame-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+    transform: scale(1);
+  }
+  50% {
+    filter: brightness(1.22);
+    transform: scale(1.02);
+  }
+}
 @property --aura-angle {
   syntax: "<angle>";
   inherits: false;
@@ -222,7 +447,25 @@
 @media (prefers-reduced-motion: reduce) {
   .avatar-frame-aura,
   .avatar-frame-vip-dourada,
-  .avatar-frame-zio-secreta {
+  .avatar-frame-zio-secreta,
+  .avatar-frame-plasma-azul,
+  .avatar-frame-aura-dourada-giratoria,
+  .avatar-frame-fogo-carmesim-pulsante,
+  .avatar-frame-neon-rgb,
+  .avatar-frame-cristal-esmeralda,
+  .avatar-frame-trovao-violeta,
+  .avatar-frame-escudo-ciano,
+  .avatar-frame-coroa-luz-branca,
+  .avatar-frame-orbita-estelar,
+  .avatar-frame-chama-negra-roxa,
+  .avatar-frame-radar-militar-verde,
+  .avatar-frame-engrenagem-dourada,
+  .avatar-frame-estrela-supernova,
+  .avatar-frame-aura-glacial-azul,
+  .avatar-frame-espinhos-rubi,
+  .avatar-frame-prisma-holografico,
+  .avatar-frame-lim-coroa-suprema,
+  .avatar-frame-lim-trono-cosmico {
     animation: none;
   }
 }
@@ -459,6 +702,82 @@
 .tag-anim-comandante {
   animation: tag-pulse-glow 2.8s ease-in-out infinite;
 }
+.tag-anim-neon,
+.tag-anim-cosmico,
+.tag-anim-fogo {
+  animation: tag-pulse-glow 1.85s ease-in-out infinite;
+}
+
+/* 5 Efeitos Animados de Nick */
+.nick-effect-dourado {
+  background-image: linear-gradient(
+    110deg,
+    oklch(0.84 0.16 82) 0%,
+    oklch(0.98 0.1 95) 45%,
+    oklch(0.78 0.18 72) 65%,
+    oklch(0.95 0.12 90) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 8px oklch(0.84 0.17 85 / 60%));
+  animation: metallic-sweep 2.8s linear infinite;
+}
+.nick-effect-fogo {
+  background-image: linear-gradient(
+    90deg,
+    oklch(0.72 0.24 25),
+    oklch(0.86 0.2 62),
+    oklch(0.68 0.24 20),
+    oklch(0.9 0.18 78)
+  );
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px oklch(0.72 0.24 32 / 75%));
+  animation: metallic-sweep 2.2s linear infinite;
+}
+.nick-effect-neon-azul {
+  color: oklch(0.88 0.16 205);
+  text-shadow:
+    0 0 6px oklch(0.78 0.21 215),
+    0 0 16px oklch(0.72 0.22 225 / 80%);
+  animation: icon-pulse 2s ease-in-out infinite;
+}
+.nick-effect-rgb {
+  background-image: linear-gradient(
+    90deg,
+    oklch(0.76 0.24 25),
+    oklch(0.88 0.2 95),
+    oklch(0.8 0.22 148),
+    oklch(0.8 0.2 215),
+    oklch(0.76 0.24 305),
+    oklch(0.76 0.24 25)
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 8px oklch(0.8 0.18 250 / 55%));
+  animation: metallic-sweep 2.4s linear infinite;
+}
+.nick-effect-roxo-cosmico {
+  background-image: linear-gradient(
+    105deg,
+    oklch(0.78 0.23 300),
+    oklch(0.92 0.14 325),
+    oklch(0.74 0.22 270),
+    oklch(0.88 0.18 310)
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px oklch(0.76 0.22 305 / 70%));
+  animation: metallic-sweep 2.8s linear infinite;
+}
 @keyframes tag-pulse-glow {
   0%,
   100% {
@@ -624,39 +943,322 @@
   animation: banner-gradient-flow 4.5s ease infinite;
 }
 
-/* Banner Supremo Exclusivo Creator (5858801016 / rip_zio850) */
-.banner-supremo-creator {
-  border-color: oklch(0.88 0.17 86) !important;
+/* 19 Novos Banners Animados + 2 Banners Limitados */
+.banner-aurora-boreal {
+  background: linear-gradient(
+    125deg,
+    oklch(0.16 0.06 230),
+    oklch(0.55 0.2 165),
+    oklch(0.36 0.18 295),
+    oklch(0.48 0.19 195)
+  );
+  background-size: 300% 300%;
+  animation: banner-gradient-flow 6s ease infinite;
+}
+.banner-tempestade-cibernetica {
   background:
-    radial-gradient(circle at 18% 25%, oklch(0.92 0.15 88 / 42%), transparent 40%),
-    radial-gradient(circle at 82% 75%, oklch(0.82 0.18 72 / 40%), transparent 42%),
+    linear-gradient(112deg, transparent 40%, oklch(0.84 0.19 205 / 35%) 50%, transparent 60%),
+    linear-gradient(
+      130deg,
+      oklch(0.14 0.05 245),
+      oklch(0.36 0.19 215),
+      oklch(0.2 0.09 270),
+      oklch(0.46 0.2 195)
+    );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 4.2s ease infinite;
+}
+.banner-chamas-dragao {
+  background:
+    radial-gradient(circle at 30% 80%, oklch(0.78 0.22 50 / 50%), transparent 45%),
     linear-gradient(
       125deg,
-      oklch(0.18 0.04 68),
-      oklch(0.58 0.17 82),
-      oklch(0.22 0.05 145),
-      oklch(0.78 0.18 88),
-      oklch(0.18 0.04 68)
+      oklch(0.18 0.06 20),
+      oklch(0.54 0.23 28),
+      oklch(0.7 0.19 65),
+      oklch(0.2 0.08 15)
     );
+  background-size: 300% 300%;
+  animation: banner-gradient-flow 4.4s ease infinite;
+}
+.banner-oceano-eletrico {
+  background: linear-gradient(
+    120deg,
+    oklch(0.16 0.06 245),
+    oklch(0.42 0.19 225),
+    oklch(0.62 0.2 195),
+    oklch(0.2 0.08 250)
+  );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 5.4s ease infinite;
+}
+.banner-galaxia-purpura {
+  background:
+    radial-gradient(circle at 25% 30%, oklch(0.76 0.21 310 / 42%), transparent 45%),
+    linear-gradient(
+      135deg,
+      oklch(0.14 0.07 290),
+      oklch(0.34 0.2 310),
+      oklch(0.22 0.12 265),
+      oklch(0.42 0.19 325)
+    );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 6.5s ease infinite;
+}
+.banner-matriz-verde {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 12px,
+      oklch(0.76 0.22 145 / 20%) 12px 14px,
+      transparent 14px 28px
+    ),
+    linear-gradient(180deg, oklch(0.12 0.04 150), oklch(0.3 0.16 145), oklch(0.15 0.05 155));
+  background-size: 160% 260%;
+  animation: matrix-rain 3.8s linear infinite;
+}
+.banner-eclipse-solar {
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      oklch(0.12 0.02 60) 14%,
+      oklch(0.84 0.19 72 / 65%) 24%,
+      transparent 52%
+    ),
+    linear-gradient(125deg, oklch(0.16 0.04 35), oklch(0.5 0.18 65), oklch(0.2 0.06 40));
+  background-size: 240% 240%;
+  animation: banner-gradient-flow 5.2s ease infinite;
+}
+.banner-nevasca-artica {
+  background: linear-gradient(
+    130deg,
+    oklch(0.22 0.06 230),
+    oklch(0.58 0.12 215),
+    oklch(0.76 0.08 210),
+    oklch(0.28 0.07 235)
+  );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 6.2s ease infinite;
+}
+.banner-vulcao-lava {
+  background:
+    radial-gradient(circle at 70% 80%, oklch(0.74 0.22 45 / 55%), transparent 45%),
+    linear-gradient(
+      125deg,
+      oklch(0.16 0.04 20),
+      oklch(0.46 0.22 25),
+      oklch(0.68 0.21 52),
+      oklch(0.16 0.05 18)
+    );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 4.6s ease infinite;
+}
+.banner-cristal-diamante {
+  background: linear-gradient(
+    125deg,
+    oklch(0.3 0.08 220),
+    oklch(0.78 0.11 200),
+    oklch(0.48 0.12 245),
+    oklch(0.84 0.08 190)
+  );
+  background-size: 300% 300%;
+  animation: banner-gradient-flow 5s ease infinite;
+}
+.banner-arco-iris-prismatico {
+  background: linear-gradient(
+    115deg,
+    oklch(0.46 0.21 25),
+    oklch(0.56 0.19 85),
+    oklch(0.52 0.2 148),
+    oklch(0.5 0.2 215),
+    oklch(0.46 0.22 305)
+  );
   background-size: 360% 360%;
+  animation: banner-gradient-flow 4.5s ease infinite;
+}
+.banner-chuva-meteoros {
+  background:
+    linear-gradient(128deg, transparent 36%, oklch(0.92 0.15 86 / 32%) 44%, transparent 52%),
+    linear-gradient(
+      135deg,
+      oklch(0.12 0.05 265),
+      oklch(0.24 0.1 275),
+      oklch(0.48 0.16 78),
+      oklch(0.14 0.06 255)
+    );
+  background-size: 300% 300%;
+  animation: banner-gradient-flow 4.2s ease infinite;
+}
+.banner-horizonte-carmesim {
+  background: linear-gradient(
+    130deg,
+    oklch(0.16 0.06 18),
+    oklch(0.44 0.21 20),
+    oklch(0.22 0.09 345),
+    oklch(0.54 0.2 28)
+  );
+  background-size: 260% 260%;
+  animation: banner-gradient-flow 5.6s ease infinite;
+}
+.banner-nucleo-quantico {
+  background:
+    radial-gradient(circle at 50% 50%, oklch(0.84 0.18 195 / 45%), transparent 45%),
+    linear-gradient(
+      135deg,
+      oklch(0.15 0.06 255),
+      oklch(0.42 0.2 215),
+      oklch(0.38 0.22 300),
+      oklch(0.18 0.06 245)
+    );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 4.4s ease infinite;
+}
+.banner-camuflagem-neon-tatica {
+  background:
+    repeating-linear-gradient(
+      40deg,
+      oklch(0.48 0.2 138 / 55%) 0 16px,
+      oklch(0.16 0.04 150 / 85%) 16px 34px,
+      oklch(0.62 0.21 128 / 45%) 34px 48px
+    ),
+    linear-gradient(125deg, oklch(0.16 0.05 148), oklch(0.28 0.14 140));
+  background-size: 220% 220%;
+  animation: banner-gradient-flow 6.4s linear infinite;
+}
+.banner-trovao-dourado {
+  background:
+    linear-gradient(106deg, transparent 42%, oklch(0.94 0.15 88 / 38%) 50%, transparent 58%),
+    linear-gradient(
+      125deg,
+      oklch(0.18 0.05 70),
+      oklch(0.52 0.17 82),
+      oklch(0.22 0.06 60),
+      oklch(0.72 0.18 86)
+    );
+  background-size: 300% 300%;
+  animation: banner-gradient-flow 4s ease infinite;
+}
+.banner-nebulosa-esmeralda {
+  background:
+    radial-gradient(circle at 30% 45%, oklch(0.78 0.19 158 / 42%), transparent 46%),
+    linear-gradient(
+      135deg,
+      oklch(0.14 0.05 162),
+      oklch(0.36 0.16 152),
+      oklch(0.2 0.08 180),
+      oklch(0.44 0.17 148)
+    );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 6s ease infinite;
+}
+.banner-inferno-rubi {
+  background: linear-gradient(
+    125deg,
+    oklch(0.16 0.07 15),
+    oklch(0.52 0.24 22),
+    oklch(0.24 0.12 355),
+    oklch(0.66 0.22 30)
+  );
+  background-size: 300% 300%;
+  animation: banner-gradient-flow 4.3s ease infinite;
+}
+.banner-portal-dimensional {
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      oklch(0.78 0.2 195 / 40%),
+      oklch(0.45 0.22 305 / 35%) 42%,
+      transparent 65%
+    ),
+    linear-gradient(135deg, oklch(0.14 0.06 285), oklch(0.36 0.21 305), oklch(0.24 0.14 215));
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 4.8s ease infinite;
+}
+.banner-lim-soberano {
+  border-color: oklch(0.88 0.17 86) !important;
+  background: linear-gradient(
+    125deg,
+    oklch(0.14 0.03 70),
+    oklch(0.64 0.18 84),
+    oklch(0.18 0.04 55),
+    oklch(0.82 0.17 88)
+  );
+  background-size: 340% 340%;
+  box-shadow: 0 0 24px -2px oklch(0.84 0.17 85 / 60%);
+  animation: banner-gradient-flow 4.2s ease infinite;
+}
+.banner-lim-omega {
+  border-color: oklch(0.78 0.22 305) !important;
+  background: linear-gradient(
+    125deg,
+    oklch(0.15 0.07 285),
+    oklch(0.5 0.22 305),
+    oklch(0.72 0.18 84),
+    oklch(0.32 0.18 220)
+  );
+  background-size: 340% 340%;
+  box-shadow: 0 0 26px -2px oklch(0.76 0.22 300 / 65%);
+  animation: banner-gradient-flow 3.9s ease infinite;
+}
+
+/* Banner Supremo Exclusivo Creator (Soldado Roblox Coroado + Raios + Aura Flamejante) */
+.banner-supremo-creator {
+  border: 2px solid oklch(0.9 0.17 86) !important;
+  background:
+    radial-gradient(circle at 50% 45%, oklch(0.86 0.19 84 / 45%), transparent 56%),
+    radial-gradient(circle at 18% 25%, oklch(0.92 0.15 88 / 42%), transparent 40%),
+    radial-gradient(circle at 82% 75%, oklch(0.76 0.21 48 / 42%), transparent 44%),
+    linear-gradient(
+      125deg,
+      oklch(0.16 0.04 58),
+      oklch(0.56 0.18 78),
+      oklch(0.2 0.05 145),
+      oklch(0.78 0.18 88),
+      oklch(0.16 0.04 58)
+    );
+  background-size: 380% 380%;
   box-shadow:
-    0 0 26px -2px oklch(0.84 0.17 85 / 65%),
-    inset 0 0 24px -4px oklch(0.92 0.14 88 / 45%);
+    0 0 28px -1px oklch(0.86 0.18 85 / 72%),
+    inset 0 0 26px -4px oklch(0.92 0.14 88 / 52%);
   animation:
-    banner-gradient-flow 4s ease infinite,
-    supreme-aura 2.8s ease-in-out infinite;
+    banner-gradient-flow 3.8s ease infinite,
+    supreme-aura 2.6s ease-in-out infinite;
+}
+.supreme-rays {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240px;
+  height: 240px;
+  transform: translate(-50%, -50%);
+  background: repeating-conic-gradient(
+    from 0deg,
+    oklch(0.92 0.15 88 / 22%) 0deg 14deg,
+    transparent 14deg 30deg
+  );
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: supreme-rays-spin 12s linear infinite;
+}
+@keyframes supreme-rays-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
 }
 @keyframes supreme-aura {
   0%,
   100% {
     box-shadow:
-      0 0 18px -2px oklch(0.84 0.17 85 / 55%),
-      inset 0 0 18px -4px oklch(0.9 0.14 88 / 38%);
+      0 0 20px -2px oklch(0.84 0.17 85 / 60%),
+      inset 0 0 18px -4px oklch(0.9 0.14 88 / 42%);
   }
   50% {
     box-shadow:
-      0 0 32px 2px oklch(0.88 0.18 86 / 82%),
-      inset 0 0 28px -2px oklch(0.95 0.13 90 / 55%);
+      0 0 34px 2px oklch(0.88 0.18 86 / 88%),
+      inset 0 0 28px -2px oklch(0.95 0.13 90 / 60%);
   }
 }
 
@@ -739,6 +1341,14 @@
   .tag-anim-lenda,
   .tag-anim-comandante,
   .tag-anim-operacoes,
+  .tag-anim-neon,
+  .tag-anim-cosmico,
+  .tag-anim-fogo,
+  .nick-effect-dourado,
+  .nick-effect-fogo,
+  .nick-effect-neon-azul,
+  .nick-effect-rgb,
+  .nick-effect-roxo-cosmico,
   .profile-banner-base,
   .profile-banner-base::after,
   .banner-tatico-noturno,
@@ -750,12 +1360,39 @@
   .banner-relampago-elite,
   .banner-galaxia-cosmica,
   .banner-alto-comando,
+  .banner-aurora-boreal,
+  .banner-tempestade-cibernetica,
+  .banner-chamas-dragao,
+  .banner-oceano-eletrico,
+  .banner-galaxia-purpura,
+  .banner-matriz-verde,
+  .banner-eclipse-solar,
+  .banner-nevasca-artica,
+  .banner-vulcao-lava,
+  .banner-cristal-diamante,
+  .banner-arco-iris-prismatico,
+  .banner-chuva-meteoros,
+  .banner-horizonte-carmesim,
+  .banner-nucleo-quantico,
+  .banner-camuflagem-neon-tatica,
+  .banner-trovao-dourado,
+  .banner-nebulosa-esmeralda,
+  .banner-inferno-rubi,
+  .banner-portal-dimensional,
+  .banner-lim-soberano,
+  .banner-lim-omega,
   .banner-zio-secreto,
   .banner-supremo-creator,
+  .supreme-rays,
   .banner-particle-dot {
     animation: none;
   }
-  .rank-shimmer {
+  .rank-shimmer,
+  .nick-effect-dourado,
+  .nick-effect-fogo,
+  .nick-effect-neon-azul,
+  .nick-effect-rgb,
+  .nick-effect-roxo-cosmico {
     background-image: none;
     color: inherit;
     -webkit-background-clip: border-box;

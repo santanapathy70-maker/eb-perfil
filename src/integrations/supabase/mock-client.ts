@@ -1,5 +1,6 @@
 import type { Database, Json } from "./types";
 import {
+  ALL_RANK_NAMES,
   CREATOR_EXCLUSIVE_RANKS,
   CREATOR_ROBLOX_ID,
   MAX_SLOTS,
@@ -12,16 +13,23 @@ import {
   privilegeLevel,
   rankForGroupRole,
   rankPosition,
+  readSlotCosmetics,
   readSlotsFromExtra,
   syncTrainingStatusForRank,
   zioGrantableRanks,
 } from "@/lib/ranks";
-import { DIVISION_CODES, RARE_DIVISION_CODES } from "@/lib/divisions";
+import {
+  ALL_DIVISION_CODES,
+  DIVISION_CODES,
+  RARE_DIVISION_CODES,
+  specialDivisionByItemId,
+} from "@/lib/divisions";
 import {
   DAILY_COINS,
   DAILY_INTERVAL_MS,
   ROULETTE_COST_COINS,
   SECRET_BANNER_ID,
+  SHOP_CATALOG_SEED,
   SLOT_COST_COINS,
   SUPREME_CREATOR_BANNER_ID,
   VIP_DAILY_BONUS,
@@ -29,6 +37,8 @@ import {
   discounted,
   hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
+  limitedItemInfo,
+  nickEffectInfo,
   tagInfo,
 } from "@/lib/shop";
 import {
@@ -604,7 +614,7 @@ function createInitialStore(): MockStore {
     },
   ];
 
-  return {
+  return hydrateStoreDefaults({
     revision: 1,
     updatedAt: iso(),
     session: null,
@@ -631,7 +641,7 @@ function createInitialStore(): MockStore {
     promo_codes,
     promo_redemptions: [],
     storage: {},
-  };
+  });
 }
 
 let memoryStore: MockStore | null = null;
@@ -639,53 +649,19 @@ let lastSyncedCloudBlobId: string | null = null;
 let pendingPushTimer: ReturnType<typeof setTimeout> | null = null;
 let syncInFlight = false;
 
-const DEFAULT_EXTRA_SHOP_ITEMS: ShopItemRow[] = [
-  { id: "tag_comandante", kind: "tag", name: "Comandante Tático", price: 1150, sort: 4 },
-  { id: "tag_operacoes", kind: "tag", name: "Força Especial", price: 1550, sort: 6 },
-  { id: "banner_tatico_noturno", kind: "banner", name: "Batalhão Noturno", price: 15000, sort: 1 },
-  {
-    id: "banner_camuflagem_animada",
-    kind: "banner",
-    name: "Camuflagem Dinâmica",
-    price: 22000,
-    sort: 2,
-  },
-  { id: "banner_ouro_imperial", kind: "banner", name: "Ouro Imperial", price: 28000, sort: 3 },
-  { id: "banner_ondas_neon", kind: "banner", name: "Ondas de Neon", price: 36000, sort: 4 },
-  { id: "banner_fogo_combate", kind: "banner", name: "Partículas de Fogo", price: 45000, sort: 5 },
-  {
-    id: "banner_matrix_digital",
-    kind: "banner",
-    name: "Chuva Digital Matrix",
-    price: 58000,
-    sort: 6,
-  },
-  {
-    id: "banner_relampago_elite",
-    kind: "banner",
-    name: "Tempestade de Raios",
-    price: 70000,
-    sort: 7,
-  },
-  { id: "banner_galaxia_cosmica", kind: "banner", name: "Galáxia Cósmica", price: 85000, sort: 8 },
-  { id: "banner_alto_comando", kind: "banner", name: "Coroa Suprema EB", price: 100000, sort: 9 },
-  { id: SECRET_BANNER_ID, kind: "banner", name: "Zio Company · Eclipse", price: 100000, sort: 10 },
-  {
-    id: SUPREME_CREATOR_BANNER_ID,
-    kind: "banner",
-    name: "Banner Supremo Creator",
-    price: 0,
-    sort: 11,
-  },
-];
-
 function hydrateStoreDefaults(store: MockStore): MockStore {
   if (typeof store.revision !== "number" || !Number.isFinite(store.revision)) store.revision = 1;
   if (typeof store.updatedAt !== "string") store.updatedAt = new Date().toISOString();
   if (!Array.isArray(store.shop_items)) store.shop_items = [];
-  for (const item of DEFAULT_EXTRA_SHOP_ITEMS) {
+  for (const item of SHOP_CATALOG_SEED) {
     if (!store.shop_items.some((s) => s.id === item.id)) {
-      store.shop_items.push(item);
+      store.shop_items.push({
+        id: item.id,
+        kind: item.kind,
+        name: item.name,
+        price: item.price,
+        sort: item.sort,
+      });
     }
   }
   return store;
@@ -1198,6 +1174,9 @@ function applyPromotionRecord(
 
   if (row.kind === "division") {
     newRank = target ? target.rank : "";
+    if (newDivision && !ALL_DIVISION_CODES.includes(newDivision)) {
+      throw { code: "P0001", message: "Divisão desconhecida." };
+    }
     if (target) {
       const extra = parseExtraData(target.extra_data);
       const { maxSlots, activeSlot, slots } = readSlotsFromExtra(
@@ -1223,7 +1202,7 @@ function applyPromotionRecord(
     }
   } else {
     newDivision = null;
-    if (!RANK_NAMES.includes(newRank)) {
+    if (!ALL_RANK_NAMES.includes(newRank)) {
       throw { code: "P0001", message: "Patente desconhecida." };
     }
     // Trava absoluta do Creator: somente rip_zio850 (5858801016) pode conceder ou remover Creator, Sub-Creator e Zio Company.
@@ -1863,11 +1842,130 @@ export function createMockSupabaseClient() {
             saveStore(store);
             return { data: p.coins, error: null };
           }
+          case "buy_limited_item": {
+            const p = getCurrentProfile(store);
+            const itemId = String(args["_id"] ?? "");
+            const item = limitedItemInfo(itemId);
+            if (!item) throw { code: "P0001", message: "Item limitado não encontrado." };
+            const claims = store.avisos_eb.filter((a) => {
+              if (a.tipo !== "limited_claim") return false;
+              const d = (a.dados ?? {}) as Record<string, unknown>;
+              return d["itemId"] === item.id;
+            });
+            if (
+              claims.some((a) => ((a.dados ?? {}) as Record<string, unknown>)["userId"] === p.id) ||
+              store.user_items.some((u) => u.user_id === p.id && u.item_id === item.id)
+            ) {
+              throw { code: "P0001", message: "Você já adquiriu este item limitado." };
+            }
+            if (claims.length >= item.maxStock) {
+              throw { code: "P0001", message: "Estoque esgotado para este item limitado!" };
+            }
+            if (p.coins < item.priceCoins) {
+              throw {
+                code: "P0001",
+                message: `Moedas insuficientes. Este item limitado custa ${item.priceCoins.toLocaleString("pt-BR")} coins.`,
+              };
+            }
+            p.coins -= item.priceCoins;
+            const now = new Date().toISOString();
+            store.avisos_eb.unshift({
+              id: makeUuid(),
+              titulo: item.name,
+              mensagem: `${p.nick} adquiriu item limitado ${item.name}`,
+              categoria: "limited",
+              autor_nick: p.nick,
+              criado_em: now,
+              tipo: "limited_claim",
+              dados: {
+                itemId: item.id,
+                userId: p.id,
+                userNick: p.nick,
+                priceCoins: item.priceCoins,
+                claimedAt: now,
+              },
+            });
+            if (!store.user_items.some((u) => u.user_id === p.id && u.item_id === item.id)) {
+              store.user_items.push({
+                user_id: p.id,
+                item_id: item.id,
+                created_at: now,
+              });
+            }
+            if (
+              (item.kind === "banner" || item.kind === "frame") &&
+              !store.user_items.some((u) => u.user_id === p.id && u.item_id === item.rewardValue)
+            ) {
+              store.user_items.push({
+                user_id: p.id,
+                item_id: item.rewardValue,
+                created_at: now,
+              });
+            }
+            if (item.kind === "banner") {
+              const extra = parseExtraData(p.extra_data);
+              const { activeSlot, slots } = readSlotsFromExtra(
+                extra,
+                p.rank,
+                p.division,
+                item.rewardValue,
+                p.equipped_tag,
+              );
+              const updated = slots.map((s) =>
+                s.slot === activeSlot ? { ...s, banner: item.rewardValue } : s,
+              );
+              p.extra_data = {
+                ...extra,
+                equipped_banner: item.rewardValue,
+                ...(activeSlot === 1 ? { slot1_banner: item.rewardValue } : {}),
+                slots: updated as unknown as SlotExtraConfig[],
+              };
+            } else if (item.kind === "frame") {
+              p.equipped_frame = item.rewardValue;
+            } else if (item.kind === "rank") {
+              applyPromotionRecord(store, {
+                kind: "promotion",
+                player_nick: p.nick,
+                new_rank: item.rewardValue,
+                new_division: null,
+                reason: `Loja Limitada: ${item.name}`,
+                proof_path: "loja-limitada",
+                instructor_id: p.id,
+                bypassPrivilegeCheck: true,
+              });
+            } else if (item.kind === "division") {
+              applyPromotionRecord(store, {
+                kind: "division",
+                player_nick: p.nick,
+                new_rank: "",
+                new_division: item.rewardValue,
+                reason: `Loja Limitada: ${item.name}`,
+                proof_path: "loja-limitada",
+                instructor_id: p.id,
+                bypassPrivilegeCheck: true,
+              });
+            }
+            writeAuditLog(
+              store,
+              p.id,
+              "Compra na Loja Limitada",
+              item.name,
+              `Estoque ${claims.length + 1}/${item.maxStock} · ${item.priceCoins} coins`,
+            );
+            saveStore(store);
+            return { data: p.coins, error: null };
+          }
           case "equip_item": {
             const p = getCurrentProfile(store);
             const kind = String(args["_kind"] ?? "");
             const itemId = args["_item"] ? String(args["_item"]) : null;
-            if (kind !== "frame" && kind !== "tag" && kind !== "banner") {
+            if (
+              kind !== "frame" &&
+              kind !== "tag" &&
+              kind !== "banner" &&
+              kind !== "nick_effect" &&
+              kind !== "division_special"
+            ) {
               throw { code: "P0001", message: "Tipo de item inválido." };
             }
             if (
@@ -1889,8 +1987,9 @@ export function createMockSupabaseClient() {
                 throw { code: "P0001", message: "Você não possui este item." };
               }
             }
-            if (kind === "frame") p.equipped_frame = itemId;
-            else if (kind === "tag") {
+            if (kind === "frame") {
+              p.equipped_frame = itemId;
+            } else if (kind === "tag") {
               p.equipped_tag = itemId;
               const extra = parseExtraData(p.extra_data);
               const { activeSlot, slots } = readSlotsFromExtra(
@@ -1904,6 +2003,57 @@ export function createMockSupabaseClient() {
               p.extra_data = {
                 ...extra,
                 ...(activeSlot === 1 ? { slot1_tag: itemId } : {}),
+                slots: updated as unknown as SlotExtraConfig[],
+              };
+            } else if (kind === "nick_effect") {
+              if (itemId && !nickEffectInfo(itemId)) {
+                throw { code: "P0001", message: "Efeito de nick inválido." };
+              }
+              const extra = parseExtraData(p.extra_data);
+              const { activeSlot, slots } = readSlotsFromExtra(
+                extra,
+                p.rank,
+                p.division,
+                extra.equipped_banner,
+                p.equipped_tag,
+              );
+              const updated = slots.map((s) =>
+                s.slot === activeSlot ? { ...s, nick_effect: itemId } : s,
+              );
+              p.extra_data = {
+                ...extra,
+                equipped_nick_effect: itemId,
+                ...(activeSlot === 1 ? { slot1_nick_effect: itemId } : {}),
+                slots: updated as unknown as SlotExtraConfig[],
+              };
+            } else if (kind === "division_special") {
+              const divDef = itemId ? specialDivisionByItemId(itemId) : null;
+              if (itemId && !divDef) {
+                throw { code: "P0001", message: "Divisão especial inválida." };
+              }
+              const divCode = divDef ? divDef.code : null;
+              const extra = parseExtraData(p.extra_data);
+              const { activeSlot, slots } = readSlotsFromExtra(
+                extra,
+                p.rank,
+                p.division,
+                extra.equipped_banner,
+                p.equipped_tag,
+              );
+              const updated = slots.map((s) =>
+                s.slot === activeSlot
+                  ? {
+                      ...s,
+                      special_division: divCode,
+                      ...(divCode ? { division: divCode } : {}),
+                    }
+                  : s,
+              );
+              if (divCode) p.division = divCode;
+              p.extra_data = {
+                ...extra,
+                equipped_special_division: divCode,
+                ...(activeSlot === 1 ? { slot1_special_division: divCode } : {}),
                 slots: updated as unknown as SlotExtraConfig[],
               };
             } else {
@@ -1942,19 +2092,34 @@ export function createMockSupabaseClient() {
             if (!Number.isInteger(targetSlotNum) || targetSlotNum < 1 || targetSlotNum > maxSlots) {
               throw { code: "P0001", message: "Slot inválido ou ainda não desbloqueado." };
             }
-            const normalizedSlots = slots.map((s) =>
-              s.slot === activeSlot
-                ? {
-                    ...s,
-                    rank: p.rank,
-                    division: p.division,
-                    banner: s.banner ?? extra.equipped_banner ?? null,
-                    tag: s.tag ?? p.equipped_tag ?? null,
-                  }
-                : s,
-            );
+            const activeCosmetics = readSlotCosmetics(extra, activeSlot);
+            const rawSlots = Array.isArray(extra.slots) ? extra.slots : [];
+            const normalizedSlots = slots.map((s) => {
+              const rawMatch = rawSlots.find((r) => r.slot === s.slot);
+              if (s.slot === activeSlot) {
+                return {
+                  ...s,
+                  rank: p.rank,
+                  division: p.division,
+                  banner: s.banner ?? extra.equipped_banner ?? null,
+                  tag: s.tag ?? p.equipped_tag ?? null,
+                  nick_effect: activeCosmetics.nickEffect ?? rawMatch?.nick_effect ?? null,
+                  special_division:
+                    activeCosmetics.specialDivision ?? rawMatch?.special_division ?? null,
+                };
+              }
+              return {
+                ...s,
+                nick_effect: rawMatch?.nick_effect ?? null,
+                special_division: rawMatch?.special_division ?? null,
+              };
+            });
             const chosen = normalizedSlots.find((s) => s.slot === targetSlotNum);
             if (!chosen) throw { code: "P0001", message: "Slot não encontrado." };
+            const targetCosmetics = readSlotCosmetics(
+              { ...extra, slots: normalizedSlots as unknown as SlotExtraConfig[] },
+              targetSlotNum,
+            );
             const allowedBanner =
               chosen.banner === SUPREME_CREATOR_BANNER_ID &&
               !hasSupremeCreatorBannerAccess(p.roblox_id, chosen.rank, p.nick)
@@ -1967,6 +2132,8 @@ export function createMockSupabaseClient() {
               ...extra,
               active_slot: targetSlotNum,
               equipped_banner: allowedBanner ?? null,
+              equipped_nick_effect: targetCosmetics.nickEffect ?? null,
+              equipped_special_division: targetCosmetics.specialDivision ?? null,
               training_status: syncTrainingStatusForRank(chosen.rank, p.group_role),
               slots: normalizedSlots as unknown as SlotExtraConfig[],
             };
@@ -1978,6 +2145,10 @@ export function createMockSupabaseClient() {
             const slotNum = Number(args["_slot"] ?? 1);
             const reqBanner = args["_banner"] ? String(args["_banner"]).trim() : null;
             const reqTag = args["_tag"] ? String(args["_tag"]).trim() : null;
+            const reqNickEffect = args["_nick_effect"] ? String(args["_nick_effect"]).trim() : null;
+            const reqSpecialDivItem = args["_special_division"]
+              ? String(args["_special_division"]).trim()
+              : null;
             const reqTitle = String(args["_title"] ?? "")
               .trim()
               .slice(0, 32);
@@ -2024,19 +2195,55 @@ export function createMockSupabaseClient() {
                 throw { code: "P0001", message: "Você não possui esta tag." };
               }
             }
+            if (reqNickEffect) {
+              if (!nickEffectInfo(reqNickEffect)) {
+                throw { code: "P0001", message: "Efeito de nick inválido." };
+              }
+              const owned = store.user_items.some(
+                (u) => u.user_id === p.id && u.item_id === reqNickEffect,
+              );
+              if (!owned) {
+                throw { code: "P0001", message: "Você não possui este efeito de nick." };
+              }
+            }
+            let specialDivCode: string | null = null;
+            if (reqSpecialDivItem) {
+              const def = specialDivisionByItemId(reqSpecialDivItem);
+              if (!def) throw { code: "P0001", message: "Divisão especial inválida." };
+              const owned = store.user_items.some(
+                (u) => u.user_id === p.id && u.item_id === reqSpecialDivItem,
+              );
+              if (!owned) {
+                throw { code: "P0001", message: "Você não possui esta divisão especial." };
+              }
+              specialDivCode = def.code;
+            }
 
-            const updatedSlots = slots.map((s) =>
-              s.slot === slotNum
-                ? {
-                    ...s,
-                    banner: reqBanner,
-                    tag: reqTag,
-                    title: reqTitle || null,
-                  }
-                : s,
-            );
+            const rawSlots = Array.isArray(extra.slots) ? extra.slots : [];
+            const updatedSlots = slots.map((s) => {
+              const prevRaw = rawSlots.find((r) => r.slot === s.slot);
+              if (s.slot === slotNum) {
+                return {
+                  ...s,
+                  banner: reqBanner,
+                  tag: reqTag,
+                  title: reqTitle || null,
+                  nick_effect: reqNickEffect,
+                  special_division: specialDivCode,
+                  ...(specialDivCode ? { division: specialDivCode } : {}),
+                };
+              }
+              return {
+                ...s,
+                ...(prevRaw?.nick_effect ? { nick_effect: prevRaw.nick_effect } : {}),
+                ...(prevRaw?.special_division
+                  ? { special_division: prevRaw.special_division }
+                  : {}),
+              };
+            });
             if (slotNum === activeSlot) {
               p.equipped_tag = reqTag;
+              if (specialDivCode) p.division = specialDivCode;
             }
             p.extra_data = {
               ...extra,
@@ -2045,9 +2252,17 @@ export function createMockSupabaseClient() {
                     slot1_banner: reqBanner,
                     slot1_tag: reqTag,
                     slot1_title: reqTitle || null,
+                    slot1_nick_effect: reqNickEffect,
+                    slot1_special_division: specialDivCode,
                   }
                 : {}),
-              ...(slotNum === activeSlot ? { equipped_banner: reqBanner } : {}),
+              ...(slotNum === activeSlot
+                ? {
+                    equipped_banner: reqBanner,
+                    equipped_nick_effect: reqNickEffect,
+                    equipped_special_division: specialDivCode,
+                  }
+                : {}),
               slots: updatedSlots as unknown as SlotExtraConfig[],
             };
             saveStore(store);
@@ -2909,10 +3124,110 @@ export function createMockSupabaseClient() {
                 rank: p.rank,
                 equippedTag: p.equipped_tag,
                 equippedFrame: p.equipped_frame,
+                equippedNickEffect: extra.equipped_nick_effect ?? null,
                 message,
                 createdAt: now,
               },
             });
+            saveStore(store);
+            return { data: id, error: null };
+          }
+          case "save_taf_schedule": {
+            const p = getCurrentProfile(store);
+            if (!canMemberRegisterActions(store, p.id)) {
+              throw {
+                code: "P0001",
+                message: "Apenas instrutores ou admins gerenciam cronogramas.",
+              };
+            }
+            const day = String(args["_day"] ?? "").trim();
+            const title = String(args["_title"] ?? "").trim();
+            const requirements = String(args["_requirements"] ?? "").trim();
+            if (day.length < 3 || title.length < 3 || requirements.length < 3) {
+              throw { code: "P0001", message: "Preencha dia, título e requisitos." };
+            }
+            const id = makeUuid();
+            const now = new Date().toISOString();
+            store.avisos_eb.unshift({
+              id,
+              titulo: title,
+              mensagem: requirements,
+              categoria: "taf",
+              autor_nick: p.nick,
+              criado_em: now,
+              tipo: "taf_schedule",
+              dados: {
+                day,
+                title,
+                requirements,
+                instructor: p.nick,
+                createdAt: now,
+              },
+            });
+            saveStore(store);
+            return { data: id, error: null };
+          }
+          case "delete_taf_schedule": {
+            const p = getCurrentProfile(store);
+            if (!canMemberRegisterActions(store, p.id)) {
+              throw { code: "P0001", message: "Apenas instrutores ou admins removem cronogramas." };
+            }
+            const scheduleId = String(args["_id"] ?? "");
+            store.avisos_eb = store.avisos_eb.filter(
+              (a) => !(a.id === scheduleId && a.tipo === "taf_schedule"),
+            );
+            saveStore(store);
+            return { data: null, error: null };
+          }
+          case "save_taf_evaluation": {
+            const p = getCurrentProfile(store);
+            if (!canMemberRegisterActions(store, p.id)) {
+              throw {
+                code: "P0001",
+                message: "Apenas instrutores, oficiais ou admins avaliam TAF.",
+              };
+            }
+            const memberId = String(args["_member_id"] ?? "");
+            const target = store.profiles.find((m) => m.id === memberId);
+            if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+            const resRaw = String(args["_result"] ?? "aprovado");
+            const result =
+              resRaw === "aprovado" || resRaw === "reprovado" || resRaw === "pendente"
+                ? resRaw
+                : "aprovado";
+            const score = String(args["_score"] ?? "")
+              .trim()
+              .slice(0, 32);
+            const note = String(args["_note"] ?? "")
+              .trim()
+              .slice(0, 300);
+            const id = makeUuid();
+            const now = new Date().toISOString();
+            store.avisos_eb.unshift({
+              id,
+              titulo: target.nick,
+              mensagem: note || `TAF ${result}`,
+              categoria: "taf",
+              autor_nick: p.nick,
+              criado_em: now,
+              tipo: "taf_eval",
+              dados: {
+                memberId: target.id,
+                memberNick: target.nick,
+                evaluatorNick: p.nick,
+                result,
+                score,
+                note,
+                createdAt: now,
+              },
+            });
+            writeAuditLog(
+              store,
+              p.id,
+              "Avaliação TAF",
+              target.nick,
+              `Resultado: ${result.toUpperCase()}${score ? ` · Nota: ${score}` : ""}`,
+            );
             saveStore(store);
             return { data: id, error: null };
           }
@@ -3221,7 +3536,7 @@ export function createMockSupabaseClient() {
                   "Você só pode atribuir patentes até HeadAdmin (cargos Creator são exclusivos do Criador).",
               };
             }
-            if (reqDiv && !DIVISION_CODES.includes(reqDiv)) {
+            if (reqDiv && !ALL_DIVISION_CODES.includes(reqDiv)) {
               throw { code: "P0001", message: "Divisão inválida." };
             }
 

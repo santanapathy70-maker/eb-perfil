@@ -14,7 +14,7 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
-import { MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -97,6 +97,7 @@ function CommunityChat({
     rank: string;
     equippedTag: string | null;
     equippedFrame: string | null;
+    equippedNickEffect?: string | null;
     message: string;
     createdAt: string;
   }>;
@@ -132,7 +133,9 @@ function CommunityChat({
               <MemberAvatar robloxId={null} frame={m.equippedFrame} className="size-10" />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-sm">@{m.nick}</span>
+                  <span className="font-semibold text-sm">
+                    <NickDisplay name={`@${m.nick}`} effectId={m.equippedNickEffect} />
+                  </span>
                   <span className="text-xs font-medium text-primary">{m.rank}</span>
                   <TagBadge tag={m.equippedTag} />
                   <span className="ml-auto text-[0.68rem] text-muted-foreground">

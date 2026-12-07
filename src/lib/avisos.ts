@@ -1,4 +1,4 @@
-// Avisos: aba "Updates" e sub-aba "Treinos de Divisão (TAF)" em Treinos.
+// Avisos: aba "Updates" (novidades com suporte a fotos) e sub-aba "TAF" dentro de Treinos & TAF.
 // As mesmas regras existem no banco (can_post_avisos).
 import { CREATOR_ROBLOX_ID } from "@/lib/ranks";
 
@@ -45,3 +45,28 @@ export function avisoPhoto(dados: unknown): string | null {
   const foto = (dados as Record<string, unknown>)["foto"];
   return typeof foto === "string" && foto.startsWith(PHOTO_PREFIX) ? foto : null;
 }
+
+/** Diretrizes padrão de Cronograma & TAF do EB Emperor. */
+export const TAF_DEFAULT_SCHEDULE = [
+  {
+    id: "taf-std-1",
+    day: "Segunda e Quarta · 19:00",
+    title: "TAF Físico & Resistência Básica",
+    requirements: "Corrida de pista, 20 flexões sincronizadas e disciplina em forma.",
+    instructor: "Estado-Maior EB",
+  },
+  {
+    id: "taf-std-2",
+    day: "Terça e Quinta · 20:00",
+    title: "Treino Tático de Divisões",
+    requirements: "Ordem unida, embarque rápido, patrulha e comunicação por rádio.",
+    instructor: "Instrutores Oficiais",
+  },
+  {
+    id: "taf-std-3",
+    day: "Sábado · 17:00",
+    title: "Exame TAF Geral & Avaliação de CDP",
+    requirements: "Obrigatório para liberação de promoção acima de Cabo/Sargento.",
+    instructor: "Comando de Instrução",
+  },
+] as const;

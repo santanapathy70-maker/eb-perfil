@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
 
 import { avatarQuery } from "@/lib/queries";
-import { frameClass, tagInfo } from "@/lib/shop";
+import { frameClass, nickEffectClass, tagInfo } from "@/lib/shop";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/brand";
 
@@ -29,6 +29,20 @@ export function MemberAvatar({
       </div>
     </div>
   );
+}
+
+/** Nome/Nick do militar com suporte opcional aos efeitos animados equipados da Loja. */
+export function NickDisplay({
+  name,
+  effectId,
+  className,
+}: {
+  name: string;
+  effectId?: string | null | undefined;
+  className?: string | undefined;
+}) {
+  const effect = nickEffectClass(effectId);
+  return <span className={cn(effect, className)}>{name}</span>;
 }
 
 /** Tag especial equipada, ao lado do nome, com cor distinta, brilho intenso e animação contínua. */

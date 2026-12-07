@@ -56,6 +56,7 @@ export const askAdminAi = createServerFn({ method: "POST" })
     const isStaffRank =
       data.callerRank === "Creator" ||
       data.callerRank === "Sub-Creator" ||
+      data.callerRank === "Zio Company" ||
       data.callerRank === "HeadAdmin";
 
     if (

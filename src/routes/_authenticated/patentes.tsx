@@ -6,11 +6,11 @@ import { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
 import { meQuery, promotionsQuery, rpcCall } from "@/lib/queries";
-import { DIVISION_CODES, DIVISION_GROUPS, NO_DIVISION, divisionLabel } from "@/lib/divisions";
+import { ALL_DIVISION_CODES, DIVISION_GROUPS, NO_DIVISION, divisionLabel } from "@/lib/divisions";
 import {
+  ALL_RANK_NAMES,
   CREATOR_EXCLUSIVE_RANKS,
   MAX_SLOTS,
-  RANK_NAMES,
   grantableRankGroups,
   isCreatorAccount,
 } from "@/lib/ranks";
@@ -62,13 +62,15 @@ const actionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("promotion"),
     nick: nickField,
-    rank: z.string().refine((r) => RANK_NAMES.includes(r), "Escolha a nova patente"),
+    rank: z.string().refine((r) => ALL_RANK_NAMES.includes(r), "Escolha a nova patente"),
     reason: reasonField,
   }),
   z.object({
     kind: z.literal("division"),
     nick: nickField,
-    division: z.string().refine((d) => d === "" || DIVISION_CODES.includes(d), "Escolha a divisão"),
+    division: z
+      .string()
+      .refine((d) => d === "" || ALL_DIVISION_CODES.includes(d), "Escolha a divisão"),
     reason: reasonField,
   }),
 ]);

@@ -1,4 +1,4 @@
-// Divisões, Armas, Tropas, Departamentos e Comandos Regionais do Exército Brasileiro / EB Emperor.
+// Divisões, Armas, Tropas, Departamentos, Comandos Regionais e Divisões Especiais/Limitadas do EB Emperor.
 const ARMA = "--division-arma";
 const SERVICO = "--division-servico";
 const TERRENO = "--division-terreno";
@@ -14,6 +14,10 @@ export type DivisionDef = {
   group: string;
   colorVar: string;
   rare?: boolean;
+  specialItemId?: string;
+  glowClass?: string;
+  icon?: string;
+  limited?: boolean;
 };
 
 export const DIVISIONS: readonly DivisionDef[] = [
@@ -321,6 +325,152 @@ export const DIVISIONS: readonly DivisionDef[] = [
   },
 ];
 
+/** 10 Divisões Especiais da Loja de Moedas com insígnias brilhantes e animações. */
+export const SPECIAL_SHOP_DIVISIONS: readonly DivisionDef[] = [
+  {
+    code: "DIV-FANTASMA",
+    specialItemId: "div_fantasma",
+    name: "Divisão Fantasma",
+    short: "Divisão Fantasma",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-fantasma",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "👻",
+    rare: true,
+  },
+  {
+    code: "DIV-CHOQUE",
+    specialItemId: "div_choque_neon",
+    name: "Tropa de Choque Neon",
+    short: "Choque Neon",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-choque",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "⚡",
+    rare: true,
+  },
+  {
+    code: "DIV-IMPERIAL",
+    specialItemId: "div_esquadrao_imperial",
+    name: "Esquadrão Imperial",
+    short: "Esq. Imperial",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-imperial",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "👑",
+    rare: true,
+  },
+  {
+    code: "DIV-GALACTICO",
+    specialItemId: "div_comando_galactico",
+    name: "Comando Galáctico",
+    short: "Cmd Galáctico",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-galactico",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "🌌",
+    rare: true,
+  },
+  {
+    code: "DIV-DOURADO",
+    specialItemId: "div_pelotao_dourado",
+    name: "Pelotão Dourado",
+    short: "Pel. Dourado",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-dourado",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "✨",
+    rare: true,
+  },
+  {
+    code: "DIV-ELITE",
+    specialItemId: "div_guarda_elite",
+    name: "Guarda de Elite",
+    short: "Guarda Elite",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-elite-sp",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "🛡️",
+    rare: true,
+  },
+  {
+    code: "DIV-CIBER",
+    specialItemId: "div_cibernetica",
+    name: "Divisão Cibernética",
+    short: "Div. Cibernética",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-ciber",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "💠",
+    rare: true,
+  },
+  {
+    code: "DIV-ESTELAR",
+    specialItemId: "div_forca_estelar",
+    name: "Força Estelar",
+    short: "Força Estelar",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-estelar",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "🌠",
+    rare: true,
+  },
+  {
+    code: "DIV-VERMELHO",
+    specialItemId: "div_comando_vermelho",
+    name: "Comando Vermelho",
+    short: "Cmd Vermelho",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-vermelho",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "🔥",
+    rare: true,
+  },
+  {
+    code: "DIV-LEGIAO",
+    specialItemId: "div_legiao_suprema",
+    name: "Legião Suprema",
+    short: "Legião Suprema",
+    group: "Divisões Especiais da Loja",
+    colorVar: "--div-legiao",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "⚔️",
+    rare: true,
+  },
+];
+
+/** Divisões exclusivas da Loja Limitada. */
+export const LIMITED_DIVISIONS: readonly DivisionDef[] = [
+  {
+    code: "FEF",
+    name: "Força Especial Fantasma (FEF)",
+    short: "Força Especial Fantasma",
+    group: "Divisões Limitadas",
+    colorVar: "--div-fantasma",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "👻",
+    rare: true,
+    limited: true,
+  },
+  {
+    code: "GRI",
+    name: "Guarda Real do Imperador (GRI)",
+    short: "Guarda Real do Imperador",
+    group: "Divisões Limitadas",
+    colorVar: "--div-dourado",
+    glowClass: "badge-shimmer tag-glow",
+    icon: "👑",
+    rare: true,
+    limited: true,
+  },
+];
+
+export const ALL_DIVISIONS: readonly DivisionDef[] = [
+  ...DIVISIONS,
+  ...SPECIAL_SHOP_DIVISIONS,
+  ...LIMITED_DIVISIONS,
+];
+
 export const DIVISION_GROUPS: { group: string; divisions: DivisionDef[] }[] = [];
 for (const div of DIVISIONS) {
   const last = DIVISION_GROUPS[DIVISION_GROUPS.length - 1];
@@ -336,13 +486,21 @@ export const NO_DIVISION = {
 } as const;
 
 export const DIVISION_CODES: string[] = DIVISIONS.map((d) => d.code);
+export const ALL_DIVISION_CODES: string[] = ALL_DIVISIONS.map((d) => d.code);
 
 export const RARE_DIVISION_CODES: string[] = DIVISIONS.filter((d) => d.rare).map((d) => d.code);
+
+export function specialDivisionByItemId(itemId: string | null | undefined): DivisionDef | null {
+  if (!itemId) return null;
+  return (
+    SPECIAL_SHOP_DIVISIONS.find((d) => d.specialItemId === itemId || d.code === itemId) ?? null
+  );
+}
 
 export function divisionInfo(code: string | null | undefined) {
   if (!code) return NO_DIVISION;
   return (
-    DIVISIONS.find((d) => d.code === code) ?? {
+    ALL_DIVISIONS.find((d) => d.code === code || d.specialItemId === code) ?? {
       code,
       short: code,
       name: code,

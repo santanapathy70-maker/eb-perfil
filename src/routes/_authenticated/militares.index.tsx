@@ -15,7 +15,7 @@ import {
 import { SUPREME_CREATOR_BANNER_ID, hasSupremeCreatorBannerAccess } from "@/lib/shop";
 import { parseExtraData } from "@/lib/app-types";
 import { DivisionBadge } from "@/components/division-badge";
-import { DiscordBadge, MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { GROUP_ID, GROUP_NAME, PageHeader } from "@/components/brand";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
@@ -134,7 +134,12 @@ function MilitaresPage() {
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="truncate font-semibold">{m.war_name ?? m.nick}</p>
+                        <p className="truncate font-semibold">
+                          <NickDisplay
+                            name={m.war_name ?? m.nick}
+                            effectId={extra.equipped_nick_effect}
+                          />
+                        </p>
                         <TagBadge tag={m.equipped_tag} />
                       </div>
                       <p className="truncate text-xs text-muted-foreground">@{m.nick}</p>

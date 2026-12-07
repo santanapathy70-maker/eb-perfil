@@ -9,6 +9,8 @@ import type {
   EventShopItem,
   GlobalAnnouncement,
   SupportTicket,
+  TafEvaluation,
+  TafScheduleEntry,
   TradeOffer,
 } from "@/lib/app-types";
 import { actionError } from "@/lib/shop";
@@ -88,6 +90,57 @@ async function fetchTrainings() {
 }
 export type Training = Awaited<ReturnType<typeof fetchTrainings>>[number];
 export const trainingsQuery = queryOptions({ queryKey: ["trainings"], queryFn: fetchTrainings });
+
+export const tafSchedulesQuery = queryOptions({
+  queryKey: ["taf-schedules"],
+  queryFn: async (): Promise<TafScheduleEntry[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+      .eq("tipo", "taf_schedule")
+      .order("criado_em", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    return data.map((row) => {
+      const d = (row.dados ?? {}) as Record<string, unknown>;
+      return {
+        id: row.id,
+        day: String(d["day"] ?? "A definir"),
+        title: String(d["title"] ?? row.titulo),
+        requirements: String(d["requirements"] ?? row.mensagem),
+        instructor: String(d["instructor"] ?? row.autor_nick),
+        createdAt: String(d["createdAt"] ?? row.criado_em),
+      };
+    });
+  },
+});
+
+export const tafEvaluationsQuery = queryOptions({
+  queryKey: ["taf-evaluations"],
+  queryFn: async (): Promise<TafEvaluation[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+      .eq("tipo", "taf_eval")
+      .order("criado_em", { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    return data.map((row) => {
+      const d = (row.dados ?? {}) as Record<string, unknown>;
+      const res = d["result"];
+      return {
+        id: row.id,
+        memberId: String(d["memberId"] ?? ""),
+        memberNick: String(d["memberNick"] ?? row.titulo),
+        evaluatorNick: String(d["evaluatorNick"] ?? row.autor_nick),
+        result: res === "aprovado" || res === "reprovado" ? res : "pendente",
+        score: String(d["score"] ?? ""),
+        note: String(d["note"] ?? row.mensagem),
+        createdAt: String(d["createdAt"] ?? row.criado_em),
+      };
+    });
+  },
+});
 
 const PROMOTION_FIELDS =
   "id, kind, player_nick, player_id, old_rank, new_rank, old_division, new_division, reason, proof_path, created_at, instructor:profiles!promotions_instructor_id_fkey(nick)";
@@ -227,28 +280,45 @@ export const eventShopQuery = queryOptions({
   queryFn: fetchEventShopItems,
 });
 
+async function fetchLimitedClaims(): Promise<Record<string, number>> {
+  const { data, error } = await supabase
+    .from("avisos_eb")
+    .select("dados")
+    .eq("tipo", "limited_claim");
+  if (error) throw error;
+  const counts: Record<string, number> = {};
+  for (const row of data) {
+    const d = (row.dados ?? {}) as Record<string, unknown>;
+    const itemId = typeof d["itemId"] === "string" ? d["itemId"] : null;
+    if (itemId) counts[itemId] = (counts[itemId] ?? 0) + 1;
+  }
+  return counts;
+}
+
 async function fetchShop() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Sessão expirada. Entre novamente.");
-  const [settings, items, owned, products, prizes, orders, eventItems] = await Promise.all([
-    supabase.from("app_settings").select("coin_discount, vip_discount").single(),
-    supabase.from("shop_items").select("id, kind, name, price").order("sort"),
-    supabase.from("user_items").select("item_id"),
-    supabase
-      .from("vip_products")
-      .select("id, kind, name, description, price_cents, spins")
-      .order("sort"),
-    supabase.from("roulette_prizes").select("rank, tier, weight"),
-    supabase
-      .from("pix_orders")
-      .select("id, product_name, division, amount_cents, status, created_at")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(20),
-    fetchEventShopItems(),
-  ]);
+  const [settings, items, owned, products, prizes, orders, eventItems, limitedClaims] =
+    await Promise.all([
+      supabase.from("app_settings").select("coin_discount, vip_discount").single(),
+      supabase.from("shop_items").select("id, kind, name, price").order("sort"),
+      supabase.from("user_items").select("item_id"),
+      supabase
+        .from("vip_products")
+        .select("id, kind, name, description, price_cents, spins")
+        .order("sort"),
+      supabase.from("roulette_prizes").select("rank, tier, weight"),
+      supabase
+        .from("pix_orders")
+        .select("id, product_name, division, amount_cents, status, created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(20),
+      fetchEventShopItems(),
+      fetchLimitedClaims(),
+    ]);
   return {
     settings: must(settings),
     items: must(items),
@@ -257,6 +327,7 @@ async function fetchShop() {
     prizes: must(prizes),
     orders: must(orders),
     eventItems,
+    limitedClaims,
   };
 }
 export type Shop = Awaited<ReturnType<typeof fetchShop>>;
@@ -326,6 +397,8 @@ export const communityChatQuery = queryOptions({
           rank: String(d["rank"] ?? "Militar"),
           equippedTag: typeof d["equippedTag"] === "string" ? d["equippedTag"] : null,
           equippedFrame: typeof d["equippedFrame"] === "string" ? d["equippedFrame"] : null,
+          equippedNickEffect:
+            typeof d["equippedNickEffect"] === "string" ? d["equippedNickEffect"] : null,
           message: String(d["message"] ?? row.mensagem),
           createdAt: String(d["createdAt"] ?? row.criado_em),
         };

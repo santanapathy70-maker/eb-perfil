@@ -1,18 +1,53 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
-import { CalendarClock, Check, MapPin, Plus, Trash2, Users } from "lucide-react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  Award,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Dumbbell,
+  ImagePlus,
+  MapPin,
+  Plus,
+  Trash2,
+  Users,
+  X,
+  XCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
-import { meQuery, trainingsQuery } from "@/lib/queries";
+import {
+  avisosQuery,
+  membersQuery,
+  meQuery,
+  rpcCall,
+  tafEvaluationsQuery,
+  tafSchedulesQuery,
+  trainingsQuery,
+} from "@/lib/queries";
+import { avisoPhoto, canPostAvisos, compressPhoto, TAF_DEFAULT_SCHEDULE } from "@/lib/avisos";
+import type { TafEvaluationResult } from "@/lib/app-types";
 import { formatDateTime } from "@/lib/format";
+import { useAction } from "@/hooks/use-action";
 import { useToggleAttendance } from "@/hooks/use-attendance";
 import { PageHeader } from "@/components/brand";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -21,19 +56,28 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+
+type OperacoesTab = "treinos" | "cronograma" | "taf" | "avaliacoes";
+
+function isOperacoesTab(v: unknown): v is OperacoesTab {
+  return v === "treinos" || v === "cronograma" || v === "taf" || v === "avaliacoes";
+}
 
 export const Route = createFileRoute("/_authenticated/operacoes")({
+  validateSearch: (search: Record<string, unknown>): { tab?: OperacoesTab } =>
+    isOperacoesTab(search["tab"]) ? { tab: search["tab"] } : {},
   head: () => ({
     meta: [
-      { title: "Operações — EB Perfil" },
+      { title: "Treinos & TAF — EB Perfil" },
       {
         name: "description",
-        content: "Treinos agendados do EB Emperor e confirmação de presença.",
+        content: "Treinos agendados, cronogramas, avisos TAF com fotos e avaliações do EB Emperor.",
       },
-      { property: "og:title", content: "Operações — EB Perfil" },
+      { property: "og:title", content: "Treinos & TAF — EB Perfil" },
       {
         property: "og:description",
-        content: "Treinos agendados do EB Emperor e confirmação de presença.",
+        content: "Treinos agendados, cronogramas, avisos TAF com fotos e avaliações do EB Emperor.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -43,19 +87,32 @@ export const Route = createFileRoute("/_authenticated/operacoes")({
     Promise.all([
       context.queryClient.ensureQueryData(meQuery),
       context.queryClient.ensureQueryData(trainingsQuery),
+      context.queryClient.ensureQueryData(avisosQuery),
+      context.queryClient.ensureQueryData(tafSchedulesQuery),
+      context.queryClient.ensureQueryData(tafEvaluationsQuery),
+      context.queryClient.ensureQueryData(membersQuery),
     ]),
-  component: OperacoesPage,
+  component: TreinosTafPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
 });
 
-function OperacoesPage() {
+function TreinosTafPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: trainings } = useSuspenseQuery(trainingsQuery);
+  const { data: avisos } = useSuspenseQuery(avisosQuery);
+  const { data: schedules } = useSuspenseQuery(tafSchedulesQuery);
+  const { data: evaluations } = useSuspenseQuery(tafEvaluationsQuery);
+  const { data: members } = useSuspenseQuery(membersQuery);
+  const { tab = "treinos" } = Route.useSearch();
+  const navigate = Route.useNavigate();
+
   const queryClient = useQueryClient();
   const toggle = useToggleAttendance(me.id);
+  const canManage = me.isInstructor || me.isAdmin || me.canRegister;
+  const canPostTaf = canPostAvisos({ isAdmin: me.isAdmin, robloxId: me.profile.roblox_id });
 
-  const remove = useMutation({
+  const removeTraining = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from("trainings").delete().eq("id", id);
       if (error) throw error;
@@ -67,79 +124,563 @@ function OperacoesPage() {
     onError: () => toast.error("Não foi possível remover o treino."),
   });
 
+  const removeTafAviso = useAction(
+    async (id: string) => {
+      const { error } = await supabase.from("avisos_eb").delete().eq("id", id);
+      if (error) throw new Error("Não foi possível excluir o aviso TAF.");
+    },
+    { refresh: ["avisos"], success: () => "Aviso TAF excluído" },
+  );
+
+  const removeSchedule = useAction(
+    (id: string) => rpcCall("delete_taf_schedule", { _id: id }, "Erro ao remover cronograma."),
+    { refresh: ["taf-schedules"], success: () => "Horário do cronograma removido" },
+  );
+
+  const tafAvisos = avisos.filter((a) => a.categoria === "taf");
+
   return (
     <>
-      <PageHeader title="Operações" subtitle="Treinos agendados. Confirme sua presença." />
+      <PageHeader
+        title="🪖 Treinos & TAF"
+        subtitle="Treinos agendados, cronograma oficial, regras de TAF e avaliações."
+      />
 
-      {me.isInstructor ? <NewTrainingDialog userId={me.id} /> : null}
+      <Tabs
+        value={tab}
+        onValueChange={(next) => {
+          if (isOperacoesTab(next)) {
+            void navigate({ to: ".", search: { tab: next }, replace: true });
+          }
+        }}
+        className="space-y-4"
+      >
+        <TabsList className="grid w-full grid-cols-4 h-auto gap-1 p-1">
+          <TabsTrigger value="treinos" className="text-xs px-1.5 py-2">
+            Treinos ({trainings.length})
+          </TabsTrigger>
+          <TabsTrigger value="cronograma" className="text-xs px-1.5 py-2">
+            Cronograma
+          </TabsTrigger>
+          <TabsTrigger value="taf" className="text-xs px-1.5 py-2">
+            TAF ({tafAvisos.length})
+          </TabsTrigger>
+          <TabsTrigger value="avaliacoes" className="text-xs px-1.5 py-2">
+            Avaliações
+          </TabsTrigger>
+        </TabsList>
 
-      {trainings.length === 0 ? (
-        <EmptyState>
-          Nenhum treino agendado.
-          {me.isInstructor ? " Crie o primeiro horário acima." : " Volte mais tarde."}
-        </EmptyState>
-      ) : (
-        <ul className="space-y-3">
-          {trainings.map((t) => {
-            const confirmed = t.training_attendance.some((a) => a.user_id === me.id);
-            const count = t.training_attendance.length;
-            return (
-              <li key={t.id} className="rounded-xl border border-border bg-card p-4">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                  <h2 className="truncate font-display text-xl font-bold uppercase tracking-wide">
-                    {t.title}
-                  </h2>
-                  {me.isInstructor ? (
+        <TabsContent value="treinos" className="space-y-4">
+          {me.isInstructor || me.isAdmin ? <NewTrainingDialog userId={me.id} /> : null}
+          {trainings.length === 0 ? (
+            <EmptyState>
+              Nenhum treino agendado no momento.
+              {me.isInstructor || me.isAdmin
+                ? " Crie o primeiro horário acima."
+                : " Volte mais tarde."}
+            </EmptyState>
+          ) : (
+            <ul className="space-y-3 animate-cascade">
+              {trainings.map((t) => {
+                const confirmed = t.training_attendance.some((a) => a.user_id === me.id);
+                const count = t.training_attendance.length;
+                return (
+                  <li key={t.id} className="rounded-xl border border-border bg-card p-4">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                      <h2 className="truncate font-display text-xl font-bold uppercase tracking-wide">
+                        {t.title}
+                      </h2>
+                      {me.isInstructor || me.isAdmin ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Remover treino ${t.title}`}
+                          disabled={removeTraining.isPending}
+                          onClick={() => removeTraining.mutate(t.id)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      ) : null}
+                    </div>
+                    <dl className="mt-2 space-y-1 text-sm text-muted-foreground">
+                      <div className="flex items-center gap-2">
+                        <CalendarClock className="size-4 shrink-0 text-primary" />
+                        <dd className="truncate capitalize">{formatDateTime(t.starts_at)}</dd>
+                      </div>
+                      {t.location ? (
+                        <div className="flex items-center gap-2">
+                          <MapPin className="size-4 shrink-0 text-primary" />
+                          <dd className="truncate">{t.location}</dd>
+                        </div>
+                      ) : null}
+                      <div className="flex items-center gap-2">
+                        <Users className="size-4 shrink-0 text-primary" />
+                        <dd className="truncate">
+                          {count} {count === 1 ? "confirmado" : "confirmados"}
+                          {t.profiles ? ` · Instrutor ${t.profiles.nick}` : ""}
+                        </dd>
+                      </div>
+                    </dl>
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Remover treino ${t.title}`}
-                      disabled={remove.isPending}
-                      onClick={() => remove.mutate(t.id)}
+                      className="btn-glow mt-4 w-full font-semibold"
+                      variant={confirmed ? "secondary" : "default"}
+                      disabled={toggle.isPending}
+                      onClick={() => toggle.mutate({ trainingId: t.id, confirmed })}
                     >
-                      <Trash2 />
+                      {confirmed ? (
+                        <>
+                          <Check /> Presença confirmada
+                        </>
+                      ) : (
+                        "Confirmar Presença"
+                      )}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </TabsContent>
+
+        <TabsContent value="cronograma" className="space-y-4">
+          {canManage ? <NewScheduleForm /> : null}
+          <section className="space-y-2.5">
+            <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-primary">
+              <Clock className="size-4" /> Cronograma & Requisitos do EB
+            </h2>
+            {schedules.map((s) => (
+              <div
+                key={s.id}
+                className="rounded-xl border border-primary/40 bg-card p-3.5 space-y-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="inline-block rounded bg-primary/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-primary">
+                      {s.day}
+                    </span>
+                    <h3 className="mt-1 font-display text-lg font-bold uppercase">{s.title}</h3>
+                  </div>
+                  {canManage ? (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Remover ${s.title}`}
+                      onClick={() => removeSchedule.mutate(s.id)}
+                    >
+                      <Trash2 className="size-4" />
                     </Button>
                   ) : null}
                 </div>
-                <dl className="mt-2 space-y-1 text-sm text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <CalendarClock className="size-4 shrink-0 text-primary" />
-                    <dd className="truncate capitalize">{formatDateTime(t.starts_at)}</dd>
-                  </div>
-                  {t.location ? (
-                    <div className="flex items-center gap-2">
-                      <MapPin className="size-4 shrink-0 text-primary" />
-                      <dd className="truncate">{t.location}</dd>
+                <p className="text-xs text-muted-foreground">{s.requirements}</p>
+                <p className="text-[0.7rem] text-muted-foreground">Responsável: {s.instructor}</p>
+              </div>
+            ))}
+            {TAF_DEFAULT_SCHEDULE.map((s) => (
+              <div key={s.id} className="rounded-xl border border-border bg-card p-3.5 space-y-1">
+                <span className="inline-block rounded bg-secondary px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-primary">
+                  {s.day}
+                </span>
+                <h3 className="font-display text-lg font-bold uppercase">{s.title}</h3>
+                <p className="text-xs text-muted-foreground">{s.requirements}</p>
+                <p className="text-[0.7rem] text-muted-foreground">Responsável: {s.instructor}</p>
+              </div>
+            ))}
+          </section>
+        </TabsContent>
+
+        <TabsContent value="taf" className="space-y-4">
+          {canPostTaf ? <NewTafNoticeForm authorNick={me.profile.nick} /> : null}
+          {tafAvisos.length === 0 ? (
+            <EmptyState>Nenhum aviso específico de TAF publicado ainda.</EmptyState>
+          ) : (
+            <ul className="space-y-3 animate-cascade">
+              {tafAvisos.map((a) => {
+                const photo = avisoPhoto(a.dados);
+                return (
+                  <li key={a.id} className="rounded-xl border border-border bg-card p-4">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                      <h2 className="font-display text-xl font-bold leading-tight tracking-wide break-words">
+                        {a.titulo}
+                      </h2>
+                      {canPostTaf ? (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Excluir o aviso TAF ${a.titulo}`}
+                          disabled={removeTafAviso.isPending}
+                          onClick={() => removeTafAviso.mutate(a.id)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      ) : null}
                     </div>
-                  ) : null}
-                  <div className="flex items-center gap-2">
-                    <Users className="size-4 shrink-0 text-primary" />
-                    <dd className="truncate">
-                      {count} {count === 1 ? "confirmado" : "confirmados"}
-                      {t.profiles ? ` · Instrutor ${t.profiles.nick}` : ""}
-                    </dd>
+                    {photo ? (
+                      <img
+                        src={photo}
+                        alt={`Imagem TAF ${a.titulo}`}
+                        className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
+                      />
+                    ) : null}
+                    <p className="mt-2 text-sm whitespace-pre-wrap break-words">{a.mensagem}</p>
+                    <p className="mt-3 truncate text-xs text-muted-foreground">
+                      {formatDateTime(a.criado_em)} · por @{a.autor_nick}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </TabsContent>
+
+        <TabsContent value="avaliacoes" className="space-y-4">
+          {canManage ? <NewTafEvaluationForm members={members} /> : null}
+          {evaluations.length === 0 ? (
+            <EmptyState>
+              Nenhuma avaliação de TAF registrada ainda.
+              {canManage ? " Use o formulário acima para avaliar um militar." : ""}
+            </EmptyState>
+          ) : (
+            <ul className="space-y-2.5 animate-cascade">
+              {evaluations.map((ev) => (
+                <li key={ev.id} className="rounded-xl border border-border bg-card p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-display text-lg font-bold">@{ev.memberNick}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Avaliado por @{ev.evaluatorNick} · {formatDateTime(ev.createdAt)}
+                      </p>
+                    </div>
+                    <span
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold uppercase",
+                        ev.result === "aprovado"
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                          : ev.result === "reprovado"
+                            ? "border-destructive/50 bg-destructive/15 text-destructive"
+                            : "border-primary/50 bg-primary/15 text-primary",
+                      )}
+                    >
+                      {ev.result === "aprovado" ? (
+                        <CheckCircle2 className="size-3.5" />
+                      ) : ev.result === "reprovado" ? (
+                        <XCircle className="size-3.5" />
+                      ) : (
+                        <ClipboardCheck className="size-3.5" />
+                      )}
+                      {ev.result}
+                    </span>
                   </div>
-                </dl>
-                <Button
-                  className="mt-4 w-full font-semibold"
-                  variant={confirmed ? "secondary" : "default"}
-                  disabled={toggle.isPending}
-                  onClick={() => toggle.mutate({ trainingId: t.id, confirmed })}
-                >
-                  {confirmed ? (
-                    <>
-                      <Check /> Presença confirmada
-                    </>
-                  ) : (
-                    "Confirmar Presença"
-                  )}
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  {ev.score ? (
+                    <p className="mt-1.5 text-xs font-semibold text-primary">
+                      Nota / Desempenho: {ev.score}
+                    </p>
+                  ) : null}
+                  {ev.note ? <p className="mt-1 text-xs text-muted-foreground">{ev.note}</p> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </TabsContent>
+      </Tabs>
     </>
+  );
+}
+
+function NewScheduleForm() {
+  const [open, setOpen] = useState(false);
+  const [day, setDay] = useState("");
+  const [title, setTitle] = useState("");
+  const [requirements, setRequirements] = useState("");
+
+  const save = useAction(
+    () =>
+      rpcCall(
+        "save_taf_schedule",
+        {
+          _day: day.trim(),
+          _title: title.trim(),
+          _requirements: requirements.trim(),
+        },
+        "Não foi possível salvar no cronograma.",
+      ),
+    {
+      refresh: ["taf-schedules"],
+      success: () => {
+        setOpen(false);
+        setDay("");
+        setTitle("");
+        setRequirements("");
+        return "Horário adicionado ao cronograma!";
+      },
+    },
+  );
+
+  if (!open) {
+    return (
+      <Button className="w-full font-semibold" variant="outline" onClick={() => setOpen(true)}>
+        <Plus className="size-4" /> Adicionar Horário ao Cronograma
+      </Button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(undefined);
+      }}
+      className="space-y-3 rounded-xl border border-primary/40 bg-card p-4"
+    >
+      <div className="flex items-center justify-between">
+        <p className="font-display text-base font-bold uppercase text-primary">Novo Cronograma</p>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          <X className="size-4" />
+        </Button>
+      </div>
+      <Input
+        placeholder="Dia e Hora (ex.: Sexta · 19:30)"
+        value={day}
+        onChange={(e) => setDay(e.target.value)}
+        maxLength={60}
+        required
+      />
+      <Input
+        placeholder="Título do Treino / TAF"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        maxLength={80}
+        required
+      />
+      <Textarea
+        placeholder="Requisitos e instruções aos soldados"
+        value={requirements}
+        onChange={(e) => setRequirements(e.target.value)}
+        maxLength={400}
+        required
+      />
+      <Button type="submit" className="btn-glow w-full font-semibold" disabled={save.isPending}>
+        {save.isPending ? "Salvando…" : "Salvar no Cronograma"}
+      </Button>
+    </form>
+  );
+}
+
+function NewTafNoticeForm({ authorNick }: { authorNick: string }) {
+  const [open, setOpen] = useState(false);
+  const [titulo, setTitulo] = useState("");
+  const [mensagem, setMensagem] = useState("");
+  const [foto, setFoto] = useState<string | null>(null);
+  const [readingPhoto, setReadingPhoto] = useState(false);
+
+  const publish = useAction(
+    async () => {
+      const { error } = await supabase.from("avisos_eb").insert({
+        titulo: titulo.trim(),
+        mensagem: mensagem.trim(),
+        categoria: "taf",
+        autor_nick: authorNick,
+        dados: foto ? { foto } : {},
+      });
+      if (error) throw new Error("Não foi possível publicar aviso TAF.");
+      setOpen(false);
+      setTitulo("");
+      setMensagem("");
+      setFoto(null);
+    },
+    { refresh: ["avisos"], success: () => "Aviso TAF publicado!" },
+  );
+
+  async function onPickPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setReadingPhoto(true);
+    try {
+      setFoto(await compressPhoto(file));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao processar a foto.");
+    } finally {
+      setReadingPhoto(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <Button className="w-full font-semibold" onClick={() => setOpen(true)}>
+        <Dumbbell className="size-4" /> Publicar Aviso / Regra TAF (com Foto)
+      </Button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        publish.mutate(undefined);
+      }}
+      className="space-y-3 rounded-xl border border-primary/40 bg-card p-4"
+    >
+      <div className="flex items-center justify-between">
+        <p className="font-display text-base font-bold uppercase text-primary">Novo Aviso TAF</p>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          <X className="size-4" />
+        </Button>
+      </div>
+      <Input
+        placeholder="Título do TAF / Divisão"
+        value={titulo}
+        onChange={(e) => setTitulo(e.target.value)}
+        maxLength={80}
+        required
+      />
+      <Textarea
+        placeholder="Regras, requisitos e orientações do TAF"
+        value={mensagem}
+        onChange={(e) => setMensagem(e.target.value)}
+        maxLength={2000}
+        required
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-secondary px-3 py-2 text-xs font-semibold hover:border-primary/60">
+          <ImagePlus className="size-4 text-primary" />
+          <span>{readingPhoto ? "Processando…" : foto ? "Trocar foto" : "Anexar foto TAF"}</span>
+          <input type="file" accept="image/*" className="sr-only" onChange={onPickPhoto} />
+        </label>
+        {foto ? (
+          <Button type="button" size="sm" variant="ghost" onClick={() => setFoto(null)}>
+            <X className="size-4" /> Remover foto
+          </Button>
+        ) : null}
+      </div>
+      {foto ? (
+        <img
+          src={foto}
+          alt="Prévia TAF"
+          className="max-h-44 w-full rounded-lg border border-border object-cover"
+        />
+      ) : null}
+      <Button
+        type="submit"
+        className="btn-glow w-full font-semibold"
+        disabled={publish.isPending || readingPhoto || !titulo.trim() || !mensagem.trim()}
+      >
+        Publicar em Treinos & TAF
+      </Button>
+    </form>
+  );
+}
+
+function NewTafEvaluationForm({
+  members,
+}: {
+  members: Array<{ id: string; nick: string; rank: string }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [memberId, setMemberId] = useState(members[0]?.id ?? "");
+  const [result, setResult] = useState<TafEvaluationResult>("aprovado");
+  const [score, setScore] = useState("");
+  const [note, setNote] = useState("");
+
+  const save = useAction(
+    () =>
+      rpcCall(
+        "save_taf_evaluation",
+        {
+          _member_id: memberId,
+          _result: result,
+          _score: score.trim(),
+          _note: note.trim(),
+        },
+        "Não foi possível registrar a avaliação TAF.",
+      ),
+    {
+      refresh: ["taf-evaluations"],
+      success: () => {
+        setOpen(false);
+        setScore("");
+        setNote("");
+        return "Avaliação TAF registrada!";
+      },
+    },
+  );
+
+  if (!open) {
+    return (
+      <Button className="w-full font-semibold" onClick={() => setOpen(true)}>
+        <Award className="size-4" /> Registrar Avaliação de TAF
+      </Button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(undefined);
+      }}
+      className="space-y-3 rounded-xl border border-primary/40 bg-card p-4"
+    >
+      <div className="flex items-center justify-between">
+        <p className="font-display text-base font-bold uppercase text-primary">
+          Nova Avaliação TAF
+        </p>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          <X className="size-4" />
+        </Button>
+      </div>
+      <div className="space-y-1">
+        <Label>Militar avaliado</Label>
+        <Select value={memberId} onValueChange={setMemberId}>
+          <SelectTrigger>
+            <SelectValue placeholder="Escolha o militar" />
+          </SelectTrigger>
+          <SelectContent>
+            {members.map((m) => (
+              <SelectItem key={m.id} value={m.id}>
+                @{m.nick} · {m.rank}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <Label>Resultado</Label>
+          <Select value={result} onValueChange={(v) => setResult(v as TafEvaluationResult)}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="aprovado">Aprovado</SelectItem>
+              <SelectItem value="reprovado">Reprovado</SelectItem>
+              <SelectItem value="pendente">Em Observação</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1">
+          <Label>Nota / Pontuação</Label>
+          <Input
+            placeholder="Ex.: 9.5 / 10"
+            value={score}
+            onChange={(e) => setScore(e.target.value)}
+            maxLength={32}
+          />
+        </div>
+      </div>
+      <Textarea
+        placeholder="Observações do instrutor (flexões, corrida, ordem unida)"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        maxLength={300}
+      />
+      <Button
+        type="submit"
+        className="btn-glow w-full font-semibold"
+        disabled={save.isPending || !memberId}
+      >
+        {save.isPending ? "Salvando…" : "Salvar Avaliação TAF"}
+      </Button>
+    </form>
   );
 }
 
@@ -183,7 +724,7 @@ function NewTrainingDialog({ userId }: { userId: string }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="mb-4 w-full font-semibold" size="lg">
+        <Button className="w-full font-semibold" size="lg">
           <Plus /> Novo horário de treino
         </Button>
       </DialogTrigger>

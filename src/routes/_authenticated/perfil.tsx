@@ -24,7 +24,7 @@ import {
   shopQuery,
   type Me,
 } from "@/lib/queries";
-import { divisionInfo } from "@/lib/divisions";
+import { SPECIAL_SHOP_DIVISIONS, divisionInfo } from "@/lib/divisions";
 import { formatCompactCoins, formatDate } from "@/lib/format";
 import {
   MAX_SLOTS,
@@ -33,6 +33,7 @@ import {
   TRAINING_STATUS_LABEL,
   isHighOrSpecialRank,
   readMedalsFromExtra,
+  readSlotCosmetics,
   readSlotsFromExtra,
   syncTrainingStatusForRank,
   type RankSlot,
@@ -41,15 +42,17 @@ import { isVipActive, parseExtraData } from "@/lib/app-types";
 import {
   ALL_BANNERS_LIST,
   ALL_TAGS_LIST,
+  NICK_EFFECTS,
   SECRET_BANNER_ID,
   SUPREME_CREATOR_BANNER_ID,
   actionError,
   formatBRL,
   hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
+  nickEffectInfo,
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
-import { DiscordBadge, MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { newDiscordCode, normalizeDiscord, syncedDiscordRole } from "@/lib/discord";
 import { GROUP_ID, GROUP_NAME, GROUP_URL, PageHeader } from "@/components/brand";
@@ -243,6 +246,11 @@ function PerfilPage() {
     return false;
   });
 
+  const availableNickEffects = NICK_EFFECTS.filter((n) => shop.owned.includes(n.id));
+  const availableSpecialDivisions = SPECIAL_SHOP_DIVISIONS.filter(
+    (d) => d.specialItemId && shop.owned.includes(d.specialItemId),
+  );
+
   return (
     <>
       <PageHeader title="Perfil" />
@@ -258,7 +266,11 @@ function PerfilPage() {
         ) : (
           <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-background/50 px-3 py-2 text-xs text-muted-foreground">
             <span>Nenhum banner animado equipado neste slot.</span>
-            <Link to="/loja" className="font-semibold text-primary hover:underline">
+            <Link
+              to="/loja"
+              search={{ tab: "moedas" }}
+              className="font-semibold text-primary hover:underline"
+            >
               Ver Banners →
             </Link>
           </div>
@@ -269,7 +281,10 @@ function PerfilPage() {
           <MemberAvatar robloxId={me.profile.roblox_id} frame={me.profile.equipped_frame} />
           <div className="min-w-0">
             <p className="truncate font-display text-2xl font-bold leading-none tracking-wide">
-              {me.profile.war_name ?? me.profile.nick}
+              <NickDisplay
+                name={me.profile.war_name ?? me.profile.nick}
+                effectId={extra.equipped_nick_effect}
+              />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
@@ -337,6 +352,8 @@ function PerfilPage() {
         <ul className="mt-3 space-y-2.5">
           {slots.map((s) => {
             const isActive = s.slot === activeSlot;
+            const cosmetics = readSlotCosmetics(me.profile.extra_data, s.slot);
+            const nickEffectMeta = nickEffectInfo(cosmetics.nickEffect);
             return (
               <li
                 key={s.slot}
@@ -370,10 +387,15 @@ function PerfilPage() {
                           {s.title}
                         </span>
                       ) : null}
+                      {nickEffectMeta ? (
+                        <span className="rounded border border-primary/30 bg-background/60 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary">
+                          🎨 {nickEffectMeta.name}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <p className="font-semibold text-primary">🎖️ {s.rank}</p>
-                      <DivisionBadge code={s.division} />
+                      <DivisionBadge code={cosmetics.specialDivision ?? s.division} />
                       <TagBadge tag={s.tag} />
                     </div>
                   </div>
@@ -408,7 +430,9 @@ function PerfilPage() {
               <Coins /> Liberar Slot ({SLOT_COIN_PRICE.toLocaleString("pt-BR")} Coins)
             </Button>
             <Button asChild variant="secondary" className="w-full font-semibold">
-              <Link to="/loja">Liberar via Pix ({formatBRL(SLOT_PIX_CENTS)})</Link>
+              <Link to="/loja" search={{ tab: "vip" }}>
+                Liberar via Pix ({formatBRL(SLOT_PIX_CENTS)})
+              </Link>
             </Button>
           </div>
         ) : (
@@ -420,9 +444,13 @@ function PerfilPage() {
 
       <CustomizeSlotDialog
         slot={editingSlot}
+        extraData={me.profile.extra_data}
+        previewNick={me.profile.war_name ?? me.profile.nick}
         onClose={() => setEditingSlot(null)}
         availableBanners={availableBanners}
         availableTags={availableTags}
+        availableNickEffects={availableNickEffects}
+        availableSpecialDivisions={availableSpecialDivisions}
       />
 
       {/* Medalhas */}
@@ -515,25 +543,41 @@ function PerfilPage() {
 
 function CustomizeSlotDialog({
   slot,
+  extraData,
+  previewNick,
   onClose,
   availableBanners,
   availableTags,
+  availableNickEffects,
+  availableSpecialDivisions,
 }: {
   slot: RankSlot | null;
+  extraData: unknown;
+  previewNick: string;
   onClose: () => void;
   availableBanners: readonly { id: string; name: string }[];
   availableTags: readonly { id: string; name: string }[];
+  availableNickEffects: readonly { id: string; name: string }[];
+  availableSpecialDivisions: readonly { code: string; name: string; specialItemId?: string }[];
 }) {
   const [banner, setBanner] = useState<string>("");
   const [tag, setTag] = useState<string>("");
   const [title, setTitle] = useState<string>("");
+  const [nickEffect, setNickEffect] = useState<string>("");
+  const [specialDivisionItem, setSpecialDivisionItem] = useState<string>("");
   const [syncedId, setSyncedId] = useState<number | null>(null);
 
   if (slot && syncedId !== slot.slot) {
+    const cosmetics = readSlotCosmetics(extraData, slot.slot);
+    const matchingDiv = cosmetics.specialDivision
+      ? availableSpecialDivisions.find((d) => d.code === cosmetics.specialDivision)?.specialItemId
+      : undefined;
     setSyncedId(slot.slot);
     setBanner(slot.banner ?? "");
     setTag(slot.tag ?? "");
     setTitle(slot.title ?? "");
+    setNickEffect(cosmetics.nickEffect ?? "");
+    setSpecialDivisionItem(matchingDiv ?? "");
   } else if (!slot && syncedId !== null) {
     setSyncedId(null);
   }
@@ -547,6 +591,8 @@ function CustomizeSlotDialog({
           _banner: banner || null,
           _tag: tag || null,
           _title: title,
+          _nick_effect: nickEffect || null,
+          _special_division: specialDivisionItem || null,
         },
         "Não foi possível personalizar este slot.",
       ),
@@ -563,7 +609,7 @@ function CustomizeSlotDialog({
 
   return (
     <Dialog open={Boolean(slot)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl uppercase tracking-wide">
             🎨 Personalizar Slot {slot?.slot}
@@ -574,6 +620,11 @@ function CustomizeSlotDialog({
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3">
           {banner ? <ProfileBanner bannerId={banner} slotTitle={title || null} compact /> : null}
+          {nickEffect ? (
+            <div className="rounded-lg border border-border bg-background/70 px-3 py-2 text-center font-display text-xl font-bold">
+              <NickDisplay name={previewNick} effectId={nickEffect} />
+            </div>
+          ) : null}
 
           <div className="space-y-1">
             <Label htmlFor="slot-title">Título do Slot</Label>
@@ -626,6 +677,46 @@ function CustomizeSlotDialog({
                   {t.name}
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="slot-nick-effect">Efeito Animado do Nick</Label>
+            <select
+              id="slot-nick-effect"
+              className={SELECT_CLASS}
+              value={nickEffect}
+              onChange={(e) => setNickEffect(e.target.value)}
+            >
+              <option value="" className="bg-card">
+                Sem efeito no nick
+              </option>
+              {availableNickEffects.map((n) => (
+                <option key={n.id} value={n.id} className="bg-card">
+                  {n.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="slot-special-division">Divisão Especial Comprada</Label>
+            <select
+              id="slot-special-division"
+              className={SELECT_CLASS}
+              value={specialDivisionItem}
+              onChange={(e) => setSpecialDivisionItem(e.target.value)}
+            >
+              <option value="" className="bg-card">
+                Manter divisão padrão do slot
+              </option>
+              {availableSpecialDivisions.map((d) =>
+                d.specialItemId ? (
+                  <option key={d.specialItemId} value={d.specialItemId} className="bg-card">
+                    {d.name}
+                  </option>
+                ) : null,
+              )}
             </select>
           </div>
 

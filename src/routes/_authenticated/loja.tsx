@@ -1,17 +1,32 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Coins, Copy, Crown, ExternalLink, Layers, Sparkles } from "lucide-react";
+import {
+  Coins,
+  Copy,
+  Crown,
+  ExternalLink,
+  Flame,
+  Layers,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { meQuery, rpcCall, shopQuery, type Me, type Shop, type VipProduct } from "@/lib/queries";
 import { parseExtraData } from "@/lib/app-types";
-import { DIVISION_GROUPS, divisionInfo, divisionLabel } from "@/lib/divisions";
+import {
+  DIVISION_GROUPS,
+  divisionInfo,
+  divisionLabel,
+  specialDivisionByItemId,
+} from "@/lib/divisions";
 import { MAX_SLOTS, SLOT_COIN_PRICE, readSlotsFromExtra } from "@/lib/ranks";
 import { formatCompactCoins, formatDate } from "@/lib/format";
 import { uploadReceipt } from "@/lib/proof-upload";
 import {
+  LIMITED_SHOP_ITEMS,
   PIX_KEY,
   ROBLOX_GAME_PASSES,
   SECRET_BANNER_ID,
@@ -21,10 +36,12 @@ import {
   formatBRL,
   hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
+  nickEffectInfo,
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
-import { MemberAvatar, TagBadge } from "@/components/member-avatar";
+import { DivisionBadge } from "@/components/division-badge";
+import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { AnimatedRoulette } from "@/components/roulette-wheel";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
@@ -39,19 +56,31 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+
+type LojaTab = "moedas" | "limitada" | "eventos" | "vip" | "roleta";
+type CoinFilter = "all" | "banner" | "frame" | "tag" | "division_special" | "nick_effect";
+
+function isLojaTab(v: unknown): v is LojaTab {
+  return v === "moedas" || v === "limitada" || v === "eventos" || v === "vip" || v === "roleta";
+}
 
 export const Route = createFileRoute("/_authenticated/loja")({
+  validateSearch: (search: Record<string, unknown>): { tab?: LojaTab } =>
+    isLojaTab(search["tab"]) ? { tab: search["tab"] } : {},
   head: () => ({
     meta: [
       { title: "Loja — EB Perfil" },
       {
         name: "description",
-        content: "Molduras, tags, Loja de Eventos, VIP Mensal, Game Passes e Roleta Militar.",
+        content:
+          "Loja de Moedas, Loja Limitada, Loja de Eventos, VIP Mensal, Game Passes e Roleta Militar.",
       },
       { property: "og:title", content: "Loja — EB Perfil" },
       {
         property: "og:description",
-        content: "Molduras, tags, Loja de Eventos, VIP Mensal, Game Passes e Roleta Militar.",
+        content:
+          "Loja de Moedas, Loja Limitada, Loja de Eventos, VIP Mensal, Game Passes e Roleta Militar.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -74,6 +103,8 @@ const SELECT_CLASS =
 function LojaPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: shop } = useSuspenseQuery(shopQuery);
+  const { tab = "moedas" } = Route.useSearch();
+  const navigate = Route.useNavigate();
 
   return (
     <>
@@ -88,16 +119,38 @@ function LojaPage() {
         </p>
       </div>
 
-      <Tabs defaultValue="moedas">
-        <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="moedas">🪙 Moedas</TabsTrigger>
-          <TabsTrigger value="eventos">🎪 Eventos</TabsTrigger>
-          <TabsTrigger value="vip">👑 VIP &amp; Pix</TabsTrigger>
-          <TabsTrigger value="roleta">🎰 Roleta</TabsTrigger>
+      <Tabs
+        value={tab}
+        onValueChange={(next) => {
+          if (isLojaTab(next)) {
+            void navigate({ to: ".", search: { tab: next }, replace: true });
+          }
+        }}
+      >
+        <TabsList className="grid w-full grid-cols-5 h-auto gap-1 p-1">
+          <TabsTrigger value="moedas" className="px-1.5 py-2 text-[0.72rem]">
+            🪙 Moedas
+          </TabsTrigger>
+          <TabsTrigger value="limitada" className="px-1.5 py-2 text-[0.72rem]">
+            🔥 Limitada
+          </TabsTrigger>
+          <TabsTrigger value="eventos" className="px-1.5 py-2 text-[0.72rem]">
+            🎪 Eventos
+          </TabsTrigger>
+          <TabsTrigger value="vip" className="px-1.5 py-2 text-[0.72rem]">
+            👑 VIP
+          </TabsTrigger>
+          <TabsTrigger value="roleta" className="px-1.5 py-2 text-[0.72rem]">
+            🎰 Roleta
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="moedas" className="mt-4">
           <CoinShop me={me} shop={shop} />
+        </TabsContent>
+
+        <TabsContent value="limitada" className="mt-4">
+          <LimitedShop me={me} shop={shop} />
         </TabsContent>
 
         <TabsContent value="eventos" className="mt-4">
@@ -144,10 +197,22 @@ function DiscountBanner({ pct }: { pct: number }) {
   );
 }
 
+const COIN_FILTERS: ReadonlyArray<{ id: CoinFilter; label: string }> = [
+  { id: "all", label: "Todos" },
+  { id: "banner", label: "🖼️ Banners (20)" },
+  { id: "frame", label: "✨ Molduras" },
+  { id: "tag", label: "🏷️ Tags" },
+  { id: "division_special", label: "🛡️ Divisões (10)" },
+  { id: "nick_effect", label: "🎨 Nicks (5)" },
+];
+
 function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
+  const [filter, setFilter] = useState<CoinFilter>("all");
   const pct = shop.settings.coin_discount;
   const extra = parseExtraData(me.profile.extra_data);
   const equippedBanner = extra.equipped_banner ?? null;
+  const equippedNickEffect = extra.equipped_nick_effect ?? null;
+  const equippedSpecialDivision = extra.equipped_special_division ?? null;
   const { maxSlots, slots } = readSlotsFromExtra(
     me.profile.extra_data,
     me.profile.rank,
@@ -170,7 +235,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
       const { error } = await supabase.rpc("buy_item", { _item: item });
       if (error) throw actionError(error, "Não foi possível comprar o item.");
     },
-    { refresh: ["me", "shop"], success: () => "Item comprado!" },
+    { refresh: ["me", "shop"], success: () => "Item comprado e desbloqueado no perfil!" },
   );
   const equip = useAction(
     async ({ kind, item }: { kind: string; item: string | null }) => {
@@ -199,172 +264,118 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
     if (item.id === SUPREME_CREATOR_BANNER_ID) return canUseSupremeCreatorBanner;
     return true;
   });
+  const frameItems = shop.items.filter((item) => item.kind === "frame");
+  const tagItems = shop.items.filter((item) => item.kind === "tag");
+  const specialDivItems = shop.items.filter((item) => item.kind === "division_special");
+  const nickEffectItems = shop.items.filter((item) => item.kind === "nick_effect");
 
-  const groups = [
-    { kind: "frame", title: "Molduras Animadas de Avatar", equipped: me.profile.equipped_frame },
-    { kind: "tag", title: "Tags Coloridas e Brilhantes", equipped: me.profile.equipped_tag },
-  ];
+  const showSection = (k: Exclude<CoinFilter, "all">) => filter === "all" || filter === k;
 
   return (
     <>
       <DiscountBanner pct={pct} />
       <p className="mb-4 text-sm text-muted-foreground">
-        Resgate <strong>500 coins a cada 16h</strong> no Painel e desbloqueie banners animados,
-        molduras, tags brilhantes ou novos slots de patente.
+        Super Coleção ilimitada com <strong>Emperor Coins</strong>: 20 Banners animados, 16+
+        Molduras brilhantes, 22+ Tags coloridas, 10 Divisões especiais e 5 Efeitos de Nick.
       </p>
 
+      {/* Filtro rápido de categorias */}
+      <div className="mb-4 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+        {COIN_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            className={cn(
+              "shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors",
+              filter === f.id
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       {/* Desbloqueio de Slot Extra por Coins */}
-      <section className="animate-cascade mb-6 rounded-xl border border-primary/40 bg-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide">
-              <Layers className="size-4 text-primary" /> Slot Extra de Patente ({maxSlots}/
-              {MAX_SLOTS})
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Acumule outra patente e divisão simultânea por{" "}
-              <strong className="text-primary">
-                {SLOT_COIN_PRICE.toLocaleString("pt-BR")} coins
-              </strong>
-              .
-            </p>
-          </div>
-          {maxSlots < MAX_SLOTS ? (
-            <Button
-              size="sm"
-              className="btn-glow font-semibold"
-              disabled={busy || me.profile.coins < SLOT_COIN_PRICE}
-              onClick={() => unlockSlot.mutate(undefined)}
-            >
-              Desbloquear Slot
-            </Button>
-          ) : (
-            <span className="text-xs font-semibold text-primary">Máximo atingido</span>
-          )}
-        </div>
-      </section>
-
-      {/* Seção de Banners Animados com Pré-visualização ao Vivo */}
-      <section
-        className="animate-cascade mb-6"
-        style={{ "--stagger": 1 } as Record<string, number>}
-      >
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className={SECTION_TITLE}>🖼️ Coleção de Banners Animados</h2>
-          <span className="text-xs text-muted-foreground">Pré-visualização ao vivo</span>
-        </div>
-        <ul className="grid gap-3 md:grid-cols-2">
-          {bannerItems.map((item, idx) => {
-            const isSecret = item.id === SECRET_BANNER_ID;
-            const isSupreme = item.id === SUPREME_CREATOR_BANNER_ID;
-            const owned =
-              shop.owned.includes(item.id) ||
-              (isSecret && canSeeSecretBanner) ||
-              (isSupreme && canUseSupremeCreatorBanner);
-            const equipped = equippedBanner === item.id;
-            const cost = discounted(item.price, pct);
-            return (
-              <li
-                key={item.id}
-                style={{ "--stagger": idx } as Record<string, number>}
-                className="animate-cascade flex flex-col gap-3 rounded-xl border border-border bg-card p-3"
+      {filter === "all" ? (
+        <section className="animate-cascade mb-6 rounded-xl border border-primary/40 bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide">
+                <Layers className="size-4 text-primary" /> Slot Extra de Patente ({maxSlots}/
+                {MAX_SLOTS})
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Acumule outra patente e divisão simultânea por{" "}
+                <strong className="text-primary">
+                  {SLOT_COIN_PRICE.toLocaleString("pt-BR")} coins
+                </strong>
+                .
+              </p>
+            </div>
+            {maxSlots < MAX_SLOTS ? (
+              <Button
+                size="sm"
+                className="btn-glow font-semibold"
+                disabled={busy || me.profile.coins < SLOT_COIN_PRICE}
+                onClick={() => unlockSlot.mutate(undefined)}
               >
-                <ProfileBanner
-                  bannerId={item.id}
-                  previewLabel={equipped ? "Equipado" : "Prévia ao vivo"}
-                />
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">{item.name}</p>
-                    <p className="text-sm">
-                      {owned ? (
-                        <span className="text-muted-foreground">
-                          {isSupreme
-                            ? equipped
-                              ? "Equipado · Exclusivo Creator"
-                              : "Exclusivo Creator Desbloqueado"
-                            : equipped
-                              ? "Equipado no perfil"
-                              : "Desbloqueado"}
-                        </span>
-                      ) : (
-                        <Price
-                          full={item.price}
-                          final={cost}
-                          format={(n) => `${n.toLocaleString("pt-BR")} coins`}
-                        />
-                      )}
-                    </p>
-                  </div>
-                  {owned ? (
-                    <Button
-                      size="sm"
-                      variant={equipped ? "outline" : "secondary"}
-                      className="btn-glow shrink-0"
-                      disabled={busy}
-                      onClick={() =>
-                        equip.mutate({ kind: "banner", item: equipped ? null : item.id })
-                      }
-                    >
-                      {equipped ? "Desequipar" : "Equipar"}
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      className="btn-glow shrink-0"
-                      disabled={busy || me.profile.coins < cost}
-                      onClick={() => buy.mutate(item.id)}
-                    >
-                      Comprar
-                    </Button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                Desbloquear Slot
+              </Button>
+            ) : (
+              <span className="text-xs font-semibold text-primary">Máximo atingido</span>
+            )}
+          </div>
+        </section>
+      ) : null}
 
-      {groups.map((group, groupIdx) => (
-        <section
-          key={group.kind}
-          style={{ "--stagger": groupIdx + 2 } as Record<string, number>}
-          className="animate-cascade mb-6"
-        >
-          <h2 className={`${SECTION_TITLE} mb-3`}>{group.title}</h2>
+      {/* Banners Animados */}
+      {showSection("banner") ? (
+        <section className="animate-cascade mb-6">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className={SECTION_TITLE}>🖼️ Banners Animados ({bannerItems.length})</h2>
+            <span className="text-xs text-muted-foreground">Pré-visualização ao vivo</span>
+          </div>
           <ul className="grid gap-3 md:grid-cols-2">
-            {shop.items
-              .filter((item) => item.kind === group.kind)
-              .map((item) => {
-                const owned = shop.owned.includes(item.id);
-                const equipped = group.equipped === item.id;
-                const cost = discounted(item.price, pct);
-                return (
-                  <li
-                    key={item.id}
-                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border bg-card p-3"
-                  >
-                    {group.kind === "frame" ? (
-                      <MemberAvatar
-                        robloxId={me.profile.roblox_id}
-                        frame={item.id}
-                        className="size-14"
-                      />
-                    ) : (
-                      <TagBadge tag={item.id} />
-                    )}
+            {bannerItems.map((item) => {
+              const isSecret = item.id === SECRET_BANNER_ID;
+              const isSupreme = item.id === SUPREME_CREATOR_BANNER_ID;
+              const owned =
+                shop.owned.includes(item.id) ||
+                (isSecret && canSeeSecretBanner) ||
+                (isSupreme && canUseSupremeCreatorBanner);
+              const equipped = equippedBanner === item.id;
+              const cost = discounted(item.price, pct);
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3"
+                >
+                  <ProfileBanner
+                    bannerId={item.id}
+                    previewLabel={equipped ? "Equipado" : "Prévia ao vivo"}
+                  />
+                  <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate font-semibold">{item.name}</p>
                       <p className="text-sm">
                         {owned ? (
                           <span className="text-muted-foreground">
-                            {equipped ? "Equipado" : "Comprado"}
+                            {isSupreme
+                              ? equipped
+                                ? "Equipado · Exclusivo Creator"
+                                : "Exclusivo Creator Desbloqueado"
+                              : equipped
+                                ? "Equipado no perfil"
+                                : "Desbloqueado"}
                           </span>
                         ) : (
                           <Price
                             full={item.price}
                             final={cost}
-                            format={(n) => `${n.toLocaleString("pt-BR")} coins`}
+                            format={(n) => `${formatCompactCoins(n)} coins`}
                           />
                         )}
                       </p>
@@ -373,9 +384,195 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                       <Button
                         size="sm"
                         variant={equipped ? "outline" : "secondary"}
+                        className="btn-glow shrink-0"
                         disabled={busy}
                         onClick={() =>
-                          equip.mutate({ kind: group.kind, item: equipped ? null : item.id })
+                          equip.mutate({ kind: "banner", item: equipped ? null : item.id })
+                        }
+                      >
+                        {equipped ? "Desequipar" : "Equipar"}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="btn-glow shrink-0"
+                        disabled={busy || me.profile.coins < cost}
+                        onClick={() => buy.mutate(item.id)}
+                      >
+                        Comprar
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
+      {/* Molduras Animadas */}
+      {showSection("frame") ? (
+        <section className="animate-cascade mb-6">
+          <h2 className={`${SECTION_TITLE} mb-3`}>✨ Molduras Animadas ({frameItems.length})</h2>
+          <ul className="grid gap-3 md:grid-cols-2">
+            {frameItems.map((item) => {
+              const owned = shop.owned.includes(item.id);
+              const equipped = me.profile.equipped_frame === item.id;
+              const cost = discounted(item.price, pct);
+              return (
+                <li
+                  key={item.id}
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border bg-card p-3"
+                >
+                  <MemberAvatar
+                    robloxId={me.profile.roblox_id}
+                    frame={item.id}
+                    className="size-14"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">{item.name}</p>
+                    <p className="text-sm">
+                      {owned ? (
+                        <span className="text-muted-foreground">
+                          {equipped ? "Equipado" : "Comprado"}
+                        </span>
+                      ) : (
+                        <Price
+                          full={item.price}
+                          final={cost}
+                          format={(n) => `${formatCompactCoins(n)} coins`}
+                        />
+                      )}
+                    </p>
+                  </div>
+                  {owned ? (
+                    <Button
+                      size="sm"
+                      variant={equipped ? "outline" : "secondary"}
+                      disabled={busy}
+                      onClick={() =>
+                        equip.mutate({ kind: "frame", item: equipped ? null : item.id })
+                      }
+                    >
+                      {equipped ? "Desequipar" : "Equipar"}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={busy || me.profile.coins < cost}
+                      onClick={() => buy.mutate(item.id)}
+                    >
+                      Comprar
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
+      {/* Tags Coloridas */}
+      {showSection("tag") ? (
+        <section className="animate-cascade mb-6">
+          <h2 className={`${SECTION_TITLE} mb-3`}>
+            🏷️ Tags Coloridas &amp; Brilhantes ({tagItems.length})
+          </h2>
+          <ul className="grid gap-3 md:grid-cols-2">
+            {tagItems.map((item) => {
+              const owned = shop.owned.includes(item.id);
+              const equipped = me.profile.equipped_tag === item.id;
+              const cost = discounted(item.price, pct);
+              return (
+                <li
+                  key={item.id}
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border bg-card p-3"
+                >
+                  <TagBadge tag={item.id} />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">{item.name}</p>
+                    <p className="text-sm">
+                      {owned ? (
+                        <span className="text-muted-foreground">
+                          {equipped ? "Equipado" : "Comprado"}
+                        </span>
+                      ) : (
+                        <Price
+                          full={item.price}
+                          final={cost}
+                          format={(n) => `${formatCompactCoins(n)} coins`}
+                        />
+                      )}
+                    </p>
+                  </div>
+                  {owned ? (
+                    <Button
+                      size="sm"
+                      variant={equipped ? "outline" : "secondary"}
+                      disabled={busy}
+                      onClick={() => equip.mutate({ kind: "tag", item: equipped ? null : item.id })}
+                    >
+                      {equipped ? "Desequipar" : "Equipar"}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={busy || me.profile.coins < cost}
+                      onClick={() => buy.mutate(item.id)}
+                    >
+                      Comprar
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
+      {/* 10 Divisões Especiais da Loja */}
+      {showSection("division_special") ? (
+        <section className="animate-cascade mb-6">
+          <h2 className={`${SECTION_TITLE} mb-3`}>
+            🛡️ Divisões &amp; Insígnias Especiais ({specialDivItems.length})
+          </h2>
+          <ul className="grid gap-3 md:grid-cols-2">
+            {specialDivItems.map((item) => {
+              const divDef = specialDivisionByItemId(item.id);
+              const owned = shop.owned.includes(item.id);
+              const equipped = Boolean(divDef && equippedSpecialDivision === divDef.code);
+              const cost = discounted(item.price, pct);
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-card p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    {divDef ? <DivisionBadge code={divDef.code} /> : null}
+                    {owned ? (
+                      <span className="text-xs font-semibold text-primary">
+                        {equipped ? "Equipada no Slot" : "Desbloqueada"}
+                      </span>
+                    ) : (
+                      <Price
+                        full={item.price}
+                        final={cost}
+                        format={(n) => `${formatCompactCoins(n)} coins`}
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate font-semibold text-sm">{divDef?.name ?? item.name}</p>
+                    {owned ? (
+                      <Button
+                        size="sm"
+                        variant={equipped ? "outline" : "secondary"}
+                        disabled={busy}
+                        onClick={() =>
+                          equip.mutate({
+                            kind: "division_special",
+                            item: equipped ? null : item.id,
+                          })
                         }
                       >
                         {equipped ? "Desequipar" : "Equipar"}
@@ -389,13 +586,200 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                         Comprar
                       </Button>
                     )}
-                  </li>
-                );
-              })}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </section>
-      ))}
+      ) : null}
+
+      {/* 5 Efeitos Animados de Nick */}
+      {showSection("nick_effect") ? (
+        <section className="animate-cascade mb-6">
+          <h2 className={`${SECTION_TITLE} mb-3`}>
+            🎨 Efeitos Animados de Nick ({nickEffectItems.length})
+          </h2>
+          <ul className="grid gap-3 md:grid-cols-2">
+            {nickEffectItems.map((item) => {
+              const meta = nickEffectInfo(item.id);
+              const owned = shop.owned.includes(item.id);
+              const equipped = equippedNickEffect === item.id;
+              const cost = discounted(item.price, pct);
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-card p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-display text-2xl font-bold tracking-wide">
+                      <NickDisplay
+                        name={me.profile.war_name ?? me.profile.nick}
+                        effectId={item.id}
+                      />
+                    </p>
+                    {owned ? (
+                      <span className="text-xs font-semibold text-primary">
+                        {equipped ? "Equipado" : "Comprado"}
+                      </span>
+                    ) : (
+                      <Price
+                        full={item.price}
+                        final={cost}
+                        format={(n) => `${formatCompactCoins(n)} coins`}
+                      />
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">{meta?.description ?? item.name}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold">{item.name}</span>
+                    {owned ? (
+                      <Button
+                        size="sm"
+                        variant={equipped ? "outline" : "secondary"}
+                        disabled={busy}
+                        onClick={() =>
+                          equip.mutate({
+                            kind: "nick_effect",
+                            item: equipped ? null : item.id,
+                          })
+                        }
+                      >
+                        {equipped ? "Desequipar" : "Equipar"}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        disabled={busy || me.profile.coins < cost}
+                        onClick={() => buy.mutate(item.id)}
+                      >
+                        Comprar
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
     </>
+  );
+}
+
+function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
+  const buyLimited = useAction(
+    (id: string) =>
+      rpcCall("buy_limited_item", { _id: id }, "Não foi possível adquirir o item limitado."),
+    {
+      refresh: ["me", "shop", "promotions", "members", "admin"],
+      success: () => "🔥 Item Limitado adquirido e equipado permanentemente!",
+    },
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-4">
+        <p className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-amber-300">
+          <Flame className="size-5 text-amber-400 icon-pulse" /> Loja de Itens Limitados (Coins
+          Only)
+        </p>
+        <p className="mt-1 text-xs text-foreground/90">
+          Edições limitadas com estoque global contado (500B até 10T Coins). Quando o estoque
+          acabar, o item fecha para novos compradores!
+        </p>
+      </div>
+
+      <ul className="grid gap-3 md:grid-cols-2">
+        {LIMITED_SHOP_ITEMS.map((item) => {
+          const claimedCount = shop.limitedClaims[item.id] ?? 0;
+          const remaining = Math.max(0, item.maxStock - claimedCount);
+          const alreadyOwned = shop.owned.includes(item.id);
+          const soldOut = remaining <= 0;
+          const canAfford = me.profile.coins >= item.priceCoins;
+
+          return (
+            <li
+              key={item.id}
+              className="animate-cascade flex flex-col justify-between gap-3 rounded-xl border border-amber-500/45 bg-card p-4 shadow-sm"
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-amber-300">
+                    {item.tierLabel}
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-md px-2 py-0.5 text-[0.7rem] font-bold tabular-nums",
+                      soldOut ? "bg-destructive/20 text-destructive" : "bg-primary/15 text-primary",
+                    )}
+                  >
+                    {soldOut ? "ESGOTADO" : `Restam ${remaining}/${item.maxStock}`}
+                  </span>
+                </div>
+
+                {item.kind === "banner" ? (
+                  <ProfileBanner bannerId={item.rewardValue} previewLabel="Edição Limitada" />
+                ) : item.kind === "frame" ? (
+                  <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/60 p-2.5">
+                    <MemberAvatar
+                      robloxId={me.profile.roblox_id}
+                      frame={item.rewardValue}
+                      className="size-14"
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      Prévia da moldura no seu avatar
+                    </span>
+                  </div>
+                ) : item.kind === "division" ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-border/80 bg-background/60 p-2.5">
+                    <DivisionBadge code={item.rewardValue} showFullName />
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-background/70 p-3">
+                    <ShieldAlert className="size-5 text-amber-400" />
+                    <span className="rank-shimmer font-display text-xl font-bold uppercase tracking-wider text-primary">
+                      👑 {item.rewardValue}
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <h3 className="font-display text-xl font-bold uppercase tracking-wide">
+                    {item.name}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{item.description}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3">
+                <p
+                  title={`${item.priceCoins.toLocaleString("pt-BR")} coins`}
+                  className="font-display text-xl font-bold text-primary tabular-nums"
+                >
+                  🪙 {formatCompactCoins(item.priceCoins)}
+                </p>
+                <Button
+                  size="sm"
+                  variant={alreadyOwned ? "outline" : "default"}
+                  className="btn-glow shrink-0 font-semibold"
+                  disabled={buyLimited.isPending || alreadyOwned || soldOut || !canAfford}
+                  onClick={() => buyLimited.mutate(item.id)}
+                >
+                  {alreadyOwned
+                    ? "Já Adquirido"
+                    : soldOut
+                      ? "Esgotado"
+                      : !canAfford
+                        ? "Coins insuficientes"
+                        : "Comprar Limitado"}
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

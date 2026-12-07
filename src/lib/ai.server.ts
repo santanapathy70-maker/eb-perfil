@@ -1,6 +1,13 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, Type, type Schema } from "@google/genai";
 
-const MODEL = "gemini-4-hydrogen";
+export const AI_MODEL_CHAIN = [
+  "gemini-4-hydrogen",
+  "gemini-2.5-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-2.0-flash-lite",
+] as const;
+
+const RETRY_DELAYS_MS = [350, 850] as const;
 
 function createAiClient() {
   const apiKey = process.env["GEMINI_API_KEY"]?.trim();
@@ -19,6 +26,180 @@ function createAiClient() {
   });
 }
 
+function errorMessageOf(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === "object" && err !== null) {
+    const rec = err as Record<string, unknown>;
+    const nested = rec["error"];
+    if (typeof nested === "object" && nested !== null) {
+      const msg = (nested as Record<string, unknown>)["message"];
+      if (typeof msg === "string") return msg;
+    }
+    if (typeof rec["message"] === "string") return rec["message"];
+  }
+  return String(err ?? "");
+}
+
+function errorStatusOf(err: unknown): number | null {
+  if (typeof err === "object" && err !== null) {
+    const rec = err as Record<string, unknown>;
+    if (typeof rec["status"] === "number") return rec["status"];
+    if (typeof rec["code"] === "number") return rec["code"];
+    const nested = rec["error"];
+    if (typeof nested === "object" && nested !== null) {
+      const code = (nested as Record<string, unknown>)["code"];
+      if (typeof code === "number") return code;
+    }
+  }
+  return null;
+}
+
+export function isTransientAiError(err: unknown): boolean {
+  const status = errorStatusOf(err);
+  if (status === 503 || status === 502 || status === 504 || status === 429 || status === 500) {
+    return true;
+  }
+  const msg = errorMessageOf(err).toLowerCase();
+  return (
+    msg.includes("503") ||
+    msg.includes("unavailable") ||
+    msg.includes("high demand") ||
+    msg.includes("overloaded") ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("429") ||
+    msg.includes("rate limit") ||
+    msg.includes("temporar") ||
+    msg.includes("timeout") ||
+    msg.includes("econnreset") ||
+    msg.includes("fetch failed")
+  );
+}
+
+export function isModelFallbackEligible(err: unknown): boolean {
+  if (isTransientAiError(err)) return true;
+  const status = errorStatusOf(err);
+  if (status === 404 || status === 400) return true;
+  const msg = errorMessageOf(err).toLowerCase();
+  return (
+    msg.includes("not found") ||
+    msg.includes("not_found") ||
+    msg.includes("404") ||
+    msg.includes("unsupported") ||
+    msg.includes("invalid_argument") ||
+    msg.includes("model")
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export type GenerateContentRequest = {
+  model: string;
+  contents: unknown;
+  config: {
+    systemInstruction: string;
+    responseMimeType?: string;
+    responseSchema?: Schema;
+  };
+};
+
+export type GenerateContentExecutor = (
+  req: GenerateContentRequest,
+) => Promise<{ text?: string | undefined }>;
+
+/**
+ * Executa a chamada ao Gemini com repetição automática (retry com backoff exponencial)
+ * e troca automática entre modelos rápidos (fallback) caso ocorra erro 503 / UNAVAILABLE / alta demanda.
+ */
+export async function generateWithFallback(params: {
+  contents: unknown;
+  systemInstruction: string;
+  responseMimeType?: string;
+  responseSchema?: Schema;
+  models?: readonly string[];
+  retryDelaysMs?: readonly number[];
+  executor?: GenerateContentExecutor;
+}): Promise<{ text: string; modelUsed: string }> {
+  const models = params.models ?? AI_MODEL_CHAIN;
+  const delays = params.retryDelaysMs ?? RETRY_DELAYS_MS;
+  const executor: GenerateContentExecutor =
+    params.executor ??
+    (async (req) => {
+      const ai = createAiClient();
+      const res = await ai.models.generateContent({
+        model: req.model,
+        contents: req.contents as Parameters<typeof ai.models.generateContent>[0]["contents"],
+        config: req.config,
+      });
+      return { text: res.text };
+    });
+
+  let lastError: unknown = null;
+
+  for (let mIdx = 0; mIdx < models.length; mIdx++) {
+    const model = models[mIdx];
+    if (!model) continue;
+
+    // 1 tentativa inicial + até 2 retries rápidos por modelo em caso de 503/alta demanda
+    const maxAttempts = delays.length + 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const config: GenerateContentRequest["config"] = {
+          systemInstruction: params.systemInstruction,
+        };
+        if (params.responseMimeType) config.responseMimeType = params.responseMimeType;
+        if (params.responseSchema) config.responseSchema = params.responseSchema;
+
+        const response = await executor({
+          model,
+          contents: params.contents,
+          config,
+        });
+        const text = response.text?.trim();
+        if (!text) {
+          throw new Error("A IA retornou resposta vazia.");
+        }
+        return { text, modelUsed: model };
+      } catch (err) {
+        lastError = err;
+        const msg = errorMessageOf(err).toLowerCase();
+        // Erro de chave inválida / permissão não deve fazer loop desnecessário
+        if (
+          msg.includes("api_key") ||
+          msg.includes("api key") ||
+          msg.includes("permission_denied")
+        ) {
+          throw err;
+        }
+        const canRetrySameModel = isTransientAiError(err) && attempt < delays.length;
+        if (canRetrySameModel) {
+          const baseDelay = delays[attempt] ?? 400;
+          const jitter = Math.floor(Math.random() * 120);
+          await sleep(baseDelay + jitter);
+          continue;
+        }
+        // Troca imediatamente para o próximo modelo da cadeia de fallback
+        if (isModelFallbackEligible(err) && mIdx < models.length - 1) {
+          break;
+        }
+        if (!isModelFallbackEligible(err)) {
+          throw err;
+        }
+      }
+    }
+  }
+
+  if (isTransientAiError(lastError)) {
+    throw new Error(
+      "Os servidores da IA estão com alta demanda no momento (503). Tentamos múltiplos modelos automaticamente; aguarde alguns segundos e tente novamente.",
+    );
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Não foi possível obter resposta da IA após múltiplas tentativas.");
+}
+
 export type ChatTurn = {
   role: "user" | "model";
   text: string;
@@ -28,8 +209,6 @@ export async function runMemberAi(params: {
   message: string;
   history: ChatTurn[];
 }): Promise<{ reply: string }> {
-  const ai = createAiClient();
-
   const contents = [
     ...params.history.slice(-10).map((turn) => ({
       role: turn.role,
@@ -41,24 +220,17 @@ export async function runMemberAi(params: {
     },
   ];
 
-  const response = await ai.models.generateContent({
-    model: MODEL,
+  const { text } = await generateWithFallback({
     contents,
-    config: {
-      systemInstruction: [
-        "Você é a IA Oficial dos Membros do EB Emperor (Grupo Roblox ID 739314350), dentro do aplicativo EB PERFIL.",
-        "Responda sempre em português do Brasil, de forma objetiva, respeitosa e com temática militar brasileira.",
-        "Ajude os militares com: dúvidas sobre patentes (Praças Iniciais, Taifeiros, Graduados, Praças Especiais, Oficiais Subalternos/Intermediários/Superiores, Oficiais Generais), divisões (Infantaria, Cavalaria, Artilharia, Engenharia, Comunicações, COpEsp, BAC, FE, PQD, CIGS, PE, BGP, AvEx, etc.), funcionamento de CDP, múltiplos slots, treinos na aba Operações, TAF, coins a cada 16h, Loja e Suporte.",
-        "Regras obrigatórias: NÃO gere imagens ou arquivos visuais para membros comuns, NÃO revele segredos administrativos nem tente executar comandos administrativos.",
-      ].join("\n"),
-    },
+    systemInstruction: [
+      "Você é a IA Oficial dos Membros do EB Emperor (Grupo Roblox ID 739314350), dentro do aplicativo EB PERFIL.",
+      "Responda sempre em português do Brasil, de forma objetiva, respeitosa e com temática militar brasileira.",
+      "Ajude os militares com: dúvidas sobre patentes (Praças Iniciais, Taifeiros, Graduados, Praças Especiais, Oficiais Subalternos/Intermediários/Superiores, Oficiais Generais), divisões (Infantaria, Cavalaria, Artilharia, Engenharia, Comunicações, COpEsp, BAC, FE, PQD, CIGS, PE, BGP, AvEx, etc.), funcionamento de CDP, múltiplos slots, treinos na aba Treinos & TAF, coins a cada 16h, Loja de Moedas, Loja Limitada e Suporte.",
+      "Regras obrigatórias: NÃO gere imagens ou arquivos visuais para membros comuns, NÃO revele segredos administrativos nem tente executar comandos administrativos.",
+    ].join("\n"),
   });
 
-  const reply = response.text?.trim();
-  if (!reply) {
-    throw new Error("A IA não retornou resposta. Tente reformular sua pergunta.");
-  }
-  return { reply };
+  return { reply: text };
 }
 
 export type AdminAttachment = {
@@ -66,6 +238,35 @@ export type AdminAttachment = {
   dataBase64: string;
   name: string;
 };
+
+function extractJsonOrSvgFromText(raw: string): {
+  reply?: string;
+  artworkTitle?: string;
+  svgArtwork?: string;
+} {
+  const cleaned = raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  try {
+    return JSON.parse(cleaned) as {
+      reply?: string;
+      artworkTitle?: string;
+      svgArtwork?: string;
+    };
+  } catch {
+    const svgMatch = raw.match(/<svg[\s\S]*?<\/svg>/i);
+    if (svgMatch) {
+      return {
+        reply: raw.replace(svgMatch[0], "").trim() || "Arte vetorial SVG gerada abaixo.",
+        artworkTitle: "Arte Militar EB Emperor",
+        svgArtwork: svgMatch[0],
+      };
+    }
+    return { reply: raw };
+  }
+}
 
 export async function runAdminAi(params: {
   message: string;
@@ -77,8 +278,6 @@ export async function runAdminAi(params: {
   svgArtwork: string | null;
   artworkTitle: string | null;
 }> {
-  const ai = createAiClient();
-
   const userParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
     { text: params.message },
   ];
@@ -105,21 +304,23 @@ export async function runAdminAi(params: {
 
   const wantsArt =
     params.generateArt ||
-    /\b(gera|gere|cria|crie|desenhe|arte|emblema|bras[aã]o|poster|p[oô]ster|banner|imagem|logo)\b/i.test(
+    /\b(gera|gere|cria|crie|desenhe|arte|emblema|bras[aã]o|poster|p[oô]ster|banner|imagem|logo|svg)\b/i.test(
       params.message,
     );
 
   if (wantsArt) {
-    const response = await ai.models.generateContent({
-      model: MODEL,
-      contents,
-      config: {
-        systemInstruction: [
-          "Você é a IA Estratégica Administrativa do Alto Comando do EB Emperor (Grupo 739314350).",
-          "Responda em português do Brasil com alto nível estratégico, ideias de eventos, análise de mídias/links enviados e recomendações administrativas.",
-          "Quando solicitado a criar uma arte, brasão, emblema, pôster ou banner militar, crie um SVG vetorial completo, detalhado e elegante no estilo militar escuro (#0f1a12) e dourado (#d4a024), com viewBox='0 0 600 400' e elementos geométricos, escudos, estrelas, faixas e tipografia forte.",
-          "Nunca inclua <script> nem event handlers (onload/onclick) dentro do SVG.",
-        ].join("\n"),
+    const artInstruction = [
+      "Você é a IA Estratégica Administrativa do Alto Comando do EB Emperor (Grupo 739314350).",
+      "Responda em português do Brasil com alto nível estratégico, ideias de eventos, análise de mídias/links enviados e recomendações administrativas.",
+      "Quando solicitado a criar uma arte, brasão, emblema, pôster ou banner militar, crie um SVG vetorial completo, detalhado e elegante no estilo militar escuro (#0f1a12) e dourado (#d4a024), com viewBox='0 0 600 400' e elementos geométricos, escudos, estrelas, faixas e tipografia forte.",
+      "Nunca inclua <script> nem event handlers (onload/onclick) dentro do SVG.",
+    ].join("\n");
+
+    let raw = "";
+    try {
+      const structured = await generateWithFallback({
+        contents,
+        systemInstruction: artInstruction,
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -140,16 +341,18 @@ export async function runAdminAi(params: {
           },
           required: ["reply"],
         },
-      },
-    });
+      });
+      raw = structured.text;
+    } catch {
+      // Fallback para texto livre caso algum modelo secundário rejeite responseSchema
+      const plain = await generateWithFallback({
+        contents,
+        systemInstruction: `${artInstruction}\nRetorne um JSON válido com {"reply": "...", "artworkTitle": "...", "svgArtwork": "<svg ...>...</svg>"} ou inclua o bloco <svg>...</svg> diretamente.`,
+      });
+      raw = plain.text;
+    }
 
-    const raw = response.text?.trim();
-    if (!raw) throw new Error("A IA Administrativa não retornou resposta.");
-    const parsed = JSON.parse(raw) as {
-      reply?: string;
-      artworkTitle?: string;
-      svgArtwork?: string;
-    };
+    const parsed = extractJsonOrSvgFromText(raw);
     return {
       reply: parsed.reply?.trim() || "Arte gerada abaixo.",
       artworkTitle: parsed.artworkTitle?.trim() || "Arte Militar EB Emperor",
@@ -157,28 +360,26 @@ export async function runAdminAi(params: {
     };
   }
 
-  const response = await ai.models.generateContent({
-    model: MODEL,
+  const { text } = await generateWithFallback({
     contents,
-    config: {
-      systemInstruction: [
-        "Você é a IA Estratégica Administrativa do Alto Comando do EB Emperor (Grupo 739314350).",
-        "Acesso exclusivo para Creator, Sub-Creator, HeadAdmin e Admins.",
-        "Responda qualquer pergunta em português do Brasil com dicas avançadas de gestão militar, planejamento de eventos para a Loja de Eventos, recrutamento, auditoria anti-admin abuser, análise de imagens/vídeos enviados e orientações gerais.",
-      ].join("\n"),
-    },
+    systemInstruction: [
+      "Você é a IA Estratégica Administrativa do Alto Comando do EB Emperor (Grupo 739314350).",
+      "Acesso exclusivo para Creator, Sub-Creator, Zio Company, HeadAdmin e Admins.",
+      "Responda qualquer pergunta em português do Brasil com dicas avançadas de gestão militar, planejamento de eventos para a Loja de Eventos e Loja Limitada, recrutamento, auditoria anti-admin abuser, análise de imagens/vídeos enviados e orientações gerais.",
+    ].join("\n"),
   });
 
-  const reply = response.text?.trim();
-  if (!reply) throw new Error("A IA Administrativa não retornou resposta.");
-  return { reply, svgArtwork: null, artworkTitle: null };
+  return { reply: text, svgArtwork: null, artworkTitle: null };
 }
 
 function sanitizeSvg(svg: string | null): string | null {
   if (!svg) return null;
   const trimmed = svg.trim();
-  if (!trimmed.startsWith("<svg") || !trimmed.endsWith("</svg>")) return null;
-  return trimmed
+  const start = trimmed.indexOf("<svg");
+  const end = trimmed.lastIndexOf("</svg>");
+  if (start === -1 || end === -1 || end <= start) return null;
+  const slice = trimmed.slice(start, end + 6);
+  return slice
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/\son[a-z]+\s*=\s*["'][^"']*["']/gi, "");
 }

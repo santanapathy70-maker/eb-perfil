@@ -6,7 +6,9 @@ import {
   Ban,
   Bot,
   ChevronsUp,
+  Coins,
   Crosshair,
+  Flame,
   Landmark,
   Layers,
   LayoutDashboard,
@@ -14,6 +16,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquare,
+  PanelLeft,
   ShieldAlert,
   Store,
   Ticket,
@@ -30,6 +33,7 @@ import { formatCompactCoins } from "@/lib/format";
 import { globalAnnouncementsQuery, meQuery } from "@/lib/queries";
 import { actionError } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
+import { BrandMark } from "@/components/brand";
 import { RouteError } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +44,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -57,10 +69,10 @@ export const Route = createFileRoute("/_authenticated")({
 
 const TABS = [
   { to: "/painel", label: "Painel", icon: LayoutDashboard },
-  { to: "/operacoes", label: "Operações", icon: Crosshair },
+  { to: "/operacoes", label: "Treinos & TAF", icon: Crosshair },
   { to: "/patentes", label: "Patentes", icon: ChevronsUp },
   { to: "/militares", label: "Militares", icon: Users },
-  { to: "/avisos", label: "Updates & TAF", icon: Megaphone },
+  { to: "/avisos", label: "Updates", icon: Megaphone },
   { to: "/loja", label: "Loja", icon: Store },
   { to: "/ia", label: "IA EB", icon: Bot },
   { to: "/comunidade", label: "Comunidade", icon: MessageSquare },
@@ -97,6 +109,140 @@ function addDismissed(key: string, id: string): string[] {
 
 const redeemResult = z.object({ kind: z.enum(["coins", "cdp"]), coins: z.number() });
 
+function SideShortcutLinks({
+  isAdmin,
+  isZioAccess,
+  onOpenCode,
+  onNavigate,
+}: {
+  isAdmin: boolean;
+  isZioAccess: boolean;
+  onOpenCode: () => void;
+  onNavigate?: () => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <Link
+        to="/painel"
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <LayoutDashboard className="size-4 shrink-0 text-primary" />
+        <span>Painel Geral</span>
+      </Link>
+      <Link
+        to="/perfil"
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <User className="size-4 shrink-0 text-primary" />
+        <span>Meu Perfil</span>
+      </Link>
+      <Link
+        to="/militares"
+        search={{ q: "" }}
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <Users className="size-4 shrink-0 text-primary" />
+        <span>Militares</span>
+      </Link>
+      <Link
+        to="/perfil"
+        hash="slots"
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+      >
+        <Layers className="size-4 shrink-0 text-primary" />
+        <span>Meus Slots</span>
+      </Link>
+      <Link
+        to="/operacoes"
+        search={{ tab: "treinos" }}
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <Crosshair className="size-4 shrink-0 text-primary" />
+        <span>Treinos &amp; TAF</span>
+      </Link>
+      <Link
+        to="/avisos"
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <Megaphone className="size-4 shrink-0 text-primary" />
+        <span>Updates</span>
+      </Link>
+      <Link
+        to="/loja"
+        search={{ tab: "moedas" }}
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <Store className="size-4 shrink-0 text-primary" />
+        <span>Loja de Moedas</span>
+      </Link>
+      <Link
+        to="/loja"
+        search={{ tab: "limitada" }}
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-500/20"
+      >
+        <Flame className="size-4 shrink-0 text-amber-400" />
+        <span>Loja Limitada</span>
+      </Link>
+      <Link
+        to="/patentes"
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <ChevronsUp className="size-4 shrink-0 text-primary" />
+        <span>Patentes</span>
+      </Link>
+      {isAdmin ? (
+        <Link
+          to="/admin"
+          onClick={onNavigate}
+          className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+          activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+        >
+          <Landmark className="size-4 shrink-0 text-primary" />
+          <span>Painel Admin</span>
+        </Link>
+      ) : null}
+      {isZioAccess ? (
+        <Link
+          to="/zio"
+          onClick={onNavigate}
+          className="flex min-h-11 items-center gap-2.5 rounded-lg border border-primary/45 bg-primary/10 px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-primary/20"
+          activeProps={{ className: "bg-primary text-primary-foreground" }}
+        >
+          <ShieldAlert className="size-4 shrink-0" />
+          <span>Comandos Zio</span>
+        </Link>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => {
+          onNavigate?.();
+          onOpenCode();
+        }}
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-primary/45 bg-primary/12 px-3 py-2 text-left text-xs font-bold text-primary transition-colors hover:bg-primary/20"
+      >
+        <Ticket className="size-4 shrink-0" />
+        <span>Resgatar Códigos</span>
+      </button>
+    </div>
+  );
+}
+
 function AppLayout() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: announcements = [] } = useQuery(globalAnnouncementsQuery);
@@ -110,6 +256,7 @@ function AppLayout() {
     readDismissed(DISMISSED_WARNINGS_KEY),
   );
   const [quickCodeOpen, setQuickCodeOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     void supabase.rpc("touch_presence");
@@ -160,16 +307,47 @@ function AppLayout() {
   const tabs = [...TABS, ...(me.isAdmin ? [ADMIN_TAB] : []), ...(me.isZioAccess ? [ZIO_TAB] : [])];
 
   return (
-    <div className="mx-auto min-h-dvh w-full max-w-lg md:max-w-3xl lg:max-w-5xl">
-      {/* Barra de Atalhos Rápidos Fixa (1 clique para Perfil, Militares, Slots, Loja, Patentes/Admin e Códigos) */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 px-3 py-2 backdrop-blur-md">
+    <div className="mx-auto min-h-dvh w-full max-w-lg md:max-w-5xl lg:max-w-6xl">
+      {/* Barra mobile superior com acesso à Barra Lateral de Atalhos (Drawer) + atalhos de 1 clique */}
+      <header className="sticky top-0 z-30 flex items-center gap-1.5 border-b border-border/80 bg-background/95 px-2.5 py-1.5 backdrop-blur-md md:hidden">
+        <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <SheetTrigger asChild>
+            <button
+              type="button"
+              aria-label="Abrir barra lateral de atalhos"
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/50 bg-primary/15 text-primary hover:bg-primary/25"
+            >
+              <PanelLeft className="size-4.5" />
+            </button>
+          </SheetTrigger>
+          <SheetContent side="left" className="w-72 overflow-y-auto bg-card p-4">
+            <SheetHeader className="pb-3 border-b border-border text-left">
+              <SheetTitle className="flex items-center gap-2 font-display text-lg uppercase tracking-wide text-primary">
+                <BrandMark className="size-6" />
+                Atalhos EB Perfil
+              </SheetTitle>
+              <SheetDescription className="text-xs">
+                @{me.profile.nick} · {formatCompactCoins(me.profile.coins)} coins
+              </SheetDescription>
+            </SheetHeader>
+            <div className="mt-3">
+              <SideShortcutLinks
+                isAdmin={me.isAdmin}
+                isZioAccess={me.isZioAccess}
+                onOpenCode={() => setQuickCodeOpen(true)}
+                onNavigate={() => setDrawerOpen(false)}
+              />
+            </div>
+          </SheetContent>
+        </Sheet>
+
         <div
           aria-label="Atalhos rápidos"
-          className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none]"
+          className="flex flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]"
         >
           <Link
             to="/perfil"
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/60"
+            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
             activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
           >
             <User className="size-3.5 text-primary" /> Perfil
@@ -177,118 +355,130 @@ function AppLayout() {
           <Link
             to="/militares"
             search={{ q: "" }}
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/60"
+            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
             activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
           >
             <Users className="size-3.5 text-primary" /> Militares
           </Link>
           <Link
-            to="/perfil"
-            hash="slots"
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/60"
+            to="/operacoes"
+            search={{ tab: "treinos" }}
+            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
           >
-            <Layers className="size-3.5 text-primary" /> Slots
+            <Crosshair className="size-3.5 text-primary" /> Treinos
           </Link>
           <Link
             to="/loja"
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/60"
-            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+            search={{ tab: "limitada" }}
+            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold text-amber-300"
           >
-            <Store className="size-3.5 text-primary" /> Loja
+            <Flame className="size-3.5 text-amber-400" /> Limitada
           </Link>
-          <Link
-            to="/patentes"
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/60"
-            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
-          >
-            <ChevronsUp className="size-3.5 text-primary" /> Patentes
-          </Link>
-          {me.isAdmin ? (
-            <Link
-              to="/admin"
-              className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/60"
-              activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
-            >
-              <Landmark className="size-3.5 text-primary" /> Admin
-            </Link>
-          ) : null}
-          {me.isZioAccess ? (
-            <Link
-              to="/zio"
-              className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/50 bg-primary/15 px-2.5 py-1.5 text-xs font-bold text-primary hover:bg-primary/25"
-              activeProps={{ className: "bg-primary text-primary-foreground" }}
-            >
-              <ShieldAlert className="size-3.5" /> Zio
-            </Link>
-          ) : null}
           <button
             type="button"
             onClick={() => setQuickCodeOpen(true)}
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/45 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20"
+            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/45 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary"
           >
             <Ticket className="size-3.5" /> Códigos
           </button>
         </div>
       </header>
 
-      {/* Anúncio Global em Tempo Real enviado por Zio Company / Sub-Creator / Creator */}
-      {activeAnnouncement ? (
-        <div
-          role="status"
-          className="mx-4 mt-3 flex items-start justify-between gap-3 rounded-xl border border-primary/60 bg-primary/15 px-4 py-3 text-sm shadow-sm animate-fade-in"
+      <div className="md:grid md:grid-cols-[224px_minmax(0,1fr)] md:items-start md:gap-5 md:px-4 md:pt-4">
+        {/* Barra Lateral de Atalhos Rápidos no Painel Principal (Desktop/Tablet) */}
+        <aside
+          aria-label="Barra lateral de atalhos rápidos"
+          className="hidden md:sticky md:top-4 md:block rounded-xl border border-border bg-card/95 p-3 shadow-sm"
         >
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-primary">
-              <Megaphone className="size-4 shrink-0 icon-pulse" />
-              {activeAnnouncement.title}
-              <span className="rounded bg-primary/20 px-1.5 py-0.5 text-[0.62rem]">
-                @{activeAnnouncement.authorNick}
-              </span>
-            </p>
-            <p className="mt-1 text-xs text-foreground/95">{activeAnnouncement.message}</p>
+          <div className="mb-3 flex items-center gap-2.5 border-b border-border pb-3">
+            <BrandMark className="size-8 shrink-0" />
+            <div className="min-w-0">
+              <p className="truncate font-display text-sm font-bold uppercase tracking-wider text-primary">
+                EB Perfil
+              </p>
+              <p className="truncate text-[0.7rem] text-muted-foreground">@{me.profile.nick}</p>
+            </div>
           </div>
-          <button
-            type="button"
-            aria-label="Fechar anúncio global"
-            onClick={() =>
-              setDismissedAnnounce(addDismissed(DISMISSED_ANNOUNCE_KEY, activeAnnouncement.id))
-            }
-            className="rounded-md p-1 text-muted-foreground hover:bg-background/40 hover:text-foreground"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-      ) : null}
 
-      {/* Aviso disciplinar recebido pelo militar */}
-      {activeWarning ? (
-        <div
-          role="alert"
-          className="mx-4 mt-2 flex items-start justify-between gap-3 rounded-xl border border-destructive/60 bg-destructive/15 px-4 py-2.5 text-xs"
-        >
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-destructive">
-              <AlertTriangle className="size-4 shrink-0" /> Aviso Disciplinar (@
-              {activeWarning.authorNick})
+          <SideShortcutLinks
+            isAdmin={me.isAdmin}
+            isZioAccess={me.isZioAccess}
+            onOpenCode={() => setQuickCodeOpen(true)}
+          />
+
+          <div className="mt-3 rounded-lg border border-primary/30 bg-background/70 px-3 py-2 text-xs">
+            <p className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
+              Saldo Emperor
             </p>
-            <p className="mt-0.5 text-foreground/90">{activeWarning.reason}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 font-display text-base font-bold text-primary">
+              <Coins className="size-4" />
+              {formatCompactCoins(me.profile.coins)}
+            </p>
           </div>
-          <button
-            type="button"
-            aria-label="Dispensar aviso"
-            onClick={() =>
-              setDismissedWarnings(addDismissed(DISMISSED_WARNINGS_KEY, activeWarning.id))
-            }
-            className="rounded-md p-1 text-muted-foreground hover:text-foreground"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-      ) : null}
+        </aside>
 
-      <main className="px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] animate-fade-in">
-        <Outlet />
-      </main>
+        <div className="min-w-0">
+          {/* Anúncio Global em Tempo Real enviado por Zio Company / Sub-Creator / Creator */}
+          {activeAnnouncement ? (
+            <div
+              role="status"
+              className="mx-4 mt-3 flex items-start justify-between gap-3 rounded-xl border border-primary/60 bg-primary/15 px-4 py-3 text-sm shadow-sm animate-fade-in md:mx-0 md:mt-0 md:mb-3"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-primary">
+                  <Megaphone className="size-4 shrink-0 icon-pulse" />
+                  {activeAnnouncement.title}
+                  <span className="rounded bg-primary/20 px-1.5 py-0.5 text-[0.62rem]">
+                    @{activeAnnouncement.authorNick}
+                  </span>
+                </p>
+                <p className="mt-1 text-xs text-foreground/95">{activeAnnouncement.message}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar anúncio global"
+                onClick={() =>
+                  setDismissedAnnounce(addDismissed(DISMISSED_ANNOUNCE_KEY, activeAnnouncement.id))
+                }
+                className="rounded-md p-1 text-muted-foreground hover:bg-background/40 hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          ) : null}
+
+          {/* Aviso disciplinar recebido pelo militar */}
+          {activeWarning ? (
+            <div
+              role="alert"
+              className="mx-4 mt-2 flex items-start justify-between gap-3 rounded-xl border border-destructive/60 bg-destructive/15 px-4 py-2.5 text-xs md:mx-0 md:mt-0 md:mb-3"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-destructive">
+                  <AlertTriangle className="size-4 shrink-0" /> Aviso Disciplinar (@
+                  {activeWarning.authorNick})
+                </p>
+                <p className="mt-0.5 text-foreground/90">{activeWarning.reason}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Dispensar aviso"
+                onClick={() =>
+                  setDismissedWarnings(addDismissed(DISMISSED_WARNINGS_KEY, activeWarning.id))
+                }
+                className="rounded-md p-1 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          ) : null}
+
+          <main className="px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] animate-fade-in md:px-0 md:pt-0">
+            <Outlet />
+          </main>
+        </div>
+      </div>
 
       <QuickCodeModal open={quickCodeOpen} onOpenChange={setQuickCodeOpen} />
 
@@ -296,7 +486,7 @@ function AppLayout() {
         aria-label="Navegação principal"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
       >
-        <ul className="mx-auto flex max-w-lg overflow-x-auto [scrollbar-width:none] md:max-w-3xl lg:max-w-5xl">
+        <ul className="mx-auto flex max-w-lg overflow-x-auto [scrollbar-width:none] md:max-w-5xl lg:max-w-6xl">
           {tabs.map(({ to, label, icon: Icon }) => (
             <li key={to} className="min-w-17 flex-1 shrink-0">
               <Link
