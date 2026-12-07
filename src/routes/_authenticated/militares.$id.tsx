@@ -15,6 +15,7 @@ import {
 } from "@/lib/ranks";
 import { parseExtraData } from "@/lib/app-types";
 import { formatDate } from "@/lib/format";
+import { SUPREME_CREATOR_BANNER_ID, hasSupremeCreatorBannerAccess } from "@/lib/shop";
 import { DiscordBadge, MemberAvatar, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { PageHeader } from "@/components/brand";
@@ -72,12 +73,23 @@ function FichaPage() {
   const statusKey =
     extra.training_status ?? syncTrainingStatusForRank(member.rank, member.group_role);
   const status = TRAINING_STATUS_LABEL[statusKey];
-  const { slots, maxSlots } = readSlotsFromExtra(member.extra_data, visibleRank, member.division);
+  const { slots, activeSlot, maxSlots } = readSlotsFromExtra(
+    member.extra_data,
+    visibleRank,
+    member.division,
+    extra.equipped_banner,
+    member.equipped_tag,
+  );
+  const activeSlotObj = slots.find((s) => s.slot === activeSlot) ?? slots[0];
   const medals = readMedalsFromExtra(member.extra_data);
+  const canShowMainBanner =
+    Boolean(extra.equipped_banner) &&
+    (extra.equipped_banner !== SUPREME_CREATOR_BANNER_ID ||
+      hasSupremeCreatorBannerAccess(member.roblox_id, member.rank, member.nick));
 
   const rows: [string, string][] = [
     ["Nick do Roblox", `@${member.nick}`],
-    ["Patente Principal", visibleRank],
+    [`Patente Ativa (Slot ${activeSlot})`, visibleRank],
     ["Status de Treino", `${status.emoji} ${status.label}`],
     ["Divisão", divisionInfo(member.division).name],
     ["Cargo no grupo", member.group_role ?? "Fora do grupo"],
@@ -96,9 +108,12 @@ function FichaPage() {
       <BackLink />
       <PageHeader title="Ficha do militar" />
       <section className="animate-cascade rounded-xl border border-border bg-card p-5">
-        {extra.equipped_banner ? (
+        {canShowMainBanner ? (
           <div className="mb-4">
-            <ProfileBanner bannerId={extra.equipped_banner} />
+            <ProfileBanner
+              bannerId={extra.equipped_banner}
+              slotTitle={activeSlotObj?.title ?? null}
+            />
           </div>
         ) : null}
         <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
@@ -114,6 +129,11 @@ function FichaPage() {
                 <DiscordBadge rank={syncedDiscordRole(visibleRank, member.group_role)} />
               ) : null}
               <TagBadge tag={member.equipped_tag} />
+              {activeSlotObj?.title ? (
+                <span className="rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
+                  🏷️ {activeSlotObj.title}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -127,7 +147,7 @@ function FichaPage() {
               <dt className="text-muted-foreground">{label}</dt>
               <dd
                 className={`min-w-0 truncate text-right font-semibold ${
-                  label === "Patente Principal" && isHighOrSpecialRank(member.rank)
+                  label.startsWith("Patente Ativa") && isHighOrSpecialRank(member.rank)
                     ? "rank-shimmer text-primary"
                     : ""
                 }`}
@@ -144,18 +164,41 @@ function FichaPage() {
               <Layers className="size-4 text-primary" /> Slots de Patente ({slots.length}/{maxSlots}
               )
             </h2>
-            <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-              {slots.map((s) => (
-                <li
-                  key={s.slot}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/60 px-3 py-2 text-xs"
-                >
-                  <span className="font-semibold">
-                    Slot {s.slot}: {visibleRankLabel(s.rank, me.profile.roblox_id, isSelf)}
-                  </span>
-                  <DivisionBadge code={s.division} />
-                </li>
-              ))}
+            <ul className="mt-2 grid gap-2.5 sm:grid-cols-2">
+              {slots.map((s) => {
+                const canShowSlotBanner =
+                  Boolean(s.banner) &&
+                  (s.banner !== SUPREME_CREATOR_BANNER_ID ||
+                    hasSupremeCreatorBannerAccess(member.roblox_id, member.rank, member.nick));
+                return (
+                  <li
+                    key={s.slot}
+                    className={`rounded-lg border px-3 py-2.5 text-xs ${
+                      s.slot === activeSlot
+                        ? "border-primary/60 bg-primary/10"
+                        : "border-border bg-background/60"
+                    }`}
+                  >
+                    {canShowSlotBanner ? (
+                      <ProfileBanner
+                        bannerId={s.banner}
+                        slotTitle={s.title}
+                        compact
+                        className="mb-2"
+                      />
+                    ) : null}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        Slot {s.slot}: {visibleRankLabel(s.rank, me.profile.roblox_id, isSelf)}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <DivisionBadge code={s.division} />
+                        <TagBadge tag={s.tag} />
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null}

@@ -2,17 +2,40 @@ import type { TrainingStatus } from "./ranks";
 
 export type VipTier = "vip_14" | "vip_19";
 
+export type SlotExtraConfig = {
+  slot: number;
+  rank: string;
+  division: string | null;
+  banner?: string | null;
+  tag?: string | null;
+  title?: string | null;
+};
+
+export type PlayerWarning = {
+  id: string;
+  reason: string;
+  authorNick: string;
+  createdAt: string;
+};
+
 export type ExtraProfileData = {
   last_seen?: string;
   training_status?: TrainingStatus;
   max_slots?: number;
   active_slot?: number;
-  slots?: Array<{ slot: number; rank: string; division: string | null }>;
+  slots?: SlotExtraConfig[];
+  slot1_banner?: string | null;
+  slot1_tag?: string | null;
+  slot1_title?: string | null;
   medals?: string[];
   vip_tier?: VipTier | null;
   vip_expires_at?: string | null;
   vip_cdp_reset_used?: boolean;
   equipped_banner?: string | null;
+  muted_until?: string | null;
+  banned_until?: string | null;
+  ban_reason?: string | null;
+  warnings?: PlayerWarning[];
 };
 
 export function parseExtraData(raw: unknown): ExtraProfileData {
@@ -26,6 +49,16 @@ export function isVipActive(extra: unknown, now = new Date()): boolean {
   if (!data.vip_expires_at) return true;
   return new Date(data.vip_expires_at).getTime() > now.getTime();
 }
+
+export type GlobalAnnouncement = {
+  id: string;
+  title: string;
+  message: string;
+  priority: "normal" | "urgent" | "zio";
+  authorNick: string;
+  authorRank: string;
+  createdAt: string;
+};
 
 export type EventShopRewardType =
   "rank" | "division" | "frame" | "tag" | "banner" | "skip_cdp" | "extra_slot" | "spins";

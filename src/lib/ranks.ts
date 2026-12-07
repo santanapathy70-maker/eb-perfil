@@ -98,6 +98,15 @@ export const RANKS: readonly RankDef[] = [
     staff: true,
   },
   {
+    name: "Zio Company",
+    short: "ZIO",
+    group: "Cargos Especiais e Administração",
+    cdpDays: 0,
+    staff: true,
+    creatorOnly: true,
+    secret: true,
+  },
+  {
     name: "Sub-Creator",
     short: "Sub-Creator",
     group: "Cargos Especiais e Administração",
@@ -112,15 +121,6 @@ export const RANKS: readonly RankDef[] = [
     cdpDays: 0,
     staff: true,
     creatorOnly: true,
-  },
-  {
-    name: "Zio Company",
-    short: "ZIO",
-    group: "Cargos Especiais e Administração",
-    cdpDays: 0,
-    staff: true,
-    creatorOnly: true,
-    secret: true,
   },
 ];
 
@@ -155,9 +155,97 @@ export function isCreatorAccount(
   return robloxId === CREATOR_ROBLOX_ID || (nick ? nick.toLowerCase() === CREATOR_NICK : false);
 }
 
+/** Normaliza nomes legados para os atuais ao calcular ordem hierárquica. */
+export function normalizeRankName(rank: string): string {
+  const aliases: Record<string, string> = {
+    "Taifeiro 2ª Classe": "Taifeiro de 2ª Classe",
+    "Taifeiro 1ª Classe": "Taifeiro de 1ª Classe",
+    Aluno: "Aluno de Formação",
+    "Sub-creator": "Sub-Creator",
+    "Sub Creator": "Sub-Creator",
+    Headmin: "HeadAdmin",
+    HeadAdmin: "HeadAdmin",
+    Zio: "Zio Company",
+    "Comandante Supremo": "Comandante Geral / Alto Comando Supremo",
+  };
+  return aliases[rank] ?? rank;
+}
+
+/**
+ * Nível hierárquico de autoridade do sistema:
+ * Creator (100) > Sub-Creator (80) > Zio Company (60) > HeadAdmin (40) > Admin (30) > Oficiais (20) > Membro (10).
+ */
+export function privilegeLevel(
+  rank: string,
+  robloxId?: number | null,
+  roles: readonly string[] = [],
+  extraData?: unknown,
+): number {
+  const norm = normalizeRankName(rank);
+  if (isCreatorAccount(robloxId) || norm === "Creator" || roles.includes("owner")) return 100;
+  const { slots } = readSlotsFromExtra(extraData, norm, null);
+  const allRanks = [norm, ...slots.map((s) => normalizeRankName(s.rank))];
+  if (allRanks.includes("Sub-Creator")) return 80;
+  if (allRanks.includes("Zio Company")) return 60;
+  if (allRanks.includes("HeadAdmin")) return 40;
+  if (roles.includes("admin")) return 30;
+  if (roles.includes("instructor") || isOfficer(norm)) return 20;
+  return 10;
+}
+
+/** Acesso exclusivo ao Painel de Comandos Especiais Zio: Zio Company, Sub-Creator e Creator. */
+export function hasZioPanelAccess(
+  rank: string,
+  robloxId: number | null | undefined,
+  extraData?: unknown,
+): boolean {
+  if (isCreatorAccount(robloxId)) return true;
+  const norm = normalizeRankName(rank);
+  if (norm === "Creator" || norm === "Sub-Creator" || norm === "Zio Company") return true;
+  const { slots } = readSlotsFromExtra(extraData, norm, null);
+  return slots.some((s) => {
+    const sr = normalizeRankName(s.rank);
+    return sr === "Creator" || sr === "Sub-Creator" || sr === "Zio Company";
+  });
+}
+
+/**
+ * Verifica se o ator (Creator, Sub-Creator ou Zio Company) pode agir sobre o alvo:
+ * - Zio Company tem poderes acima de HeadAdmin e Admin, mas NUNCA pode alterar nem punir Creator ou Sub-Creator.
+ * - Sub-Creator não pode alterar nem punir Creator.
+ */
+export function canZioActOnTarget(
+  actorRank: string,
+  actorRobloxId: number | null | undefined,
+  actorExtra: unknown,
+  targetRank: string,
+  targetRobloxId: number | null | undefined,
+  targetExtra?: unknown,
+): boolean {
+  if (isCreatorAccount(actorRobloxId) || normalizeRankName(actorRank) === "Creator") {
+    return true;
+  }
+  const actorLevel = privilegeLevel(actorRank, actorRobloxId, [], actorExtra);
+  if (actorLevel < 60) return false;
+  if (isCreatorAccount(targetRobloxId)) return false;
+  const targetLevel = privilegeLevel(targetRank, targetRobloxId, [], targetExtra);
+  return actorLevel > targetLevel;
+}
+
+/** Patentes que podem ser concedidas no painel Zio (respeitando trava Creator/Sub-Creator). */
+export function zioGrantableRanks(
+  actorRank: string,
+  actorRobloxId: number | null | undefined,
+): string[] {
+  if (isCreatorAccount(actorRobloxId) || normalizeRankName(actorRank) === "Creator") {
+    return RANK_NAMES;
+  }
+  return RANK_NAMES.filter((r) => !CREATOR_EXCLUSIVE_RANKS.includes(r));
+}
+
 /** Patentes visíveis para exibição pública; patente secreta aparece só para quem a possui ou para o Creator. */
 export function isSecretRank(rank: string): boolean {
-  return RANKS.some((r) => r.name === rank && r.secret);
+  return RANKS.some((r) => r.name === normalizeRankName(rank) && r.secret);
 }
 
 export function visibleRankLabel(
@@ -168,7 +256,7 @@ export function visibleRankLabel(
   if (isSecretRank(rank) && !isSelf && viewerRobloxId !== CREATOR_ROBLOX_ID) {
     return "Patente Confidencial";
   }
-  return rank;
+  return normalizeRankName(rank);
 }
 
 /** Patentes que este militar pode escolher ao registrar uma promoção. */
@@ -190,18 +278,6 @@ export function grantableRankGroups(robloxId: number | null) {
   return groups;
 }
 
-/** Normaliza nomes legados para os atuais ao calcular ordem hierárquica. */
-export function normalizeRankName(rank: string): string {
-  const aliases: Record<string, string> = {
-    "Taifeiro 2ª Classe": "Taifeiro de 2ª Classe",
-    "Taifeiro 1ª Classe": "Taifeiro de 1ª Classe",
-    Aluno: "Aluno de Formação",
-    "Sub-creator": "Sub-Creator",
-    "Comandante Supremo": "Comandante Geral / Alto Comando Supremo",
-  };
-  return aliases[rank] ?? rank;
-}
-
 export function rankPosition(rank: string): number {
   return RANK_NAMES.indexOf(normalizeRankName(rank));
 }
@@ -214,9 +290,9 @@ export function isOfficer(rank: string) {
     (index >= RANK_NAMES.indexOf("2º Tenente") &&
       index <= RANK_NAMES.indexOf("Chefe do Estado-Maior")) ||
     norm === "HeadAdmin" ||
+    norm === "Zio Company" ||
     norm === "Sub-Creator" ||
-    norm === "Creator" ||
-    norm === "Zio Company"
+    norm === "Creator"
   );
 }
 
@@ -315,6 +391,9 @@ export type RankSlot = {
   slot: number;
   rank: string;
   division: string | null;
+  banner: string | null;
+  tag: string | null;
+  title: string | null;
 };
 
 export const SLOT_COIN_PRICE = 3000;
@@ -325,12 +404,50 @@ export function readSlotsFromExtra(
   extra: unknown,
   primaryRank: string,
   primaryDivision: string | null,
-): { maxSlots: number; slots: RankSlot[] } {
+  fallbackBanner?: string | null,
+  fallbackTag?: string | null,
+): { maxSlots: number; activeSlot: number; slots: RankSlot[] } {
   const obj = typeof extra === "object" && extra !== null ? (extra as Record<string, unknown>) : {};
   const rawMax = Number(obj["max_slots"] ?? 1);
   const maxSlots = Number.isFinite(rawMax) ? Math.min(MAX_SLOTS, Math.max(1, rawMax)) : 1;
+  const rawActive = Number(obj["active_slot"] ?? 1);
+  const activeSlot = Number.isFinite(rawActive) ? Math.min(maxSlots, Math.max(1, rawActive)) : 1;
   const rawSlots = Array.isArray(obj["slots"]) ? obj["slots"] : [];
-  const slots: RankSlot[] = [{ slot: 1, rank: primaryRank, division: primaryDivision }];
+  const slot1Meta = rawSlots.find(
+    (s): s is Record<string, unknown> =>
+      typeof s === "object" && s !== null && Number((s as Record<string, unknown>)["slot"]) === 1,
+  );
+  const slot1Banner =
+    typeof obj["slot1_banner"] === "string"
+      ? obj["slot1_banner"]
+      : typeof slot1Meta?.["banner"] === "string"
+        ? slot1Meta["banner"]
+        : (fallbackBanner ??
+          (typeof obj["equipped_banner"] === "string" ? obj["equipped_banner"] : null));
+  const slot1Tag =
+    typeof obj["slot1_tag"] === "string"
+      ? obj["slot1_tag"]
+      : typeof slot1Meta?.["tag"] === "string"
+        ? slot1Meta["tag"]
+        : (fallbackTag ?? null);
+  const slot1Title =
+    typeof obj["slot1_title"] === "string"
+      ? obj["slot1_title"]
+      : typeof slot1Meta?.["title"] === "string"
+        ? slot1Meta["title"]
+        : null;
+
+  const slots: RankSlot[] = [
+    {
+      slot: 1,
+      rank: typeof slot1Meta?.["rank"] === "string" ? slot1Meta["rank"] : primaryRank,
+      division:
+        typeof slot1Meta?.["division"] === "string" ? slot1Meta["division"] : primaryDivision,
+      banner: slot1Banner ?? null,
+      tag: slot1Tag ?? null,
+      title: slot1Title ?? null,
+    },
+  ];
   for (let i = 2; i <= maxSlots; i++) {
     const found = rawSlots.find(
       (s): s is Record<string, unknown> =>
@@ -340,9 +457,12 @@ export function readSlotsFromExtra(
       slot: i,
       rank: typeof found?.["rank"] === "string" ? found["rank"] : "Recruta",
       division: typeof found?.["division"] === "string" ? found["division"] : null,
+      banner: typeof found?.["banner"] === "string" ? found["banner"] : null,
+      tag: typeof found?.["tag"] === "string" ? found["tag"] : null,
+      title: typeof found?.["title"] === "string" ? found["title"] : null,
     });
   }
-  return { maxSlots, slots };
+  return { maxSlots, activeSlot, slots };
 }
 
 export function readMedalsFromExtra(extra: unknown): string[] {

@@ -134,12 +134,14 @@
   --tag-estrategista: oklch(0.78 0.11 220);
   --tag-lenda: oklch(0.84 0.15 88);
   --tag-elite: oklch(0.76 0.17 310);
-  --tag-creator: oklch(0.86 0.17 85);
-  --tag-subcreator: oklch(0.8 0.14 75);
-  --tag-zio: oklch(0.82 0.18 55);
-  --tag-headadmin: oklch(0.72 0.19 25);
-  --tag-vip: oklch(0.85 0.16 90);
-  --tag-instrutor: oklch(0.76 0.14 145);
+  --tag-creator: oklch(0.88 0.18 85);
+  --tag-subcreator: oklch(0.82 0.16 68);
+  --tag-zio: oklch(0.82 0.2 48);
+  --tag-headadmin: oklch(0.74 0.21 25);
+  --tag-vip: oklch(0.86 0.17 92);
+  --tag-instrutor: oklch(0.78 0.16 145);
+  --tag-comandante: oklch(0.78 0.16 205);
+  --tag-operacoes: oklch(0.75 0.19 330);
   --frame-vip: oklch(0.86 0.16 86);
   --frame-zio: oklch(0.78 0.19 52);
 }
@@ -418,6 +420,61 @@
   }
 }
 
+/* Tags coloridas, brilhantes e com animação contínua */
+.tag-glow {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    0 0 12px -2px color-mix(in oklab, var(--badge) 65%, transparent),
+    inset 0 0 8px -4px color-mix(in oklab, var(--badge) 55%, transparent);
+  text-shadow: 0 0 8px color-mix(in oklab, var(--badge) 55%, transparent);
+  animation: tag-pulse-glow 2.6s ease-in-out infinite;
+}
+.tag-anim-creator {
+  box-shadow:
+    0 0 18px -1px color-mix(in oklab, var(--tag-creator) 90%, transparent),
+    inset 0 0 10px -2px color-mix(in oklab, var(--tag-creator) 60%, transparent);
+  animation: tag-pulse-glow 1.8s ease-in-out infinite;
+}
+.tag-anim-subcreator,
+.tag-anim-vip {
+  animation: tag-pulse-glow 2.1s ease-in-out infinite;
+}
+.tag-anim-zio {
+  box-shadow:
+    0 0 16px -1px color-mix(in oklab, var(--tag-zio) 85%, transparent),
+    inset 0 0 8px -2px color-mix(in oklab, var(--tag-zio) 50%, transparent);
+  animation: tag-pulse-glow 1.9s ease-in-out infinite;
+}
+.tag-anim-headadmin,
+.tag-anim-elite,
+.tag-anim-lenda,
+.tag-anim-operacoes {
+  animation: tag-pulse-glow 2.3s ease-in-out infinite;
+}
+.tag-anim-veterano,
+.tag-anim-instrutor,
+.tag-anim-atirador,
+.tag-anim-estrategista,
+.tag-anim-comandante {
+  animation: tag-pulse-glow 2.8s ease-in-out infinite;
+}
+@keyframes tag-pulse-glow {
+  0%,
+  100% {
+    filter: brightness(1);
+    box-shadow:
+      0 0 10px -2px color-mix(in oklab, var(--badge) 60%, transparent),
+      inset 0 0 6px -3px color-mix(in oklab, var(--badge) 40%, transparent);
+  }
+  50% {
+    filter: brightness(1.18);
+    box-shadow:
+      0 0 18px 0px color-mix(in oklab, var(--badge) 88%, transparent),
+      inset 0 0 10px -2px color-mix(in oklab, var(--badge) 65%, transparent);
+  }
+}
+
 .banner-tatico-noturno {
   background: linear-gradient(
     125deg,
@@ -428,6 +485,33 @@
   );
   background-size: 260% 260%;
   animation: banner-gradient-flow 9s ease infinite;
+}
+
+.banner-camuflagem-animada {
+  background:
+    repeating-linear-gradient(
+      35deg,
+      oklch(0.24 0.06 140 / 70%) 0 18px,
+      oklch(0.17 0.03 150 / 85%) 18px 36px,
+      oklch(0.31 0.07 115 / 70%) 36px 52px
+    ),
+    linear-gradient(120deg, oklch(0.2 0.04 145), oklch(0.28 0.07 130));
+  background-size: 220% 220%;
+  animation: banner-gradient-flow 8s linear infinite;
+}
+
+.banner-ondas-neon {
+  background: linear-gradient(
+    115deg,
+    oklch(0.16 0.05 265),
+    oklch(0.46 0.22 200),
+    oklch(0.32 0.2 305),
+    oklch(0.5 0.21 175),
+    oklch(0.16 0.05 265)
+  );
+  background-size: 320% 320%;
+  box-shadow: inset 0 0 28px -8px oklch(0.68 0.22 200 / 55%);
+  animation: banner-gradient-flow 4.8s ease infinite;
 }
 
 .banner-ouro-imperial {
@@ -443,27 +527,75 @@
 }
 
 .banner-fogo-combate {
-  background: linear-gradient(
-    125deg,
-    oklch(0.22 0.08 25),
-    oklch(0.48 0.2 35),
-    oklch(0.62 0.18 60),
-    oklch(0.25 0.09 20)
-  );
+  background:
+    radial-gradient(circle at 20% 85%, oklch(0.75 0.2 55 / 45%), transparent 45%),
+    radial-gradient(circle at 75% 80%, oklch(0.65 0.22 30 / 45%), transparent 45%),
+    linear-gradient(
+      125deg,
+      oklch(0.2 0.08 25),
+      oklch(0.48 0.2 35),
+      oklch(0.64 0.19 60),
+      oklch(0.22 0.09 20)
+    );
   background-size: 280% 280%;
-  animation: banner-gradient-flow 5.5s ease infinite;
+  animation: banner-gradient-flow 4.5s ease infinite;
+}
+
+.banner-matrix-digital {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 14px,
+      oklch(0.72 0.22 145 / 22%) 14px 16px,
+      transparent 16px 32px
+    ),
+    linear-gradient(
+      180deg,
+      oklch(0.13 0.03 155),
+      oklch(0.26 0.12 148),
+      oklch(0.15 0.04 160),
+      oklch(0.32 0.16 142)
+    );
+  background-size: 160% 280%;
+  box-shadow: inset 0 0 24px -6px oklch(0.72 0.22 145 / 45%);
+  animation: matrix-rain 4.2s linear infinite;
+}
+@keyframes matrix-rain {
+  0% {
+    background-position: 0% 0%;
+  }
+  100% {
+    background-position: 0% 200%;
+  }
 }
 
 .banner-relampago-elite {
-  background: linear-gradient(
-    130deg,
-    oklch(0.18 0.05 250),
-    oklch(0.38 0.14 235),
-    oklch(0.66 0.16 82),
-    oklch(0.2 0.06 260)
-  );
-  background-size: 300% 300%;
-  animation: banner-gradient-flow 5s ease infinite;
+  background:
+    linear-gradient(108deg, transparent 42%, oklch(0.92 0.12 220 / 28%) 50%, transparent 58%),
+    linear-gradient(
+      130deg,
+      oklch(0.17 0.05 250),
+      oklch(0.38 0.15 235),
+      oklch(0.68 0.17 82),
+      oklch(0.2 0.06 260)
+    );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 4.2s ease infinite;
+}
+
+.banner-galaxia-cosmica {
+  background:
+    radial-gradient(circle at 25% 35%, oklch(0.75 0.18 300 / 38%), transparent 45%),
+    radial-gradient(circle at 75% 65%, oklch(0.78 0.16 82 / 34%), transparent 42%),
+    linear-gradient(
+      135deg,
+      oklch(0.14 0.06 285),
+      oklch(0.28 0.14 315),
+      oklch(0.2 0.09 250),
+      oklch(0.36 0.14 295)
+    );
+  background-size: 280% 280%;
+  animation: banner-gradient-flow 7s ease infinite;
 }
 
 .banner-alto-comando {
@@ -490,6 +622,68 @@
   );
   background-size: 340% 340%;
   animation: banner-gradient-flow 4.5s ease infinite;
+}
+
+/* Banner Supremo Exclusivo Creator (5858801016 / rip_zio850) */
+.banner-supremo-creator {
+  border-color: oklch(0.88 0.17 86) !important;
+  background:
+    radial-gradient(circle at 18% 25%, oklch(0.92 0.15 88 / 42%), transparent 40%),
+    radial-gradient(circle at 82% 75%, oklch(0.82 0.18 72 / 40%), transparent 42%),
+    linear-gradient(
+      125deg,
+      oklch(0.18 0.04 68),
+      oklch(0.58 0.17 82),
+      oklch(0.22 0.05 145),
+      oklch(0.78 0.18 88),
+      oklch(0.18 0.04 68)
+    );
+  background-size: 360% 360%;
+  box-shadow:
+    0 0 26px -2px oklch(0.84 0.17 85 / 65%),
+    inset 0 0 24px -4px oklch(0.92 0.14 88 / 45%);
+  animation:
+    banner-gradient-flow 4s ease infinite,
+    supreme-aura 2.8s ease-in-out infinite;
+}
+@keyframes supreme-aura {
+  0%,
+  100% {
+    box-shadow:
+      0 0 18px -2px oklch(0.84 0.17 85 / 55%),
+      inset 0 0 18px -4px oklch(0.9 0.14 88 / 38%);
+  }
+  50% {
+    box-shadow:
+      0 0 32px 2px oklch(0.88 0.18 86 / 82%),
+      inset 0 0 28px -2px oklch(0.95 0.13 90 / 55%);
+  }
+}
+
+.banner-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+.banner-particle-dot {
+  position: absolute;
+  border-radius: 9999px;
+  animation: particle-float 3.4s ease-in-out infinite;
+}
+@keyframes particle-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.6);
+  }
+  45% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(6px, -28px, 0) scale(1.15);
+  }
 }
 
 /* Splash de entrada (1,3s): brilho dourado sobre o verde-oliva. */
@@ -531,14 +725,34 @@
   .rank-shimmer,
   .badge-shimmer::after,
   .icon-pulse,
+  .tag-glow,
+  .tag-anim-creator,
+  .tag-anim-subcreator,
+  .tag-anim-zio,
+  .tag-anim-headadmin,
+  .tag-anim-vip,
+  .tag-anim-elite,
+  .tag-anim-veterano,
+  .tag-anim-instrutor,
+  .tag-anim-atirador,
+  .tag-anim-estrategista,
+  .tag-anim-lenda,
+  .tag-anim-comandante,
+  .tag-anim-operacoes,
   .profile-banner-base,
   .profile-banner-base::after,
   .banner-tatico-noturno,
+  .banner-camuflagem-animada,
+  .banner-ondas-neon,
   .banner-ouro-imperial,
   .banner-fogo-combate,
+  .banner-matrix-digital,
   .banner-relampago-elite,
+  .banner-galaxia-cosmica,
   .banner-alto-comando,
-  .banner-zio-secreto {
+  .banner-zio-secreto,
+  .banner-supremo-creator,
+  .banner-particle-dot {
     animation: none;
   }
   .rank-shimmer {

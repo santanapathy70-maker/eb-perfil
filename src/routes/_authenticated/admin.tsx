@@ -26,7 +26,15 @@ import { CREATOR_ROBLOX_ID, TRAINING_STATUS_LABEL, grantableRanks } from "@/lib/
 import { adminQuery, meQuery, rpcCall, type AdminData, type Me } from "@/lib/queries";
 import { divisionInfo } from "@/lib/divisions";
 import { formatCompactCoins, formatDate, formatDateTime } from "@/lib/format";
-import { actionError, formatBRL, parseBRL, PIX_KEY } from "@/lib/shop";
+import {
+  ALL_BANNERS_LIST,
+  SECRET_BANNER_ID,
+  SUPREME_CREATOR_BANNER_ID,
+  actionError,
+  formatBRL,
+  parseBRL,
+  PIX_KEY,
+} from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
@@ -514,6 +522,21 @@ function EventShopManager({ me, data }: { me: Me; data: AdminData }) {
                   {DIVISIONS.map((d) => (
                     <option key={d.code} value={d.code} className="bg-card">
                       {d.code} — {d.short}
+                    </option>
+                  ))}
+                </select>
+              ) : rewardType === "banner" ? (
+                <select
+                  id="ev-val"
+                  className={SELECT_CLASS}
+                  value={rewardValue}
+                  onChange={(e) => setRewardValue(e.target.value)}
+                >
+                  {ALL_BANNERS_LIST.filter(
+                    (b) => b.id !== SUPREME_CREATOR_BANNER_ID && b.id !== SECRET_BANNER_ID,
+                  ).map((b) => (
+                    <option key={b.id} value={b.id} className="bg-card">
+                      {b.name}
                     </option>
                   ))}
                 </select>

@@ -15,9 +15,11 @@ import {
   PIX_KEY,
   ROBLOX_GAME_PASSES,
   SECRET_BANNER_ID,
+  SUPREME_CREATOR_BANNER_ID,
   actionError,
   discounted,
   formatBRL,
+  hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
@@ -157,6 +159,11 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
     slots,
     shop.owned,
   );
+  const canUseSupremeCreatorBanner = hasSupremeCreatorBannerAccess(
+    me.profile.roblox_id,
+    me.profile.rank,
+    me.profile.nick,
+  );
 
   const buy = useAction(
     async (item: string) => {
@@ -186,13 +193,16 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
   const busy = buy.isPending || equip.isPending || unlockSlot.isPending;
 
-  const bannerItems = shop.items.filter(
-    (item) => item.kind === "banner" && (item.id !== SECRET_BANNER_ID || canSeeSecretBanner),
-  );
+  const bannerItems = shop.items.filter((item) => {
+    if (item.kind !== "banner") return false;
+    if (item.id === SECRET_BANNER_ID) return canSeeSecretBanner;
+    if (item.id === SUPREME_CREATOR_BANNER_ID) return canUseSupremeCreatorBanner;
+    return true;
+  });
 
   const groups = [
     { kind: "frame", title: "Molduras Animadas de Avatar", equipped: me.profile.equipped_frame },
-    { kind: "tag", title: "Tags de Perfil", equipped: me.profile.equipped_tag },
+    { kind: "tag", title: "Tags Coloridas e Brilhantes", equipped: me.profile.equipped_tag },
   ];
 
   return (
@@ -200,7 +210,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
       <DiscountBanner pct={pct} />
       <p className="mb-4 text-sm text-muted-foreground">
         Resgate <strong>500 coins a cada 16h</strong> no Painel e desbloqueie banners animados,
-        molduras, tags ou novos slots de patente.
+        molduras, tags brilhantes ou novos slots de patente.
       </p>
 
       {/* Desbloqueio de Slot Extra por Coins */}
@@ -240,13 +250,17 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
         style={{ "--stagger": 1 } as Record<string, number>}
       >
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className={SECTION_TITLE}>🖼️ Banners Animados de Perfil</h2>
+          <h2 className={SECTION_TITLE}>🖼️ Coleção de Banners Animados</h2>
           <span className="text-xs text-muted-foreground">Pré-visualização ao vivo</span>
         </div>
         <ul className="grid gap-3 md:grid-cols-2">
           {bannerItems.map((item, idx) => {
             const isSecret = item.id === SECRET_BANNER_ID;
-            const owned = shop.owned.includes(item.id) || (isSecret && canSeeSecretBanner);
+            const isSupreme = item.id === SUPREME_CREATOR_BANNER_ID;
+            const owned =
+              shop.owned.includes(item.id) ||
+              (isSecret && canSeeSecretBanner) ||
+              (isSupreme && canUseSupremeCreatorBanner);
             const equipped = equippedBanner === item.id;
             const cost = discounted(item.price, pct);
             return (
@@ -265,7 +279,13 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                     <p className="text-sm">
                       {owned ? (
                         <span className="text-muted-foreground">
-                          {equipped ? "Equipado no topo do perfil" : "Desbloqueado"}
+                          {isSupreme
+                            ? equipped
+                              ? "Equipado · Exclusivo Creator"
+                              : "Exclusivo Creator Desbloqueado"
+                            : equipped
+                              ? "Equipado no perfil"
+                              : "Desbloqueado"}
                         </span>
                       ) : (
                         <Price

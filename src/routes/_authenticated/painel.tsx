@@ -170,11 +170,14 @@ function PainelPage() {
   const trainingStatusKey =
     extra.training_status ?? syncTrainingStatusForRank(me.profile.rank, me.profile.group_role);
   const trainingStatus = TRAINING_STATUS_LABEL[trainingStatusKey];
-  const { maxSlots, slots } = readSlotsFromExtra(
+  const { maxSlots, activeSlot, slots } = readSlotsFromExtra(
     me.profile.extra_data,
     me.profile.rank,
     me.profile.division,
+    extra.equipped_banner,
+    me.profile.equipped_tag,
   );
+  const activeSlotObj = slots.find((s) => s.slot === activeSlot) ?? slots[0];
   const medals = readMedalsFromExtra(me.profile.extra_data);
 
   const queryClient = useQueryClient();
@@ -329,7 +332,10 @@ function PainelPage() {
         <BrandMark className="pointer-events-none absolute -right-6 -bottom-8 size-40 opacity-10" />
         {extra.equipped_banner ? (
           <div className="mb-4">
-            <ProfileBanner bannerId={extra.equipped_banner} />
+            <ProfileBanner
+              bannerId={extra.equipped_banner}
+              slotTitle={activeSlotObj?.title ?? null}
+            />
           </div>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -357,6 +363,11 @@ function PainelPage() {
               </p>
               <DivisionBadge code={me.profile.division} />
               <TagBadge tag={me.profile.equipped_tag} />
+              {activeSlotObj?.title ? (
+                <span className="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[0.68rem] font-semibold text-primary">
+                  🏷️ {activeSlotObj.title}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -373,6 +384,10 @@ function PainelPage() {
           {me.isCreator ? (
             <span className="badge-shimmer inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               👑 Creator
+            </span>
+          ) : me.profile.rank === "Zio Company" ? (
+            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+              🛡️ Zio Company
             </span>
           ) : me.isAdmin ? (
             <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
@@ -395,9 +410,10 @@ function PainelPage() {
         <div className="mt-4 grid gap-2 border-t border-border/70 pt-3 sm:grid-cols-2">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-1.5 text-muted-foreground">
-              <Layers className="size-3.5 text-primary" /> Slots ({slots.length}/{maxSlots})
+              <Layers className="size-3.5 text-primary" /> Slot {activeSlot} ativo ({slots.length}/
+              {maxSlots})
             </span>
-            <Link to="/perfil" className="font-semibold text-primary hover:underline">
+            <Link to="/perfil" hash="slots" className="font-semibold text-primary hover:underline">
               Gerenciar slots →
             </Link>
           </div>

@@ -31,27 +31,16 @@ export function MemberAvatar({
   );
 }
 
-const SHIMMER_TAGS = new Set([
-  "tag_creator",
-  "tag_subcreator",
-  "tag_ziocompany",
-  "tag_headadmin",
-  "tag_vip",
-  "tag_elite",
-  "tag_lenda",
-]);
-
-/** Tag especial equipada, ao lado do nome. */
+/** Tag especial equipada, ao lado do nome, com cor distinta, brilho intenso e animação contínua. */
 export function TagBadge({ tag, className }: { tag: string | null; className?: string }) {
   const info = tagInfo(tag);
   if (!info) return null;
-  const shimmer = tag ? SHIMMER_TAGS.has(tag) : false;
   return (
     <span
       style={{ "--badge": `var(${info.colorVar})` } as CSSProperties}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-md border border-(color:--badge)/50 bg-(--badge)/15 px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider text-(color:--badge)",
-        shimmer && "badge-shimmer",
+        "tag-glow badge-shimmer inline-flex shrink-0 items-center rounded-md border border-(color:--badge)/65 bg-(--badge)/20 px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider text-(color:--badge)",
+        info.animClass,
         className,
       )}
     >

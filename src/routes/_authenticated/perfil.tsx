@@ -1,12 +1,29 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Award, Coins, ExternalLink, Layers, LogOut, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  Award,
+  CheckCircle2,
+  Coins,
+  ExternalLink,
+  Layers,
+  LogOut,
+  Paintbrush,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { clearVerifiedSession } from "@/lib/auth-storage";
-import { membersQuery, meQuery, myPromotionsQuery, rpcCall, type Me } from "@/lib/queries";
+import {
+  membersQuery,
+  meQuery,
+  myPromotionsQuery,
+  rpcCall,
+  shopQuery,
+  type Me,
+} from "@/lib/queries";
 import { divisionInfo } from "@/lib/divisions";
 import { formatCompactCoins, formatDate } from "@/lib/format";
 import {
@@ -18,9 +35,19 @@ import {
   readMedalsFromExtra,
   readSlotsFromExtra,
   syncTrainingStatusForRank,
+  type RankSlot,
 } from "@/lib/ranks";
 import { isVipActive, parseExtraData } from "@/lib/app-types";
-import { actionError, formatBRL } from "@/lib/shop";
+import {
+  ALL_BANNERS_LIST,
+  ALL_TAGS_LIST,
+  SECRET_BANNER_ID,
+  SUPREME_CREATOR_BANNER_ID,
+  actionError,
+  formatBRL,
+  hasSupremeCreatorBannerAccess,
+  hasZioSecretBannerAccess,
+} from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { DiscordBadge, MemberAvatar, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
@@ -32,6 +59,14 @@ import { AccountVerificationDialog } from "@/components/account-verification-dia
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/perfil")({
   head: () => ({
@@ -52,16 +87,23 @@ export const Route = createFileRoute("/_authenticated/perfil")({
   }),
   loader: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
-    await context.queryClient.ensureQueryData(myPromotionsQuery(me.id));
+    await Promise.all([
+      context.queryClient.ensureQueryData(myPromotionsQuery(me.id)),
+      context.queryClient.ensureQueryData(shopQuery),
+    ]);
   },
   component: PerfilPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
 });
 
+const SELECT_CLASS =
+  "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
+
 function PerfilPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: promotions } = useSuspenseQuery(myPromotionsQuery(me.id));
+  const { data: shop } = useSuspenseQuery(shopQuery);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -69,13 +111,27 @@ function PerfilPage() {
   const trainingStatusKey =
     extra.training_status ?? syncTrainingStatusForRank(me.profile.rank, me.profile.group_role);
   const trainingStatus = TRAINING_STATUS_LABEL[trainingStatusKey];
-  const { maxSlots, slots } = readSlotsFromExtra(
+  const { maxSlots, activeSlot, slots } = readSlotsFromExtra(
     me.profile.extra_data,
     me.profile.rank,
     me.profile.division,
+    extra.equipped_banner,
+    me.profile.equipped_tag,
   );
+  const activeSlotObj = slots.find((s) => s.slot === activeSlot) ?? slots[0];
   const medals = readMedalsFromExtra(me.profile.extra_data);
   const vipActive = isVipActive(me.profile.extra_data);
+
+  const [editingSlot, setEditingSlot] = useState<RankSlot | null>(null);
+
+  const selectSlot = useAction(
+    (slotNumber: number) =>
+      rpcCall("select_active_slot", { _slot: slotNumber }, "Não foi possível trocar o slot ativo."),
+    {
+      refresh: ["me", "members"],
+      success: () => "🎖️ Slot ativado! Patente, divisão, banner e tag atualizados.",
+    },
+  );
 
   const unlockSlotCoins = useAction(
     () => rpcCall("unlock_slot_coins", {}, "Não foi possível desbloquear um novo slot."),
@@ -109,7 +165,15 @@ function PerfilPage() {
   // IMPORTANTE: Creator (5858801016 / rip_zio850) nunca exibe tag visual "Admin".
   const roleLabel =
     [
-      me.isCreator ? "👑 Creator" : me.isOwner ? "👑 Comando Supremo" : me.isAdmin ? "Admin" : null,
+      me.isCreator
+        ? "👑 Creator"
+        : me.profile.rank === "Zio Company"
+          ? "🛡️ Zio Company"
+          : me.isOwner
+            ? "👑 Comando Supremo"
+            : me.isAdmin
+              ? "Admin"
+              : null,
       me.isInstructor ? "Instrutor" : null,
     ]
       .filter(Boolean)
@@ -120,7 +184,7 @@ function PerfilPage() {
   const rows: [string, ReactNode][] = [
     ["Nick do Roblox", `@${me.profile.nick}`],
     [
-      "Patente Principal",
+      `Patente Ativa (Slot ${activeSlot})`,
       <span key="rank" className="inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
         <span className={highRank ? "rank-shimmer font-bold text-primary" : ""}>
           {me.profile.rank}
@@ -144,6 +208,41 @@ function PerfilPage() {
     ["Presenças confirmadas", String(me.attendanceCount)],
   ];
 
+  const isCreator = hasSupremeCreatorBannerAccess(
+    me.profile.roblox_id,
+    me.profile.rank,
+    me.profile.nick,
+  );
+  const canSeeZioSecret = hasZioSecretBannerAccess(
+    me.profile.roblox_id,
+    me.profile.rank,
+    slots,
+    shop.owned,
+  );
+  const availableBanners = ALL_BANNERS_LIST.filter((b) => {
+    if (b.id === SUPREME_CREATOR_BANNER_ID) return isCreator;
+    if (b.id === SECRET_BANNER_ID) return canSeeZioSecret;
+    return shop.owned.includes(b.id);
+  });
+  const availableTags = ALL_TAGS_LIST.filter((t) => {
+    if (shop.owned.includes(t.id)) return true;
+    if (t.id === "tag_creator" && isCreator) return true;
+    if (
+      t.id === "tag_subcreator" &&
+      (me.profile.rank === "Sub-Creator" || slots.some((s) => s.rank === "Sub-Creator"))
+    )
+      return true;
+    if (
+      t.id === "tag_ziocompany" &&
+      (me.profile.rank === "Zio Company" || slots.some((s) => s.rank === "Zio Company"))
+    )
+      return true;
+    if (t.id === "tag_headadmin" && me.profile.rank === "HeadAdmin") return true;
+    if (t.id === "tag_vip" && vipActive) return true;
+    if (t.id === "tag_instrutor" && me.isInstructor) return true;
+    return false;
+  });
+
   return (
     <>
       <PageHeader title="Perfil" />
@@ -151,11 +250,14 @@ function PerfilPage() {
       <section className="animate-cascade rounded-xl border border-border bg-card p-5">
         {extra.equipped_banner ? (
           <div className="mb-4">
-            <ProfileBanner bannerId={extra.equipped_banner} />
+            <ProfileBanner
+              bannerId={extra.equipped_banner}
+              slotTitle={activeSlotObj?.title ?? null}
+            />
           </div>
         ) : (
           <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-background/50 px-3 py-2 text-xs text-muted-foreground">
-            <span>Nenhum banner animado equipado no topo.</span>
+            <span>Nenhum banner animado equipado neste slot.</span>
             <Link to="/loja" className="font-semibold text-primary hover:underline">
               Ver Banners →
             </Link>
@@ -175,6 +277,11 @@ function PerfilPage() {
                 <DiscordBadge rank={syncedDiscordRole(me.profile.rank, me.profile.group_role)} />
               ) : null}
               <TagBadge tag={me.profile.equipped_tag} />
+              {activeSlotObj?.title ? (
+                <span className="rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
+                  🏷️ {activeSlotObj.title}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -204,11 +311,12 @@ function PerfilPage() {
         </dl>
       </section>
 
-      {/* Slots Múltiplos de Patente e Divisão */}
-      <section className="mt-6 rounded-xl border border-border bg-card p-5">
+      {/* Slots Selecionáveis e Personalizáveis */}
+      <section id="slots" className="mt-6 scroll-mt-16 rounded-xl border border-border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide">
-            <Layers className="size-5 text-primary" /> Slots de Patente ({slots.length}/{MAX_SLOTS})
+            <Layers className="size-5 text-primary" /> Slots Selecionáveis ({slots.length}/
+            {MAX_SLOTS})
           </h2>
           {vipActive && !extra.vip_cdp_reset_used ? (
             <Button
@@ -222,25 +330,72 @@ function PerfilPage() {
           ) : null}
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Todo militar começa com 1 slot e pode liberar até {MAX_SLOTS} slots para acumular
-          múltiplas patentes e divisões ao mesmo tempo.
+          Clique em qualquer slot liberado para trocar imediatamente sua patente e divisão ativas, e
+          personalize Banner, Tag e Título de cada slot separadamente.
         </p>
 
-        <ul className="mt-3 space-y-2">
-          {slots.map((s) => (
-            <li
-              key={s.slot}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/70 px-3 py-2.5 text-sm"
-            >
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Slot {s.slot} {s.slot === 1 ? "(Principal)" : "(Extra)"}
-                </span>
-                <p className="font-semibold text-primary">🎖️ {s.rank}</p>
-              </div>
-              <DivisionBadge code={s.division} />
-            </li>
-          ))}
+        <ul className="mt-3 space-y-2.5">
+          {slots.map((s) => {
+            const isActive = s.slot === activeSlot;
+            return (
+              <li
+                key={s.slot}
+                className={`rounded-xl border p-3 transition-colors ${
+                  isActive
+                    ? "border-primary/70 bg-primary/10"
+                    : "border-border bg-background/70 hover:border-primary/40"
+                }`}
+              >
+                {s.banner ? (
+                  <ProfileBanner
+                    bannerId={s.banner}
+                    slotTitle={s.title}
+                    compact
+                    className="mb-2.5"
+                  />
+                ) : null}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Slot {s.slot} {s.slot === 1 ? "(Principal)" : "(Extra)"}
+                      </span>
+                      {isActive ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-primary/20 px-1.5 py-0.5 text-[0.65rem] font-bold text-primary">
+                          <CheckCircle2 className="size-3" /> Ativo
+                        </span>
+                      ) : null}
+                      {s.title ? (
+                        <span className="rounded border border-primary/30 bg-background/60 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary">
+                          {s.title}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <p className="font-semibold text-primary">🎖️ {s.rank}</p>
+                      <DivisionBadge code={s.division} />
+                      <TagBadge tag={s.tag} />
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {!isActive ? (
+                      <Button
+                        size="sm"
+                        className="btn-glow"
+                        disabled={selectSlot.isPending}
+                        onClick={() => selectSlot.mutate(s.slot)}
+                      >
+                        Usar Slot
+                      </Button>
+                    ) : null}
+                    <Button size="sm" variant="outline" onClick={() => setEditingSlot(s)}>
+                      <Paintbrush className="size-3.5" /> Personalizar
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
 
         {maxSlots < MAX_SLOTS ? (
@@ -262,6 +417,13 @@ function PerfilPage() {
           </p>
         )}
       </section>
+
+      <CustomizeSlotDialog
+        slot={editingSlot}
+        onClose={() => setEditingSlot(null)}
+        availableBanners={availableBanners}
+        availableTags={availableTags}
+      />
 
       {/* Medalhas */}
       <section className="mt-6 rounded-xl border border-border bg-card p-5">
@@ -348,6 +510,131 @@ function PerfilPage() {
         onVerified={completeSignOut}
       />
     </>
+  );
+}
+
+function CustomizeSlotDialog({
+  slot,
+  onClose,
+  availableBanners,
+  availableTags,
+}: {
+  slot: RankSlot | null;
+  onClose: () => void;
+  availableBanners: readonly { id: string; name: string }[];
+  availableTags: readonly { id: string; name: string }[];
+}) {
+  const [banner, setBanner] = useState<string>("");
+  const [tag, setTag] = useState<string>("");
+  const [title, setTitle] = useState<string>("");
+  const [syncedId, setSyncedId] = useState<number | null>(null);
+
+  if (slot && syncedId !== slot.slot) {
+    setSyncedId(slot.slot);
+    setBanner(slot.banner ?? "");
+    setTag(slot.tag ?? "");
+    setTitle(slot.title ?? "");
+  } else if (!slot && syncedId !== null) {
+    setSyncedId(null);
+  }
+
+  const save = useAction(
+    () =>
+      rpcCall(
+        "customize_slot",
+        {
+          _slot: slot?.slot ?? 1,
+          _banner: banner || null,
+          _tag: tag || null,
+          _title: title,
+        },
+        "Não foi possível personalizar este slot.",
+      ),
+    {
+      refresh: ["me", "members"],
+      success: () => `✨ Personalização do Slot ${slot?.slot ?? 1} salva!`,
+    },
+  );
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    save.mutate(undefined, { onSuccess: onClose });
+  }
+
+  return (
+    <Dialog open={Boolean(slot)} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl uppercase tracking-wide">
+            🎨 Personalizar Slot {slot?.slot}
+          </DialogTitle>
+          <DialogDescription>
+            Patente: {slot?.rank} {slot?.division ? `· ${slot.division}` : ""}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-3">
+          {banner ? <ProfileBanner bannerId={banner} slotTitle={title || null} compact /> : null}
+
+          <div className="space-y-1">
+            <Label htmlFor="slot-title">Título do Slot</Label>
+            <Input
+              id="slot-title"
+              placeholder="Ex.: Comando Operacional, Elite Tática…"
+              maxLength={32}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="slot-banner">Banner Animado</Label>
+            <select
+              id="slot-banner"
+              className={SELECT_CLASS}
+              value={banner}
+              onChange={(e) => setBanner(e.target.value)}
+            >
+              <option value="" className="bg-card">
+                Sem banner neste slot
+              </option>
+              {availableBanners.map((b) => (
+                <option key={b.id} value={b.id} className="bg-card">
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            {availableBanners.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Compre banners animados na aba Loja para equipar aqui.
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="slot-tag">Tag do Slot</Label>
+            <select
+              id="slot-tag"
+              className={SELECT_CLASS}
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+            >
+              <option value="" className="bg-card">
+                Sem tag neste slot
+              </option>
+              {availableTags.map((t) => (
+                <option key={t.id} value={t.id} className="bg-card">
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <Button type="submit" className="btn-glow w-full font-semibold" disabled={save.isPending}>
+            {save.isPending ? "Salvando…" : "Salvar Personalização"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

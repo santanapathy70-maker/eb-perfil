@@ -8,9 +8,11 @@ import {
   TRAINING_STATUS_LABEL,
   isHighOrSpecialRank,
   readMedalsFromExtra,
+  readSlotsFromExtra,
   syncTrainingStatusForRank,
   visibleRankLabel,
 } from "@/lib/ranks";
+import { SUPREME_CREATOR_BANNER_ID, hasSupremeCreatorBannerAccess } from "@/lib/shop";
 import { parseExtraData } from "@/lib/app-types";
 import { DivisionBadge } from "@/components/division-badge";
 import { DiscordBadge, MemberAvatar, TagBadge } from "@/components/member-avatar";
@@ -92,6 +94,18 @@ function MilitaresPage() {
             const status = TRAINING_STATUS_LABEL[statusKey];
             const medals = readMedalsFromExtra(m.extra_data);
             const highRank = isHighOrSpecialRank(m.rank);
+            const { activeSlot, slots } = readSlotsFromExtra(
+              m.extra_data,
+              rankLabel,
+              m.division,
+              extra.equipped_banner,
+              m.equipped_tag,
+            );
+            const activeSlotObj = slots.find((s) => s.slot === activeSlot) ?? slots[0];
+            const canShowBanner =
+              Boolean(extra.equipped_banner) &&
+              (extra.equipped_banner !== SUPREME_CREATOR_BANNER_ID ||
+                hasSupremeCreatorBannerAccess(m.roblox_id, m.rank, m.nick));
 
             return (
               <li
@@ -104,8 +118,13 @@ function MilitaresPage() {
                   params={{ id: m.id }}
                   className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/50"
                 >
-                  {extra.equipped_banner ? (
-                    <ProfileBanner bannerId={extra.equipped_banner} compact className="mb-2.5" />
+                  {canShowBanner ? (
+                    <ProfileBanner
+                      bannerId={extra.equipped_banner}
+                      slotTitle={activeSlotObj?.title ?? null}
+                      compact
+                      className="mb-2.5"
+                    />
                   ) : null}
                   <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
                     <MemberAvatar

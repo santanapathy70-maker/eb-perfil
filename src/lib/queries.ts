@@ -1,12 +1,13 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { CREATOR_ROBLOX_ID, isOfficer } from "@/lib/ranks";
+import { CREATOR_ROBLOX_ID, hasZioPanelAccess, isOfficer, normalizeRankName } from "@/lib/ranks";
 import { getAvatarUrl } from "@/lib/roblox.functions";
 import type {
   AuditLogEntry,
   CommunityChatMessage,
   CommunityEvent,
   EventShopItem,
+  GlobalAnnouncement,
   SupportTicket,
   TradeOffer,
 } from "@/lib/app-types";
@@ -47,8 +48,14 @@ async function fetchMe() {
   const isCreator = profile.roblox_id === CREATOR_ROBLOX_ID;
   const isInstructor = isCreator || rolesRes.data.some((r) => r.role === "instructor");
   const isOwner = isCreator || rolesRes.data.some((r) => r.role === "owner");
+  const isZioAccess = hasZioPanelAccess(profile.rank, profile.roblox_id, profile.extra_data);
+  const normRank = normalizeRankName(profile.rank);
   const hasStaffRank =
-    profile.rank === "HeadAdmin" || profile.rank === "Sub-Creator" || profile.rank === "Creator";
+    normRank === "HeadAdmin" ||
+    normRank === "Sub-Creator" ||
+    normRank === "Creator" ||
+    normRank === "Zio Company" ||
+    isZioAccess;
   return {
     id: user.id,
     email: user.email ?? "",
@@ -56,10 +63,11 @@ async function fetchMe() {
     isCreator,
     isInstructor,
     isOwner,
-    // Aba Admin & Cofre: Creator, Sub-Creator, HeadAdmin e Admins adicionados.
+    isZioAccess,
+    // Aba Admin & Cofre: Creator, Sub-Creator, Zio Company, HeadAdmin e Admins adicionados.
     isAdmin: isOwner || hasStaffRank || rolesRes.data.some((r) => r.role === "admin"),
     // Instrutores, oficiais (2º Tenente+) e staff registram promoções e divisões.
-    canRegister: isInstructor || isOfficer(profile.rank),
+    canRegister: isInstructor || isOfficer(profile.rank) || isZioAccess,
     attendanceCount: attendanceRes.count ?? 0,
   };
 }
@@ -153,6 +161,33 @@ async function fetchAvisos() {
   return data;
 }
 export const avisosQuery = queryOptions({ queryKey: ["avisos"], queryFn: fetchAvisos });
+
+export const globalAnnouncementsQuery = queryOptions({
+  queryKey: ["global-announcements"],
+  queryFn: async (): Promise<GlobalAnnouncement[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+      .eq("tipo", "global_announcement")
+      .order("criado_em", { ascending: false })
+      .limit(10);
+    if (error) throw error;
+    return data.map((row) => {
+      const d = (row.dados ?? {}) as Record<string, unknown>;
+      const prio = d["priority"];
+      return {
+        id: row.id,
+        title: String(d["title"] ?? row.titulo),
+        message: String(d["message"] ?? row.mensagem),
+        priority: prio === "urgent" || prio === "normal" ? prio : "zio",
+        authorNick: String(d["authorNick"] ?? row.autor_nick),
+        authorRank: String(d["authorRank"] ?? "Zio Company"),
+        createdAt: String(d["createdAt"] ?? row.criado_em),
+      };
+    });
+  },
+  refetchInterval: 5_000,
+});
 
 export const avatarQuery = (robloxId: number | null) =>
   queryOptions({

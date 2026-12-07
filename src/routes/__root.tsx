@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
+import { syncGlobalStoreNow } from "@/integrations/supabase/mock-client";
 import { Toaster } from "@/components/ui/sonner";
 import { SplashScreen } from "@/components/splash-screen";
 
@@ -139,7 +140,33 @@ function RootComponent() {
       void router.invalidate();
       if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
     });
-    return () => data.subscription.unsubscribe();
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+
+    let active = true;
+    const runSync = async () => {
+      try {
+        const res = await syncGlobalStoreNow();
+        if (active && res.updated) {
+          void queryClient.invalidateQueries();
+        }
+      } catch {
+        // Ignore transient sync error.
+      }
+    };
+    void runSync();
+    const intervalId = window.setInterval(() => {
+      void runSync();
+    }, 5000);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      data.subscription.unsubscribe();
+    };
   }, [router, queryClient]);
 
   return (

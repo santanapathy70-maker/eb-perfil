@@ -50,8 +50,9 @@ describe("hierarquia completa do EB", () => {
   it("lists all 34 ranks in ascending hierarchy order", () => {
     expect(RANK_NAMES).toHaveLength(34);
     expect(RANK_NAMES[0]).toBe("Civil / Visitante");
-    expect(RANK_NAMES[RANK_NAMES.length - 1]).toBe("Zio Company");
+    expect(RANK_NAMES[RANK_NAMES.length - 1]).toBe("Creator");
     expect(RANK_NAMES).toContain("HeadAdmin");
+    expect(RANK_NAMES).toContain("Zio Company");
     expect(RANK_NAMES).toContain("Sub-Creator");
     expect(RANK_NAMES).toContain("Creator");
   });
@@ -65,7 +66,7 @@ describe("hierarquia completa do EB", () => {
   });
 
   it("locks Creator, Sub-Creator and Zio Company exclusively to account 5858801016", () => {
-    expect(CREATOR_EXCLUSIVE_RANKS).toEqual(["Sub-Creator", "Creator", "Zio Company"]);
+    expect(CREATOR_EXCLUSIVE_RANKS).toEqual(["Zio Company", "Sub-Creator", "Creator"]);
     expect(grantableRanks(CREATOR_ROBLOX_ID)).toHaveLength(34);
     expect(grantableRanks(111)).toHaveLength(31);
     expect(grantableRanks(111)).not.toContain("Creator");
@@ -107,8 +108,8 @@ describe("hierarquia completa do EB", () => {
     );
     expect(parsed.maxSlots).toBe(2);
     expect(parsed.slots).toEqual([
-      { slot: 1, rank: "1º Tenente", division: "FE" },
-      { slot: 2, rank: "Cabo", division: "PQD" },
+      { slot: 1, rank: "1º Tenente", division: "FE", banner: null, tag: null, title: null },
+      { slot: 2, rank: "Cabo", division: "PQD", banner: null, tag: null, title: null },
     ]);
   });
 });

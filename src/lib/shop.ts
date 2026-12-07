@@ -1,3 +1,5 @@
+import { CREATOR_NICK, CREATOR_ROBLOX_ID, normalizeRankName } from "./ranks";
+
 // Regras da Loja, das Emperor Coins, VIP Mensal, Roleta, Slots e Pix.
 export const PIX_KEY = "santana900biel@gmail.com";
 export const DAILY_COINS = 500;
@@ -93,22 +95,99 @@ const FRAME_CLASSES: Record<string, string> = {
 export const frameClass = (id: string | null | undefined) =>
   (id && FRAME_CLASSES[id]) || "avatar-frame-none";
 
-const TAGS: Record<string, { name: string; colorVar: string }> = {
-  tag_creator: { name: "👑 Creator", colorVar: "--tag-creator" },
-  tag_subcreator: { name: "👑 Sub-Creator", colorVar: "--tag-subcreator" },
-  tag_ziocompany: { name: "🛡️ Zio Company", colorVar: "--tag-zio" },
-  tag_headadmin: { name: "⚔️ HeadAdmin", colorVar: "--tag-headadmin" },
-  tag_vip: { name: "🌟 VIP", colorVar: "--tag-vip" },
-  tag_instrutor: { name: "🪖 Instrutor", colorVar: "--tag-instrutor" },
-  tag_veterano: { name: "Veterano", colorVar: "--tag-veterano" },
-  tag_atirador: { name: "Atirador de Elite", colorVar: "--tag-atirador" },
-  tag_estrategista: { name: "Estrategista", colorVar: "--tag-estrategista" },
-  tag_lenda: { name: "Lenda do EB", colorVar: "--tag-lenda" },
-  tag_elite: { name: "Elite Imperial", colorVar: "--tag-elite" },
+export type TagMeta = {
+  id: string;
+  name: string;
+  colorVar: string;
+  animClass: string;
 };
+
+const TAGS: Record<string, TagMeta> = {
+  tag_creator: {
+    id: "tag_creator",
+    name: "👑 Creator",
+    colorVar: "--tag-creator",
+    animClass: "tag-anim-creator",
+  },
+  tag_subcreator: {
+    id: "tag_subcreator",
+    name: "👑 Sub-Creator",
+    colorVar: "--tag-subcreator",
+    animClass: "tag-anim-subcreator",
+  },
+  tag_ziocompany: {
+    id: "tag_ziocompany",
+    name: "🛡️ Zio Company",
+    colorVar: "--tag-zio",
+    animClass: "tag-anim-zio",
+  },
+  tag_headadmin: {
+    id: "tag_headadmin",
+    name: "⚔️ HeadAdmin",
+    colorVar: "--tag-headadmin",
+    animClass: "tag-anim-headadmin",
+  },
+  tag_vip: {
+    id: "tag_vip",
+    name: "🌟 VIP",
+    colorVar: "--tag-vip",
+    animClass: "tag-anim-vip",
+  },
+  tag_elite: {
+    id: "tag_elite",
+    name: "⚡ Elite Imperial",
+    colorVar: "--tag-elite",
+    animClass: "tag-anim-elite",
+  },
+  tag_veterano: {
+    id: "tag_veterano",
+    name: "🎖️ Veterano",
+    colorVar: "--tag-veterano",
+    animClass: "tag-anim-veterano",
+  },
+  tag_instrutor: {
+    id: "tag_instrutor",
+    name: "🪖 Instrutor",
+    colorVar: "--tag-instrutor",
+    animClass: "tag-anim-instrutor",
+  },
+  tag_atirador: {
+    id: "tag_atirador",
+    name: "🎯 Atirador de Elite",
+    colorVar: "--tag-atirador",
+    animClass: "tag-anim-atirador",
+  },
+  tag_estrategista: {
+    id: "tag_estrategista",
+    name: "🧭 Estrategista",
+    colorVar: "--tag-estrategista",
+    animClass: "tag-anim-estrategista",
+  },
+  tag_lenda: {
+    id: "tag_lenda",
+    name: "🔥 Lenda do EB",
+    colorVar: "--tag-lenda",
+    animClass: "tag-anim-lenda",
+  },
+  tag_comandante: {
+    id: "tag_comandante",
+    name: "🦅 Comandante Tático",
+    colorVar: "--tag-comandante",
+    animClass: "tag-anim-comandante",
+  },
+  tag_operacoes: {
+    id: "tag_operacoes",
+    name: "☠️ Força Especial",
+    colorVar: "--tag-operacoes",
+    animClass: "tag-anim-operacoes",
+  },
+};
+
+export const ALL_TAGS_LIST: readonly TagMeta[] = Object.values(TAGS);
 export const tagInfo = (id: string | null | undefined) => (id ? (TAGS[id] ?? null) : null);
 
 export const SECRET_BANNER_ID = "banner_zio_secreto";
+export const SUPREME_CREATOR_BANNER_ID = "banner_supremo_creator";
 
 export type BannerMeta = {
   id: string;
@@ -117,6 +196,7 @@ export type BannerMeta = {
   className: string;
   tierLabel: string;
   secret?: boolean;
+  creatorOnly?: boolean;
 };
 
 const BANNERS: Record<string, BannerMeta> = {
@@ -127,6 +207,20 @@ const BANNERS: Record<string, BannerMeta> = {
     className: "banner-tatico-noturno",
     tierLabel: "Épico",
   },
+  banner_camuflagem_animada: {
+    id: "banner_camuflagem_animada",
+    name: "Camuflagem Dinâmica",
+    subtitle: "Camuflagem militar tática em movimento contínuo",
+    className: "banner-camuflagem-animada",
+    tierLabel: "Épico",
+  },
+  banner_ondas_neon: {
+    id: "banner_ondas_neon",
+    name: "Ondas de Neon",
+    subtitle: "Ondas de energia cibernética em pulso sincronizado",
+    className: "banner-ondas-neon",
+    tierLabel: "Lendário",
+  },
   banner_ouro_imperial: {
     id: "banner_ouro_imperial",
     name: "Ouro Imperial",
@@ -136,17 +230,31 @@ const BANNERS: Record<string, BannerMeta> = {
   },
   banner_fogo_combate: {
     id: "banner_fogo_combate",
-    name: "Fogo de Artilharia",
-    subtitle: "Brasas e ondas térmicas em movimento",
+    name: "Partículas de Fogo",
+    subtitle: "Brasas ardentes e ondas térmicas em ascensão",
     className: "banner-fogo-combate",
     tierLabel: "Lendário",
   },
+  banner_matrix_digital: {
+    id: "banner_matrix_digital",
+    name: "Chuva Digital Matrix",
+    subtitle: "Fluxo de dados criptografados em cascata verde neon",
+    className: "banner-matrix-digital",
+    tierLabel: "Mítico",
+  },
   banner_relampago_elite: {
     id: "banner_relampago_elite",
-    name: "Tempestade de Elite",
-    subtitle: "Descargas elétricas sobre blindagem escura",
+    name: "Tempestade de Raios",
+    subtitle: "Descargas elétricas de alta tensão sobre blindagem",
     className: "banner-relampago-elite",
     tierLabel: "Mítico",
+  },
+  banner_galaxia_cosmica: {
+    id: "banner_galaxia_cosmica",
+    name: "Galáxia Cósmica",
+    subtitle: "Nebulosa estelar profunda com poeira cósmica dourada",
+    className: "banner-galaxia-cosmica",
+    tierLabel: "Supremo",
   },
   banner_alto_comando: {
     id: "banner_alto_comando",
@@ -163,7 +271,17 @@ const BANNERS: Record<string, BannerMeta> = {
     tierLabel: "Secreto",
     secret: true,
   },
+  [SUPREME_CREATOR_BANNER_ID]: {
+    id: SUPREME_CREATOR_BANNER_ID,
+    name: "Banner Supremo Creator",
+    subtitle: "Aura dourada imperial, borda radiante e partículas exclusivas do Criador",
+    className: "banner-supremo-creator",
+    tierLabel: "Exclusivo Creator",
+    creatorOnly: true,
+  },
 };
+
+export const ALL_BANNERS_LIST: readonly BannerMeta[] = Object.values(BANNERS);
 
 export const bannerInfo = (id: string | null | undefined): BannerMeta | null =>
   id ? (BANNERS[id] ?? null) : null;
@@ -174,10 +292,25 @@ export function hasZioSecretBannerAccess(
   slots: Array<{ rank: string }> = [],
   ownedIds: readonly string[] = [],
 ): boolean {
-  if (robloxId === 5858801016) return true;
-  if (primaryRank === "Creator" || primaryRank === "Zio Company") return true;
-  if (slots.some((s) => s.rank === "Zio Company")) return true;
+  if (robloxId === CREATOR_ROBLOX_ID) return true;
+  const norm = normalizeRankName(primaryRank);
+  if (norm === "Creator" || norm === "Zio Company") return true;
+  if (slots.some((s) => normalizeRankName(s.rank) === "Zio Company")) return true;
   return ownedIds.includes(SECRET_BANNER_ID);
+}
+
+/**
+ * Regra absoluta: SOMENTE o Creator (UserID 5858801016 / nick rip_zio850 / patente Creator)
+ * pode possuir ou equipar o Banner Supremo Creator.
+ */
+export function hasSupremeCreatorBannerAccess(
+  robloxId: number | null | undefined,
+  primaryRank: string,
+  nick?: string | null,
+): boolean {
+  if (robloxId === CREATOR_ROBLOX_ID) return true;
+  if (nick && nick.toLowerCase() === CREATOR_NICK) return true;
+  return normalizeRankName(primaryRank) === "Creator";
 }
 
 /** Mensagem escrita pelas regras do banco (em português) ou um aviso genérico. */

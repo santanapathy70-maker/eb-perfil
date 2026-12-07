@@ -4,12 +4,17 @@ import {
   CREATOR_ROBLOX_ID,
   MAX_SLOTS,
   RANK_NAMES,
+  canZioActOnTarget,
+  hasZioPanelAccess,
   isOfficer,
   isSecretRank,
+  normalizeRankName,
+  privilegeLevel,
   rankForGroupRole,
   rankPosition,
   readSlotsFromExtra,
   syncTrainingStatusForRank,
+  zioGrantableRanks,
 } from "@/lib/ranks";
 import { DIVISION_CODES, RARE_DIVISION_CODES } from "@/lib/divisions";
 import {
@@ -18,12 +23,23 @@ import {
   ROULETTE_COST_COINS,
   SECRET_BANNER_ID,
   SLOT_COST_COINS,
+  SUPREME_CREATOR_BANNER_ID,
   VIP_DAILY_BONUS,
+  bannerInfo,
   discounted,
+  hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
+  tagInfo,
 } from "@/lib/shop";
-import { isVipActive, parseExtraData } from "@/lib/app-types";
+import {
+  isVipActive,
+  parseExtraData,
+  type PlayerWarning,
+  type SlotExtraConfig,
+} from "@/lib/app-types";
 import { clearVerifiedSession, readVerifiedSession, saveVerifiedSession } from "@/lib/auth-storage";
+import { pullGlobalDatabase, pushGlobalDatabase } from "@/lib/global-db.functions";
+import type { GlobalRecord, GlobalStoreSnapshot } from "@/lib/global-db.server";
 
 type Tables = Database["public"]["Tables"];
 type ProfileRow = Tables["profiles"]["Row"];
@@ -55,6 +71,8 @@ type MockSession = {
 };
 
 type MockStore = {
+  revision: number;
+  updatedAt: string;
   session: MockSession | null;
   users: MockUser[];
   profiles: ProfileRow[];
@@ -179,12 +197,29 @@ function createInitialStore(): MockStore {
         training_status: "concluido",
         max_slots: 5,
         active_slot: 1,
-        slots: [{ slot: 2, rank: "Zio Company", division: "COPESP" }],
+        slots: [
+          {
+            slot: 1,
+            rank: "Creator",
+            division: "FE",
+            banner: SUPREME_CREATOR_BANNER_ID,
+            tag: "tag_creator",
+            title: "Criador Supremo EB",
+          },
+          {
+            slot: 2,
+            rank: "Zio Company",
+            division: "COPESP",
+            banner: SECRET_BANNER_ID,
+            tag: "tag_ziocompany",
+            title: "Comando Zio Company",
+          },
+        ],
         medals: ["Medalha Fundador EB Emperor", "Cruz do Alto Comando"],
         vip_tier: "vip_19",
         vip_expires_at: null,
         vip_cdp_reset_used: false,
-        equipped_banner: SECRET_BANNER_ID,
+        equipped_banner: SUPREME_CREATOR_BANNER_ID,
       },
     },
     {
@@ -377,8 +412,10 @@ function createInitialStore(): MockStore {
     { id: "tag_veterano", kind: "tag", name: "Veterano", price: 400, sort: 1 },
     { id: "tag_atirador", kind: "tag", name: "Atirador de Elite", price: 650, sort: 2 },
     { id: "tag_estrategista", kind: "tag", name: "Estrategista", price: 900, sort: 3 },
-    { id: "tag_lenda", kind: "tag", name: "Lenda do EB", price: 1300, sort: 4 },
-    { id: "tag_elite", kind: "tag", name: "Elite Imperial", price: 1800, sort: 5 },
+    { id: "tag_comandante", kind: "tag", name: "Comandante Tático", price: 1150, sort: 4 },
+    { id: "tag_lenda", kind: "tag", name: "Lenda do EB", price: 1300, sort: 5 },
+    { id: "tag_operacoes", kind: "tag", name: "Força Especial", price: 1550, sort: 6 },
+    { id: "tag_elite", kind: "tag", name: "Elite Imperial", price: 1800, sort: 7 },
     {
       id: "banner_tatico_noturno",
       kind: "banner",
@@ -386,23 +423,58 @@ function createInitialStore(): MockStore {
       price: 15000,
       sort: 1,
     },
-    { id: "banner_ouro_imperial", kind: "banner", name: "Ouro Imperial", price: 28000, sort: 2 },
+    {
+      id: "banner_camuflagem_animada",
+      kind: "banner",
+      name: "Camuflagem Dinâmica",
+      price: 22000,
+      sort: 2,
+    },
+    { id: "banner_ouro_imperial", kind: "banner", name: "Ouro Imperial", price: 28000, sort: 3 },
+    { id: "banner_ondas_neon", kind: "banner", name: "Ondas de Neon", price: 36000, sort: 4 },
     {
       id: "banner_fogo_combate",
       kind: "banner",
-      name: "Fogo de Artilharia",
+      name: "Partículas de Fogo",
       price: 45000,
-      sort: 3,
+      sort: 5,
+    },
+    {
+      id: "banner_matrix_digital",
+      kind: "banner",
+      name: "Chuva Digital Matrix",
+      price: 58000,
+      sort: 6,
     },
     {
       id: "banner_relampago_elite",
       kind: "banner",
-      name: "Tempestade de Elite",
+      name: "Tempestade de Raios",
       price: 70000,
-      sort: 4,
+      sort: 7,
     },
-    { id: "banner_alto_comando", kind: "banner", name: "Coroa Suprema EB", price: 100000, sort: 5 },
-    { id: SECRET_BANNER_ID, kind: "banner", name: "Zio Company · Eclipse", price: 100000, sort: 6 },
+    {
+      id: "banner_galaxia_cosmica",
+      kind: "banner",
+      name: "Galáxia Cósmica",
+      price: 85000,
+      sort: 8,
+    },
+    { id: "banner_alto_comando", kind: "banner", name: "Coroa Suprema EB", price: 100000, sort: 9 },
+    {
+      id: SECRET_BANNER_ID,
+      kind: "banner",
+      name: "Zio Company · Eclipse",
+      price: 100000,
+      sort: 10,
+    },
+    {
+      id: SUPREME_CREATOR_BANNER_ID,
+      kind: "banner",
+      name: "Banner Supremo Creator",
+      price: 0,
+      sort: 11,
+    },
   ];
 
   const vip_products: VipProductRow[] = [
@@ -533,6 +605,8 @@ function createInitialStore(): MockStore {
   ];
 
   return {
+    revision: 1,
+    updatedAt: iso(),
     session: null,
     users,
     profiles,
@@ -546,6 +620,7 @@ function createInitialStore(): MockStore {
     user_items: [
       { user_id: creatorId, item_id: "frame_vip_dourada", created_at: iso(-86_400_000) },
       { user_id: creatorId, item_id: SECRET_BANNER_ID, created_at: iso(-86_400_000) },
+      { user_id: creatorId, item_id: SUPREME_CREATOR_BANNER_ID, created_at: iso(-86_400_000) },
       { user_id: officerId, item_id: "frame_ouro", created_at: iso(-86_400_000) },
       { user_id: soldierId, item_id: "frame_ferro", created_at: iso(-86_400_000) },
     ],
@@ -560,27 +635,57 @@ function createInitialStore(): MockStore {
 }
 
 let memoryStore: MockStore | null = null;
+let lastSyncedCloudBlobId: string | null = null;
+let pendingPushTimer: ReturnType<typeof setTimeout> | null = null;
+let syncInFlight = false;
 
-const DEFAULT_BANNERS: ShopItemRow[] = [
+const DEFAULT_EXTRA_SHOP_ITEMS: ShopItemRow[] = [
+  { id: "tag_comandante", kind: "tag", name: "Comandante Tático", price: 1150, sort: 4 },
+  { id: "tag_operacoes", kind: "tag", name: "Força Especial", price: 1550, sort: 6 },
   { id: "banner_tatico_noturno", kind: "banner", name: "Batalhão Noturno", price: 15000, sort: 1 },
-  { id: "banner_ouro_imperial", kind: "banner", name: "Ouro Imperial", price: 28000, sort: 2 },
-  { id: "banner_fogo_combate", kind: "banner", name: "Fogo de Artilharia", price: 45000, sort: 3 },
+  {
+    id: "banner_camuflagem_animada",
+    kind: "banner",
+    name: "Camuflagem Dinâmica",
+    price: 22000,
+    sort: 2,
+  },
+  { id: "banner_ouro_imperial", kind: "banner", name: "Ouro Imperial", price: 28000, sort: 3 },
+  { id: "banner_ondas_neon", kind: "banner", name: "Ondas de Neon", price: 36000, sort: 4 },
+  { id: "banner_fogo_combate", kind: "banner", name: "Partículas de Fogo", price: 45000, sort: 5 },
+  {
+    id: "banner_matrix_digital",
+    kind: "banner",
+    name: "Chuva Digital Matrix",
+    price: 58000,
+    sort: 6,
+  },
   {
     id: "banner_relampago_elite",
     kind: "banner",
-    name: "Tempestade de Elite",
+    name: "Tempestade de Raios",
     price: 70000,
-    sort: 4,
+    sort: 7,
   },
-  { id: "banner_alto_comando", kind: "banner", name: "Coroa Suprema EB", price: 100000, sort: 5 },
-  { id: SECRET_BANNER_ID, kind: "banner", name: "Zio Company · Eclipse", price: 100000, sort: 6 },
+  { id: "banner_galaxia_cosmica", kind: "banner", name: "Galáxia Cósmica", price: 85000, sort: 8 },
+  { id: "banner_alto_comando", kind: "banner", name: "Coroa Suprema EB", price: 100000, sort: 9 },
+  { id: SECRET_BANNER_ID, kind: "banner", name: "Zio Company · Eclipse", price: 100000, sort: 10 },
+  {
+    id: SUPREME_CREATOR_BANNER_ID,
+    kind: "banner",
+    name: "Banner Supremo Creator",
+    price: 0,
+    sort: 11,
+  },
 ];
 
 function hydrateStoreDefaults(store: MockStore): MockStore {
+  if (typeof store.revision !== "number" || !Number.isFinite(store.revision)) store.revision = 1;
+  if (typeof store.updatedAt !== "string") store.updatedAt = new Date().toISOString();
   if (!Array.isArray(store.shop_items)) store.shop_items = [];
-  for (const banner of DEFAULT_BANNERS) {
-    if (!store.shop_items.some((item) => item.id === banner.id)) {
-      store.shop_items.push(banner);
+  for (const item of DEFAULT_EXTRA_SHOP_ITEMS) {
+    if (!store.shop_items.some((s) => s.id === item.id)) {
+      store.shop_items.push(item);
     }
   }
   return store;
@@ -608,7 +713,6 @@ function tryWriteStoreTo(storage: Storage | undefined, store: MockStore): boolea
     return true;
   } catch {
     try {
-      // Fallback: preserve session, profiles, and progression if base64 proof blobs hit quota.
       storage.setItem(STORAGE_KEY, JSON.stringify({ ...store, storage: {} }));
       return true;
     } catch {
@@ -667,6 +771,154 @@ function restoreSessionFromVerifiedStorage(store: MockStore): boolean {
   return true;
 }
 
+function toGlobalSnapshot(store: MockStore): GlobalStoreSnapshot {
+  return {
+    revision: store.revision || 1,
+    updatedAt: store.updatedAt || new Date().toISOString(),
+    users: store.users as unknown as GlobalRecord[],
+    profiles: store.profiles as unknown as GlobalRecord[],
+    user_roles: store.user_roles as unknown as GlobalRecord[],
+    trainings: store.trainings as unknown as GlobalRecord[],
+    training_attendance: store.training_attendance as unknown as GlobalRecord[],
+    promotions: store.promotions as unknown as GlobalRecord[],
+    avisos_eb: store.avisos_eb as unknown as GlobalRecord[],
+    app_settings: store.app_settings as unknown as GlobalRecord[],
+    shop_items: store.shop_items as unknown as GlobalRecord[],
+    user_items: store.user_items as unknown as GlobalRecord[],
+    vip_products: store.vip_products as unknown as GlobalRecord[],
+    roulette_prizes: store.roulette_prizes as unknown as GlobalRecord[],
+    pix_orders: store.pix_orders as unknown as GlobalRecord[],
+    bank_ledger: store.bank_ledger as unknown as GlobalRecord[],
+    promo_codes: store.promo_codes as unknown as GlobalRecord[],
+    promo_redemptions: store.promo_redemptions as unknown as GlobalRecord[],
+  };
+}
+
+export function applyGlobalSnapshotToStore(snapshot: GlobalStoreSnapshot): boolean {
+  const local = loadStore();
+  const prevRev = local.revision;
+  const currentUserId = local.session?.user.id ?? null;
+
+  const updated: MockStore = hydrateStoreDefaults({
+    ...local,
+    revision: snapshot.revision,
+    updatedAt: snapshot.updatedAt,
+    users: snapshot.users as unknown as MockUser[],
+    profiles: snapshot.profiles as unknown as ProfileRow[],
+    user_roles: snapshot.user_roles as unknown as UserRoleRow[],
+    trainings: snapshot.trainings as unknown as TrainingRow[],
+    training_attendance: snapshot.training_attendance as unknown as AttendanceRow[],
+    promotions: snapshot.promotions as unknown as PromotionRow[],
+    avisos_eb: snapshot.avisos_eb as unknown as AvisoRow[],
+    app_settings: snapshot.app_settings as unknown as AppSettingsRow[],
+    shop_items: snapshot.shop_items as unknown as ShopItemRow[],
+    user_items: snapshot.user_items as unknown as UserItemRow[],
+    vip_products: snapshot.vip_products as unknown as VipProductRow[],
+    roulette_prizes: snapshot.roulette_prizes as unknown as RoulettePrizeRow[],
+    pix_orders: snapshot.pix_orders as unknown as PixOrderRow[],
+    bank_ledger: snapshot.bank_ledger as unknown as BankLedgerRow[],
+    promo_codes: snapshot.promo_codes as unknown as PromoCodeRow[],
+    promo_redemptions: snapshot.promo_redemptions as unknown as PromoRedemptionRow[],
+  });
+
+  if (currentUserId && local.session) {
+    const stillExists = updated.users.find((u) => u.id === currentUserId);
+    if (stillExists) {
+      updated.session = { ...local.session, user: stillExists };
+    } else {
+      updated.users.push(local.session.user);
+      const localProfile = local.profiles.find((p) => p.id === currentUserId);
+      if (localProfile) updated.profiles.push(localProfile);
+      updated.session = local.session;
+    }
+  }
+
+  saveStore(updated, { skipRemotePush: true });
+  return snapshot.revision !== prevRev;
+}
+
+export async function pushGlobalStoreNow(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const store = loadStore();
+    const res = await pushGlobalDatabase({ data: toGlobalSnapshot(store) });
+    if (res?.cloudBlobId) lastSyncedCloudBlobId = res.cloudBlobId;
+    if (res?.snapshot && res.snapshot.revision > store.revision) {
+      applyGlobalSnapshotToStore(res.snapshot);
+    }
+  } catch {
+    // Fallback local permanece salvo mesmo se a rede oscilar.
+  }
+}
+
+export async function syncGlobalStoreNow(): Promise<{
+  updated: boolean;
+  revision: number;
+  cloudBlobId: string | null;
+}> {
+  const local = loadStore();
+  if (typeof window === "undefined" || syncInFlight) {
+    return { updated: false, revision: local.revision, cloudBlobId: lastSyncedCloudBlobId };
+  }
+  syncInFlight = true;
+  try {
+    const res = await pullGlobalDatabase();
+    if (res?.cloudBlobId) lastSyncedCloudBlobId = res.cloudBlobId;
+    if (!res?.snapshot) {
+      const pushed = await pushGlobalDatabase({ data: toGlobalSnapshot(local) });
+      if (pushed?.cloudBlobId) lastSyncedCloudBlobId = pushed.cloudBlobId;
+      return {
+        updated: false,
+        revision: pushed?.snapshot.revision ?? local.revision,
+        cloudBlobId: lastSyncedCloudBlobId,
+      };
+    }
+
+    const remote = res.snapshot;
+    const localIds = new Set(local.profiles.map((p) => p.id));
+    const remoteIds = new Set(remote.profiles.map((p) => String(p["id"] ?? "")));
+    const hasMissingLocalProfiles = Array.from(localIds).some((id) => !remoteIds.has(id));
+
+    if (hasMissingLocalProfiles || local.revision > remote.revision) {
+      const pushed = await pushGlobalDatabase({ data: toGlobalSnapshot(local) });
+      if (pushed?.snapshot) {
+        const changed = applyGlobalSnapshotToStore(pushed.snapshot);
+        return {
+          updated: changed,
+          revision: pushed.snapshot.revision,
+          cloudBlobId: pushed.cloudBlobId ?? lastSyncedCloudBlobId,
+        };
+      }
+    } else if (remote.revision > local.revision) {
+      const changed = applyGlobalSnapshotToStore(remote);
+      return {
+        updated: changed,
+        revision: remote.revision,
+        cloudBlobId: res.cloudBlobId ?? lastSyncedCloudBlobId,
+      };
+    }
+
+    return {
+      updated: false,
+      revision: local.revision,
+      cloudBlobId: res.cloudBlobId ?? lastSyncedCloudBlobId,
+    };
+  } catch {
+    return { updated: false, revision: local.revision, cloudBlobId: lastSyncedCloudBlobId };
+  } finally {
+    syncInFlight = false;
+  }
+}
+
+function scheduleRemotePush(): void {
+  if (typeof window === "undefined") return;
+  if (pendingPushTimer) clearTimeout(pendingPushTimer);
+  pendingPushTimer = setTimeout(() => {
+    pendingPushTimer = null;
+    void pushGlobalStoreNow();
+  }, 150);
+}
+
 function loadStore(): MockStore {
   if (typeof window === "undefined") {
     if (!memoryStore) memoryStore = createInitialStore();
@@ -678,17 +930,24 @@ function loadStore(): MockStore {
   const restored = restoreSessionFromVerifiedStorage(store);
   memoryStore = store;
   if (!fromLocal || restored) {
-    saveStore(store);
+    saveStore(store, { skipRemotePush: !restored });
   }
   return store;
 }
 
-function saveStore(store: MockStore): void {
+function saveStore(store: MockStore, options?: { skipRemotePush?: boolean }): void {
+  if (!options?.skipRemotePush) {
+    store.revision = (store.revision || 1) + 1;
+    store.updatedAt = new Date().toISOString();
+  }
   memoryStore = store;
   syncVerifiedSessionFromStore(store);
   if (typeof window === "undefined") return;
   tryWriteStoreTo(window.localStorage, store);
   tryWriteStoreTo(window.sessionStorage, store);
+  if (!options?.skipRemotePush) {
+    scheduleRemotePush();
+  }
 }
 
 export function resetMockStoreMemoryForTest(): void {
@@ -735,6 +994,17 @@ function upsertRobloxProfile(
         if (!store.user_roles.some((r) => r.user_id === existing.id && r.role === "instructor")) {
           store.user_roles.push({ id: makeUuid(), user_id: existing.id, role: "instructor" });
         }
+        if (
+          !store.user_items.some(
+            (u) => u.user_id === existing.id && u.item_id === SUPREME_CREATOR_BANNER_ID,
+          )
+        ) {
+          store.user_items.push({
+            user_id: existing.id,
+            item_id: SUPREME_CREATOR_BANNER_ID,
+            created_at: new Date().toISOString(),
+          });
+        }
       } else if (input.fixedRank && input.rank && profile.rank !== input.rank) {
         profile.rank = input.rank;
         profile.rank_since = new Date().toISOString();
@@ -742,6 +1012,9 @@ function upsertRobloxProfile(
       const extra = parseExtraData(profile.extra_data);
       profile.extra_data = {
         ...extra,
+        ...(isCreator && !extra.equipped_banner
+          ? { equipped_banner: SUPREME_CREATOR_BANNER_ID }
+          : {}),
         training_status: syncTrainingStatusForRank(profile.rank, profile.group_role),
       };
     }
@@ -782,6 +1055,13 @@ function upsertRobloxProfile(
       training_status: syncTrainingStatusForRank(startingRank, input.groupRole ?? null),
       max_slots: isCreator ? 5 : 1,
       active_slot: 1,
+      ...(isCreator
+        ? {
+            equipped_banner: SUPREME_CREATOR_BANNER_ID,
+            slot1_banner: SUPREME_CREATOR_BANNER_ID,
+            slot1_tag: "tag_creator",
+          }
+        : {}),
       slots: [],
       medals: [],
     },
@@ -791,6 +1071,11 @@ function upsertRobloxProfile(
     // Creator recebe apenas "owner" e "instructor" — NUNCA "admin".
     store.user_roles.push({ id: makeUuid(), user_id: id, role: "owner" });
     store.user_roles.push({ id: makeUuid(), user_id: id, role: "instructor" });
+    store.user_items.push({
+      user_id: id,
+      item_id: SUPREME_CREATOR_BANNER_ID,
+      created_at: now,
+    });
   } else if (!store.user_roles.some((r) => r.role === "instructor")) {
     store.user_roles.push({ id: makeUuid(), user_id: id, role: "instructor" });
   }
@@ -803,6 +1088,19 @@ function getCurrentProfile(store: MockStore): ProfileRow {
   const profile = store.profiles.find((p) => p.id === userId);
   if (!profile) throw { code: "P0001", message: "Sessão expirada. Entre novamente." };
   if (profile.banned) throw { code: "P0001", message: "Sua conta está banida." };
+  const extra = parseExtraData(profile.extra_data);
+  if (extra.banned_until) {
+    const until = new Date(extra.banned_until).getTime();
+    if (Number.isFinite(until) && until > Date.now()) {
+      throw {
+        code: "P0001",
+        message: `Conta suspensa temporariamente até ${new Date(until).toLocaleString("pt-BR")}.`,
+      };
+    }
+    if (Number.isFinite(until) && until <= Date.now()) {
+      profile.extra_data = { ...extra, banned_until: null, ban_reason: null };
+    }
+  }
   return profile;
 }
 
@@ -842,15 +1140,22 @@ function canMemberRegisterActions(store: MockStore, userId: string): boolean {
 
 function hasSpecialEntitlement(store: MockStore, p: ProfileRow, itemId: string): boolean {
   const { slots } = readSlotsFromExtra(p.extra_data, p.rank, p.division);
+  if (itemId === SUPREME_CREATOR_BANNER_ID) {
+    return hasSupremeCreatorBannerAccess(p.roblox_id, p.rank, p.nick);
+  }
   if (itemId === "tag_creator") return p.rank === "Creator" || p.roblox_id === CREATOR_ROBLOX_ID;
-  if (itemId === "tag_subcreator") return p.rank === "Sub-Creator";
+  if (itemId === "tag_subcreator") {
+    return p.rank === "Sub-Creator" || slots.some((s) => s.rank === "Sub-Creator");
+  }
   if (itemId === "tag_ziocompany") {
     return p.rank === "Zio Company" || slots.some((s) => s.rank === "Zio Company");
   }
   if (itemId === SECRET_BANNER_ID) {
     return hasZioSecretBannerAccess(p.roblox_id, p.rank, slots);
   }
-  if (itemId === "tag_headadmin") return p.rank === "HeadAdmin";
+  if (itemId === "tag_headadmin") {
+    return p.rank === "HeadAdmin" || slots.some((s) => s.rank === "HeadAdmin");
+  }
   if (itemId === "tag_vip" || itemId === "frame_vip_dourada") return isVipActive(p.extra_data);
   if (itemId === "tag_instrutor") {
     return store.user_roles.some((r) => r.user_id === p.id && r.role === "instructor");
@@ -894,21 +1199,26 @@ function applyPromotionRecord(
   if (row.kind === "division") {
     newRank = target ? target.rank : "";
     if (target) {
-      if (slotNum === 1) {
-        oldDivision = target.division;
-        target.division = newDivision;
-      } else {
-        const extra = parseExtraData(target.extra_data);
-        const { maxSlots, slots } = readSlotsFromExtra(extra, target.rank, target.division);
-        if (slotNum > maxSlots) {
-          throw { code: "P0001", message: `Este militar ainda não desbloqueou o Slot ${slotNum}.` };
-        }
-        const existingSlot = slots.find((s) => s.slot === slotNum);
-        oldDivision = existingSlot?.division ?? null;
-        const updatedSlots = slots
-          .filter((s) => s.slot >= 2)
-          .map((s) => (s.slot === slotNum ? { ...s, division: newDivision } : s));
-        target.extra_data = { ...extra, slots: updatedSlots };
+      const extra = parseExtraData(target.extra_data);
+      const { maxSlots, activeSlot, slots } = readSlotsFromExtra(
+        extra,
+        target.rank,
+        target.division,
+      );
+      if (slotNum > maxSlots) {
+        throw { code: "P0001", message: `Este militar ainda não desbloqueou o Slot ${slotNum}.` };
+      }
+      const existingSlot = slots.find((s) => s.slot === slotNum);
+      oldDivision = existingSlot?.division ?? null;
+      const updatedAll = slots.map((s) =>
+        s.slot === slotNum ? { ...s, division: newDivision } : s,
+      );
+      target.extra_data = {
+        ...extra,
+        slots: updatedAll as unknown as SlotExtraConfig[],
+      };
+      if (slotNum === activeSlot || slotNum === 1) {
+        if (slotNum === activeSlot) target.division = newDivision;
       }
     }
   } else {
@@ -924,43 +1234,48 @@ function applyPromotionRecord(
           "Bloqueio absoluto: apenas o Creator (5858801016 / rip_zio850) pode conceder Creator, Sub-Creator ou Zio Company.",
       };
     }
-    if (
-      target &&
-      slotNum === 1 &&
-      CREATOR_EXCLUSIVE_RANKS.includes(target.rank) &&
-      !actorIsCreator &&
-      !row.bypassPrivilegeCheck
-    ) {
-      throw {
-        code: "P0001",
-        message:
-          "Bloqueio absoluto: apenas o Creator pode alterar a patente de um cargo exclusivo.",
-      };
+    if (target && !actorIsCreator && !row.bypassPrivilegeCheck) {
+      const extra = parseExtraData(target.extra_data);
+      const { slots } = readSlotsFromExtra(extra, target.rank, target.division);
+      const slotCurrent = slots.find((s) => s.slot === slotNum)?.rank ?? target.rank;
+      if (
+        CREATOR_EXCLUSIVE_RANKS.includes(slotCurrent) ||
+        CREATOR_EXCLUSIVE_RANKS.includes(target.rank)
+      ) {
+        throw {
+          code: "P0001",
+          message:
+            "Bloqueio absoluto: apenas o Creator pode alterar a patente de um cargo exclusivo.",
+        };
+      }
     }
 
     if (target) {
-      if (slotNum === 1) {
-        oldRank = target.rank;
+      const extra = parseExtraData(target.extra_data);
+      const { maxSlots, activeSlot, slots } = readSlotsFromExtra(
+        extra,
+        target.rank,
+        target.division,
+      );
+      if (slotNum > maxSlots) {
+        throw { code: "P0001", message: `Este militar ainda não desbloqueou o Slot ${slotNum}.` };
+      }
+      const existingSlot = slots.find((s) => s.slot === slotNum);
+      oldRank = existingSlot?.rank ?? "Recruta";
+      const updatedAll = slots.map((s) => (s.slot === slotNum ? { ...s, rank: newRank } : s));
+      const nextTraining =
+        slotNum === activeSlot
+          ? syncTrainingStatusForRank(newRank, target.group_role)
+          : (extra.training_status ?? syncTrainingStatusForRank(target.rank, target.group_role));
+      target.extra_data = {
+        ...extra,
+        slots: updatedAll as unknown as SlotExtraConfig[],
+        training_status: nextTraining,
+      };
+      if (slotNum === activeSlot) {
         target.rank = newRank;
         target.rank_since = now;
         target.cdp_cleared = false;
-        const extra = parseExtraData(target.extra_data);
-        target.extra_data = {
-          ...extra,
-          training_status: syncTrainingStatusForRank(newRank, target.group_role),
-        };
-      } else {
-        const extra = parseExtraData(target.extra_data);
-        const { maxSlots, slots } = readSlotsFromExtra(extra, target.rank, target.division);
-        if (slotNum > maxSlots) {
-          throw { code: "P0001", message: `Este militar ainda não desbloqueou o Slot ${slotNum}.` };
-        }
-        const existingSlot = slots.find((s) => s.slot === slotNum);
-        oldRank = existingSlot?.rank ?? "Recruta";
-        const updatedSlots = slots
-          .filter((s) => s.slot >= 2)
-          .map((s) => (s.slot === slotNum ? { ...s, rank: newRank } : s));
-        target.extra_data = { ...extra, slots: updatedSlots };
       }
     }
   }
@@ -1389,6 +1704,7 @@ export function createMockSupabaseClient() {
           verifiedAt: new Date().toISOString(),
         });
         saveStore(store);
+        void pushGlobalStoreNow();
         notifyAuth("SIGNED_IN", session);
         return { data: { user, session }, error: null };
       },
@@ -1517,6 +1833,15 @@ export function createMockSupabaseClient() {
             const itemId = String(args["_item"] ?? "");
             const item = store.shop_items.find((i) => i.id === itemId);
             if (!item) throw { code: "P0001", message: "Item não encontrado." };
+            if (
+              item.id === SUPREME_CREATOR_BANNER_ID &&
+              !hasSpecialEntitlement(store, p, item.id)
+            ) {
+              throw {
+                code: "P0001",
+                message: "Banner Supremo exclusivo do Creator (rip_zio850).",
+              };
+            }
             if (item.id === SECRET_BANNER_ID && !hasSpecialEntitlement(store, p, item.id)) {
               throw {
                 code: "P0001",
@@ -1545,6 +1870,16 @@ export function createMockSupabaseClient() {
             if (kind !== "frame" && kind !== "tag" && kind !== "banner") {
               throw { code: "P0001", message: "Tipo de item inválido." };
             }
+            if (
+              itemId === SUPREME_CREATOR_BANNER_ID &&
+              !hasSupremeCreatorBannerAccess(p.roblox_id, p.rank, p.nick)
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Somente o Creator (rip_zio850 / 5858801016) pode equipar o Banner Supremo.",
+              };
+            }
             if (itemId) {
               const owned = store.user_items.some(
                 (u) => u.user_id === p.id && u.item_id === itemId,
@@ -1555,18 +1890,179 @@ export function createMockSupabaseClient() {
               }
             }
             if (kind === "frame") p.equipped_frame = itemId;
-            else if (kind === "tag") p.equipped_tag = itemId;
-            else {
+            else if (kind === "tag") {
+              p.equipped_tag = itemId;
               const extra = parseExtraData(p.extra_data);
-              p.extra_data = { ...extra, equipped_banner: itemId };
+              const { activeSlot, slots } = readSlotsFromExtra(
+                extra,
+                p.rank,
+                p.division,
+                extra.equipped_banner,
+                itemId,
+              );
+              const updated = slots.map((s) => (s.slot === activeSlot ? { ...s, tag: itemId } : s));
+              p.extra_data = {
+                ...extra,
+                ...(activeSlot === 1 ? { slot1_tag: itemId } : {}),
+                slots: updated as unknown as SlotExtraConfig[],
+              };
+            } else {
+              const extra = parseExtraData(p.extra_data);
+              const { activeSlot, slots } = readSlotsFromExtra(
+                extra,
+                p.rank,
+                p.division,
+                itemId,
+                p.equipped_tag,
+              );
+              const updated = slots.map((s) =>
+                s.slot === activeSlot ? { ...s, banner: itemId } : s,
+              );
+              p.extra_data = {
+                ...extra,
+                equipped_banner: itemId,
+                ...(activeSlot === 1 ? { slot1_banner: itemId } : {}),
+                slots: updated as unknown as SlotExtraConfig[],
+              };
             }
+            saveStore(store);
+            return { data: null, error: null };
+          }
+          case "select_active_slot": {
+            const p = getCurrentProfile(store);
+            const targetSlotNum = Number(args["_slot"] ?? 1);
+            const extra = parseExtraData(p.extra_data);
+            const { maxSlots, activeSlot, slots } = readSlotsFromExtra(
+              extra,
+              p.rank,
+              p.division,
+              extra.equipped_banner,
+              p.equipped_tag,
+            );
+            if (!Number.isInteger(targetSlotNum) || targetSlotNum < 1 || targetSlotNum > maxSlots) {
+              throw { code: "P0001", message: "Slot inválido ou ainda não desbloqueado." };
+            }
+            const normalizedSlots = slots.map((s) =>
+              s.slot === activeSlot
+                ? {
+                    ...s,
+                    rank: p.rank,
+                    division: p.division,
+                    banner: s.banner ?? extra.equipped_banner ?? null,
+                    tag: s.tag ?? p.equipped_tag ?? null,
+                  }
+                : s,
+            );
+            const chosen = normalizedSlots.find((s) => s.slot === targetSlotNum);
+            if (!chosen) throw { code: "P0001", message: "Slot não encontrado." };
+            const allowedBanner =
+              chosen.banner === SUPREME_CREATOR_BANNER_ID &&
+              !hasSupremeCreatorBannerAccess(p.roblox_id, chosen.rank, p.nick)
+                ? null
+                : chosen.banner;
+            p.rank = chosen.rank;
+            p.division = chosen.division;
+            p.equipped_tag = chosen.tag ?? null;
+            p.extra_data = {
+              ...extra,
+              active_slot: targetSlotNum,
+              equipped_banner: allowedBanner ?? null,
+              training_status: syncTrainingStatusForRank(chosen.rank, p.group_role),
+              slots: normalizedSlots as unknown as SlotExtraConfig[],
+            };
+            saveStore(store);
+            return { data: targetSlotNum, error: null };
+          }
+          case "customize_slot": {
+            const p = getCurrentProfile(store);
+            const slotNum = Number(args["_slot"] ?? 1);
+            const reqBanner = args["_banner"] ? String(args["_banner"]).trim() : null;
+            const reqTag = args["_tag"] ? String(args["_tag"]).trim() : null;
+            const reqTitle = String(args["_title"] ?? "")
+              .trim()
+              .slice(0, 32);
+
+            const extra = parseExtraData(p.extra_data);
+            const { maxSlots, activeSlot, slots } = readSlotsFromExtra(
+              extra,
+              p.rank,
+              p.division,
+              extra.equipped_banner,
+              p.equipped_tag,
+            );
+            if (!Number.isInteger(slotNum) || slotNum < 1 || slotNum > maxSlots) {
+              throw { code: "P0001", message: "Slot inválido ou ainda não desbloqueado." };
+            }
+            if (reqBanner) {
+              if (!bannerInfo(reqBanner)) {
+                throw { code: "P0001", message: "Banner inválido." };
+              }
+              if (
+                reqBanner === SUPREME_CREATOR_BANNER_ID &&
+                !hasSupremeCreatorBannerAccess(p.roblox_id, p.rank, p.nick)
+              ) {
+                throw {
+                  code: "P0001",
+                  message: "Apenas o Creator (rip_zio850) pode equipar o Banner Supremo.",
+                };
+              }
+              const owned = store.user_items.some(
+                (u) => u.user_id === p.id && u.item_id === reqBanner,
+              );
+              if (!owned && !hasSpecialEntitlement(store, p, reqBanner)) {
+                throw { code: "P0001", message: "Você não possui este banner." };
+              }
+            }
+            if (reqTag) {
+              if (!tagInfo(reqTag)) {
+                throw { code: "P0001", message: "Tag inválida." };
+              }
+              const owned = store.user_items.some(
+                (u) => u.user_id === p.id && u.item_id === reqTag,
+              );
+              if (!owned && !hasSpecialEntitlement(store, p, reqTag)) {
+                throw { code: "P0001", message: "Você não possui esta tag." };
+              }
+            }
+
+            const updatedSlots = slots.map((s) =>
+              s.slot === slotNum
+                ? {
+                    ...s,
+                    banner: reqBanner,
+                    tag: reqTag,
+                    title: reqTitle || null,
+                  }
+                : s,
+            );
+            if (slotNum === activeSlot) {
+              p.equipped_tag = reqTag;
+            }
+            p.extra_data = {
+              ...extra,
+              ...(slotNum === 1
+                ? {
+                    slot1_banner: reqBanner,
+                    slot1_tag: reqTag,
+                    slot1_title: reqTitle || null,
+                  }
+                : {}),
+              ...(slotNum === activeSlot ? { equipped_banner: reqBanner } : {}),
+              slots: updatedSlots as unknown as SlotExtraConfig[],
+            };
             saveStore(store);
             return { data: null, error: null };
           }
           case "unlock_slot_coins": {
             const p = getCurrentProfile(store);
             const extra = parseExtraData(p.extra_data);
-            const { maxSlots, slots } = readSlotsFromExtra(extra, p.rank, p.division);
+            const { maxSlots, slots } = readSlotsFromExtra(
+              extra,
+              p.rank,
+              p.division,
+              extra.equipped_banner,
+              p.equipped_tag,
+            );
             if (maxSlots >= MAX_SLOTS) {
               throw {
                 code: "P0001",
@@ -1581,11 +2077,22 @@ export function createMockSupabaseClient() {
             }
             p.coins -= SLOT_COST_COINS;
             const nextMax = maxSlots + 1;
-            const secondarySlots = [
-              ...slots.filter((s) => s.slot >= 2),
-              { slot: nextMax, rank: "Recruta", division: null },
+            const nextSlots = [
+              ...slots,
+              {
+                slot: nextMax,
+                rank: "Recruta",
+                division: null,
+                banner: null,
+                tag: null,
+                title: null,
+              },
             ];
-            p.extra_data = { ...extra, max_slots: nextMax, slots: secondarySlots };
+            p.extra_data = {
+              ...extra,
+              max_slots: nextMax,
+              slots: nextSlots as unknown as SlotExtraConfig[],
+            };
             writeAuditLog(
               store,
               p.id,
@@ -1973,6 +2480,13 @@ export function createMockSupabaseClient() {
             if (!title || priceCoins < 100) {
               throw { code: "P0001", message: "Informe título e preço mínimo de 100 coins." };
             }
+            if (rewardType === "banner" && rewardValue === SUPREME_CREATOR_BANNER_ID) {
+              throw {
+                code: "P0001",
+                message:
+                  "O Banner Supremo Creator é exclusivo e não pode ir para a Loja de Eventos.",
+              };
+            }
             if (
               rewardType === "rank" &&
               CREATOR_EXCLUSIVE_RANKS.includes(rewardValue) &&
@@ -2078,6 +2592,15 @@ export function createMockSupabaseClient() {
                 bypassPrivilegeCheck: true,
               });
             } else if (rewardType === "frame" || rewardType === "tag" || rewardType === "banner") {
+              if (
+                rewardValue === SUPREME_CREATOR_BANNER_ID &&
+                !hasSupremeCreatorBannerAccess(p.roblox_id, p.rank, p.nick)
+              ) {
+                throw {
+                  code: "P0001",
+                  message: "O Banner Supremo Creator não pode ser adquirido por outros usuários.",
+                };
+              }
               if (!store.user_items.some((u) => u.user_id === p.id && u.item_id === rewardValue)) {
                 store.user_items.push({
                   user_id: p.id,
@@ -2194,11 +2717,19 @@ export function createMockSupabaseClient() {
             const banned = Boolean(args["_banned"]);
             if (userId === adminId)
               throw { code: "P0001", message: "Você não pode banir a si mesmo." };
-            if (banned && isUserAdmin(store, userId)) {
-              throw { code: "P0001", message: "Admins e Creator não podem ser banidos." };
-            }
             const target = store.profiles.find((p) => p.id === userId);
             if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+            if (
+              banned &&
+              (isUserAdmin(store, userId) ||
+                privilegeLevel(target.rank, target.roblox_id, [], target.extra_data) >= 60)
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Zio Company, Sub-Creator, Admins e Creator não podem ser banidos por aqui.",
+              };
+            }
             target.banned = banned;
             writeAuditLog(
               store,
@@ -2345,6 +2876,19 @@ export function createMockSupabaseClient() {
           }
           case "post_community_chat": {
             const p = getCurrentProfile(store);
+            const extra = parseExtraData(p.extra_data);
+            if (extra.muted_until) {
+              const muteEnd = new Date(extra.muted_until).getTime();
+              if (Number.isFinite(muteEnd) && muteEnd > Date.now()) {
+                throw {
+                  code: "P0001",
+                  message: `Você está silenciado no chat até ${new Date(muteEnd).toLocaleString("pt-BR")}.`,
+                };
+              }
+              if (Number.isFinite(muteEnd) && muteEnd <= Date.now()) {
+                p.extra_data = { ...extra, muted_until: null };
+              }
+            }
             const message = String(args["_message"] ?? "")
               .trim()
               .slice(0, 400);
@@ -2538,6 +3082,359 @@ export function createMockSupabaseClient() {
               throw { code: "P0001", message: "Sem permissão para cancelar esta oferta." };
             }
             row.dados = { ...d, status: "cancelled" };
+            saveStore(store);
+            return { data: null, error: null };
+          }
+          case "zio_send_global_announcement": {
+            const actor = getCurrentProfile(store);
+            if (!hasZioPanelAccess(actor.rank, actor.roblox_id, actor.extra_data)) {
+              throw {
+                code: "P0001",
+                message: "Acesso restrito a Zio Company, Sub-Creator e Creator.",
+              };
+            }
+            const title = String(args["_title"] ?? "")
+              .trim()
+              .slice(0, 90);
+            const message = String(args["_message"] ?? "")
+              .trim()
+              .slice(0, 420);
+            const priorityRaw = String(args["_priority"] ?? "zio");
+            const priority =
+              priorityRaw === "urgent" || priorityRaw === "normal" ? priorityRaw : "zio";
+            if (title.length < 3 || message.length < 4) {
+              throw { code: "P0001", message: "Informe título e mensagem do anúncio global." };
+            }
+            const id = makeUuid();
+            const now = new Date().toISOString();
+            store.avisos_eb.unshift({
+              id,
+              titulo: title,
+              mensagem: message,
+              categoria: priority,
+              autor_nick: actor.nick,
+              criado_em: now,
+              tipo: "global_announcement",
+              dados: {
+                id,
+                title,
+                message,
+                priority,
+                authorNick: actor.nick,
+                authorRank: normalizeRankName(actor.rank),
+                createdAt: now,
+              },
+            });
+            writeAuditLog(
+              store,
+              actor.id,
+              "Anúncio Global Zio Enviado",
+              "Todos Online",
+              `${title}: ${message}`,
+            );
+            saveStore(store);
+            void pushGlobalStoreNow();
+            return { data: id, error: null };
+          }
+          case "zio_adjust_coins": {
+            const actor = getCurrentProfile(store);
+            if (!hasZioPanelAccess(actor.rank, actor.roblox_id, actor.extra_data)) {
+              throw {
+                code: "P0001",
+                message: "Acesso restrito a Zio Company, Sub-Creator e Creator.",
+              };
+            }
+            const targetId = String(args["_user"] ?? "");
+            const amount = Number(args["_amount"] ?? 0);
+            const target = store.profiles.find((p) => p.id === targetId);
+            if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+            if (!Number.isFinite(amount) || amount === 0) {
+              throw { code: "P0001", message: "Informe uma quantidade válida de moedas." };
+            }
+            if (
+              amount < 0 &&
+              target.id !== actor.id &&
+              !canZioActOnTarget(
+                actor.rank,
+                actor.roblox_id,
+                actor.extra_data,
+                target.rank,
+                target.roblox_id,
+                target.extra_data,
+              )
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Hierarquia protegida: Zio Company não pode remover moedas de Creator ou Sub-Creator.",
+              };
+            }
+            target.coins = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, target.coins + amount));
+            writeAuditLog(
+              store,
+              actor.id,
+              amount > 0 ? "Comando Zio: Coins Concedidas" : "Comando Zio: Coins Removidas",
+              target.nick,
+              `${amount > 0 ? "+" : ""}${amount} coins (saldo: ${target.coins}).`,
+            );
+            saveStore(store);
+            return { data: target.coins, error: null };
+          }
+          case "zio_set_rank_division": {
+            const actor = getCurrentProfile(store);
+            if (!hasZioPanelAccess(actor.rank, actor.roblox_id, actor.extra_data)) {
+              throw {
+                code: "P0001",
+                message: "Acesso restrito a Zio Company, Sub-Creator e Creator.",
+              };
+            }
+            const targetId = String(args["_user"] ?? "");
+            const slotNum = Number(args["_slot"] ?? 1);
+            const reqRank = String(args["_rank"] ?? "").trim();
+            const reqDiv = args["_division"] ? String(args["_division"]).trim() : null;
+            const reason = String(args["_reason"] ?? "Comando Especial Zio").trim();
+
+            const target = store.profiles.find((p) => p.id === targetId);
+            if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+            if (
+              target.id !== actor.id &&
+              !canZioActOnTarget(
+                actor.rank,
+                actor.roblox_id,
+                actor.extra_data,
+                target.rank,
+                target.roblox_id,
+                target.extra_data,
+              )
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Hierarquia protegida: você não pode alterar patentes de Creator ou Sub-Creator.",
+              };
+            }
+            const allowed = zioGrantableRanks(actor.rank, actor.roblox_id);
+            if (!reqRank || !allowed.includes(reqRank)) {
+              throw {
+                code: "P0001",
+                message:
+                  "Você só pode atribuir patentes até HeadAdmin (cargos Creator são exclusivos do Criador).",
+              };
+            }
+            if (reqDiv && !DIVISION_CODES.includes(reqDiv)) {
+              throw { code: "P0001", message: "Divisão inválida." };
+            }
+
+            applyPromotionRecord(store, {
+              kind: "promotion",
+              player_nick: target.nick,
+              new_rank: reqRank,
+              new_division: null,
+              reason,
+              proof_path: "zio",
+              instructor_id: actor.id,
+              slot: slotNum,
+              bypassPrivilegeCheck: true,
+            });
+            if (reqDiv !== null) {
+              applyPromotionRecord(store, {
+                kind: "division",
+                player_nick: target.nick,
+                new_rank: "",
+                new_division: reqDiv,
+                reason,
+                proof_path: "zio",
+                instructor_id: actor.id,
+                slot: slotNum,
+                bypassPrivilegeCheck: true,
+              });
+            }
+            saveStore(store);
+            return { data: null, error: null };
+          }
+          case "zio_manage_slots_tags": {
+            const actor = getCurrentProfile(store);
+            if (!hasZioPanelAccess(actor.rank, actor.roblox_id, actor.extra_data)) {
+              throw {
+                code: "P0001",
+                message: "Acesso restrito a Zio Company, Sub-Creator e Creator.",
+              };
+            }
+            const targetId = String(args["_user"] ?? "");
+            const target = store.profiles.find((p) => p.id === targetId);
+            if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+            if (
+              target.id !== actor.id &&
+              !canZioActOnTarget(
+                actor.rank,
+                actor.roblox_id,
+                actor.extra_data,
+                target.rank,
+                target.roblox_id,
+                target.extra_data,
+              )
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Hierarquia protegida: não é possível alterar slots/tags de Creator ou Sub-Creator.",
+              };
+            }
+
+            const extra = parseExtraData(target.extra_data);
+            const cur = readSlotsFromExtra(
+              extra,
+              target.rank,
+              target.division,
+              extra.equipped_banner,
+              target.equipped_tag,
+            );
+            const rawMaxSlots =
+              args["_max_slots"] !== undefined ? Number(args["_max_slots"]) : null;
+            const nextMaxSlots =
+              rawMaxSlots !== null && Number.isFinite(rawMaxSlots)
+                ? Math.min(MAX_SLOTS, Math.max(1, Math.floor(rawMaxSlots)))
+                : cur.maxSlots;
+
+            let updatedSlots = [...cur.slots];
+            if (nextMaxSlots > cur.slots.length) {
+              for (let i = cur.slots.length + 1; i <= nextMaxSlots; i++) {
+                updatedSlots.push({
+                  slot: i,
+                  rank: "Recruta",
+                  division: null,
+                  banner: null,
+                  tag: null,
+                  title: null,
+                });
+              }
+            } else if (nextMaxSlots < updatedSlots.length) {
+              updatedSlots = updatedSlots.slice(0, nextMaxSlots);
+            }
+
+            const tagId = args["_tag"] ? String(args["_tag"]).trim() : null;
+            const action = String(args["_action"] ?? "grant");
+            if (tagId) {
+              if (!tagInfo(tagId)) throw { code: "P0001", message: "Tag inválida." };
+              if (
+                (tagId === "tag_creator" || tagId === "tag_subcreator") &&
+                actor.roblox_id !== CREATOR_ROBLOX_ID
+              ) {
+                throw {
+                  code: "P0001",
+                  message: "Tags Creator e Sub-Creator são exclusivas do Criador.",
+                };
+              }
+              if (action === "revoke") {
+                store.user_items = store.user_items.filter(
+                  (u) => !(u.user_id === target.id && u.item_id === tagId),
+                );
+                if (target.equipped_tag === tagId) target.equipped_tag = null;
+                updatedSlots = updatedSlots.map((s) => (s.tag === tagId ? { ...s, tag: null } : s));
+              } else {
+                if (!store.user_items.some((u) => u.user_id === target.id && u.item_id === tagId)) {
+                  store.user_items.push({
+                    user_id: target.id,
+                    item_id: tagId,
+                    created_at: new Date().toISOString(),
+                  });
+                }
+                if (action === "equip" || action === "grant") {
+                  target.equipped_tag = tagId;
+                  updatedSlots = updatedSlots.map((s) =>
+                    s.slot === cur.activeSlot ? { ...s, tag: tagId } : s,
+                  );
+                }
+              }
+            }
+
+            const nextActiveSlot = Math.min(cur.activeSlot, nextMaxSlots);
+            target.extra_data = {
+              ...extra,
+              max_slots: nextMaxSlots,
+              active_slot: nextActiveSlot,
+              slots: updatedSlots as unknown as SlotExtraConfig[],
+            };
+            writeAuditLog(
+              store,
+              actor.id,
+              "Comando Zio: Slots / Tags",
+              target.nick,
+              `Slots: ${nextMaxSlots}/${MAX_SLOTS}${tagId ? ` · Tag ${tagId} (${action})` : ""}`,
+            );
+            saveStore(store);
+            return { data: null, error: null };
+          }
+          case "zio_punish_member": {
+            const actor = getCurrentProfile(store);
+            if (!hasZioPanelAccess(actor.rank, actor.roblox_id, actor.extra_data)) {
+              throw {
+                code: "P0001",
+                message: "Acesso restrito a Zio Company, Sub-Creator e Creator.",
+              };
+            }
+            const targetId = String(args["_user"] ?? "");
+            const action = String(args["_action"] ?? "warn");
+            const minutes = Math.max(1, Number(args["_minutes"] ?? 60));
+            const reason =
+              String(args["_reason"] ?? "").trim() || "Decisão disciplinar Zio Company";
+
+            const target = store.profiles.find((p) => p.id === targetId);
+            if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+            if (target.id === actor.id) {
+              throw { code: "P0001", message: "Você não pode aplicar punições a si mesmo." };
+            }
+            if (
+              !canZioActOnTarget(
+                actor.rank,
+                actor.roblox_id,
+                actor.extra_data,
+                target.rank,
+                target.roblox_id,
+                target.extra_data,
+              )
+            ) {
+              throw {
+                code: "P0001",
+                message: "Hierarquia protegida: Zio Company não pode punir Creator ou Sub-Creator.",
+              };
+            }
+
+            const extra = parseExtraData(target.extra_data);
+            const untilIso = new Date(Date.now() + minutes * 60_000).toISOString();
+            const prevWarnings = Array.isArray(extra.warnings) ? extra.warnings : [];
+
+            if (action === "warn") {
+              const warning: PlayerWarning = {
+                id: makeUuid(),
+                reason,
+                authorNick: actor.nick,
+                createdAt: new Date().toISOString(),
+              };
+              target.extra_data = {
+                ...extra,
+                warnings: [warning, ...prevWarnings].slice(0, 20),
+              };
+            } else if (action === "mute") {
+              target.extra_data = { ...extra, muted_until: untilIso };
+            } else if (action === "unmute") {
+              target.extra_data = { ...extra, muted_until: null };
+            } else if (action === "temp_ban") {
+              target.extra_data = { ...extra, banned_until: untilIso, ban_reason: reason };
+            } else if (action === "unban") {
+              target.banned = false;
+              target.extra_data = { ...extra, banned_until: null, ban_reason: null };
+            } else {
+              throw { code: "P0001", message: "Ação disciplinar desconhecida." };
+            }
+
+            writeAuditLog(
+              store,
+              actor.id,
+              `Comando Zio Disciplinar (${action})`,
+              target.nick,
+              `${reason}${action === "mute" || action === "temp_ban" ? ` (${minutes} min)` : ""}`,
+            );
             saveStore(store);
             return { data: null, error: null };
           }
