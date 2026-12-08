@@ -93,6 +93,7 @@ export type GlobalSystemConfig = {
   autopilotLastRunAt: string | null;
   autopilotCycleCount: number;
   autopilotSummary: string | null;
+  lastBalancedAt?: string | null;
   updatedAt: string;
   updatedByNick: string;
 };
@@ -109,6 +110,7 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalSystemConfig = {
   autopilotLastRunAt: null,
   autopilotCycleCount: 0,
   autopilotSummary: null,
+  lastBalancedAt: null,
   updatedAt: "2026-12-01T00:00:00.000Z",
   updatedByNick: "rip_zio850",
 };
@@ -247,10 +249,7 @@ export function parseExtraData(raw: unknown): ExtraProfileData {
   return raw as ExtraProfileData;
 }
 
-export function resolveAdminPermissions(
-  extra: unknown,
-  isCreator = false,
-): AdminPermissions {
+export function resolveAdminPermissions(extra: unknown, isCreator = false): AdminPermissions {
   if (isCreator) return { ...DEFAULT_ADMIN_PERMISSIONS };
   const data = parseExtraData(extra);
   const perms = data.admin_permissions ?? {};

@@ -193,9 +193,9 @@ export function getAllDynamicRankDefs(): RankDef[] {
       colorHex: c.colorHex,
       permissions: c.permissions,
       customId: c.id,
-      staff: c.staff,
-      creatorOnly: c.creatorOnly,
-      secret: c.secret,
+      staff: Boolean(c.staff),
+      creatorOnly: Boolean(c.creatorOnly),
+      secret: Boolean(c.secret),
     }));
   return [...ALL_RANKS, ...customDefs];
 }
@@ -301,13 +301,16 @@ export function zioGrantableRanks(
   actorRank: string,
   actorRobloxId: number | null | undefined,
 ): string[] {
-  const dynamicNames = dynamicRankRegistry
-    .filter((c) => !c.creatorOnly)
-    .map((c) => c.name);
+  const dynamicNames = dynamicRankRegistry.filter((c) => !c.creatorOnly).map((c) => c.name);
   if (isCreatorAccount(actorRobloxId) || normalizeRankName(actorRank) === "Creator") {
     return [...new Set([...ALL_RANK_NAMES, ...dynamicRankRegistry.map((c) => c.name)])];
   }
-  return [...new Set([...RANK_NAMES.filter((r) => !CREATOR_EXCLUSIVE_RANKS.includes(r)), ...dynamicNames])];
+  return [
+    ...new Set([
+      ...RANK_NAMES.filter((r) => !CREATOR_EXCLUSIVE_RANKS.includes(r)),
+      ...dynamicNames,
+    ]),
+  ];
 }
 
 /** Patentes visíveis para exibição pública; patente secreta aparece só para quem a possui ou para o Creator. */
@@ -406,9 +409,9 @@ export function rankInfo(rank: string): RankDef {
       colorHex: dyn.colorHex,
       permissions: dyn.permissions,
       customId: dyn.id,
-      staff: dyn.staff,
-      creatorOnly: dyn.creatorOnly,
-      secret: dyn.secret,
+      staff: Boolean(dyn.staff),
+      creatorOnly: Boolean(dyn.creatorOnly),
+      secret: Boolean(dyn.secret),
     };
   }
   const st = getStudioItem(rank);

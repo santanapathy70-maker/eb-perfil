@@ -43,13 +43,20 @@ export function bigCoinsToSafeNumber(value: bigint): number {
   return Number(value);
 }
 
-export function getProfileBigCoins(profile: {
-  coins?: number | null;
-  extra_data?: unknown;
-} | null | undefined): bigint {
+export function getProfileBigCoins(
+  profile:
+    | {
+        coins?: number | null;
+        extra_data?: unknown;
+      }
+    | null
+    | undefined,
+): bigint {
   if (!profile) return 0n;
   const extra =
-    profile.extra_data && typeof profile.extra_data === "object" && !Array.isArray(profile.extra_data)
+    profile.extra_data &&
+    typeof profile.extra_data === "object" &&
+    !Array.isArray(profile.extra_data)
       ? (profile.extra_data as Record<string, unknown>)
       : null;
   const exact = extra?.["coins_exact"];
@@ -161,11 +168,11 @@ export function formatCompactCoins(value: number | bigint | string): string {
       const intPart = scaled / 100n;
       const fracPart = Number(scaled % 100n);
       if (fracPart === 0) return `${sign}${intPart.toString()}${unit.suffix}`;
-      const fracStr = fracPart % 10 === 0 ? String(fracPart / 10) : String(fracPart).padStart(2, "0");
+      const fracStr =
+        fracPart % 10 === 0 ? String(fracPart / 10) : String(fracPart).padStart(2, "0");
       return `${sign}${intPart.toString()},${fracStr}${unit.suffix}`;
     }
   }
 
   return `${sign}${formatBigCoinsFull(absBi)}`;
 }
-

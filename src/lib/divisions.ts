@@ -520,10 +520,10 @@ export function getDynamicDivisionDefs(): DivisionDef[] {
     leaderNick: d.leaderNick,
     minRank: d.minRank,
     customId: d.id,
-    rare: d.rare,
-    limited: d.limited,
+    rare: Boolean(d.rare),
+    limited: Boolean(d.limited),
     glowClass: d.glowClass || "badge-shimmer tag-glow",
-    icon: d.icon,
+    ...(d.icon ? { icon: d.icon } : {}),
   }));
 }
 
@@ -565,9 +565,9 @@ export function divisionInfo(code: string | null | undefined) {
       minRank: dyn.minRank,
       customId: dyn.id,
       glowClass: dyn.glowClass || "badge-shimmer tag-glow",
-      icon: dyn.icon,
-      rare: dyn.rare,
-      limited: dyn.limited,
+      ...(dyn.icon ? { icon: dyn.icon } : {}),
+      rare: Boolean(dyn.rare),
+      limited: Boolean(dyn.limited),
     } satisfies DivisionDef;
   }
   const builtIn = ALL_DIVISIONS.find((d) => d.code === code || d.specialItemId === code);

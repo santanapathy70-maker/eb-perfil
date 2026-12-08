@@ -8,6 +8,7 @@ import {
   Bot,
   ChevronsUp,
   Coins,
+  Crown,
   Crosshair,
   Flame,
   Landmark,
@@ -89,6 +90,7 @@ const TABS = [
 const ADMIN_TAB = { to: "/admin", label: "Admin", icon: Landmark } as const;
 const ZIO_TAB = { to: "/zio", label: "Zio", icon: ShieldAlert } as const;
 const STUDIO_TAB = { to: "/estudio", label: "Construtor", icon: Palette } as const;
+const CREATOR_TAB = { to: "/creator", label: "Creator", icon: Crown } as const;
 
 const DISMISSED_ANNOUNCE_KEY = "eb_dismissed_global_announcements_v1";
 const DISMISSED_WARNINGS_KEY = "eb_dismissed_warnings_v1";
@@ -373,10 +375,23 @@ function AppLayout() {
     ...(me.hasStudioAccess ? [STUDIO_TAB] : []),
     ...(me.isAdmin ? [ADMIN_TAB] : []),
     ...(me.isZioAccess ? [ZIO_TAB] : []),
+    ...(me.isCreator ? [CREATOR_TAB] : []),
   ];
+
+  const maintenanceActive = Boolean(me.globalConfig?.maintenanceMode && !me.isCreator);
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-lg md:max-w-5xl lg:max-w-6xl">
+      {maintenanceActive ? (
+        <div
+          role="alert"
+          className="bg-amber-500/20 border-b border-amber-500/50 px-4 py-3 text-center text-xs font-bold text-amber-300"
+        >
+          ⚠️{" "}
+          {me.globalConfig?.maintenanceMessage ||
+            "Sistema em manutenção temporária pelo Creator. Algumas funções estão restritas."}
+        </div>
+      ) : null}
       {/* Barra mobile superior com acesso à Barra Lateral de Atalhos (Drawer) + atalhos de 1 clique */}
       <header className="sticky top-0 z-30 flex items-center gap-1.5 border-b border-border/80 bg-background/95 px-2.5 py-1.5 backdrop-blur-md md:hidden">
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { CREATOR_ROBLOX_ID, isCreatorAccount } from "./ranks";
-import { runAdminAi, runCreatorStructureAi, runMemberAi } from "./ai.server";
+import { runAdminAi, runCreatorStructureAi, runMemberAi, runUniversalSearchAi } from "./ai.server";
 
 const TurnSchema = z.object({
   role: z.enum(["user", "model"]),
@@ -110,3 +110,23 @@ export const generateCreatorStructure = createServerFn({ method: "POST" })
     });
   });
 
+/** IA Universal com Pesquisa no Google Grounding — gera pacotes temáticos completos para qualquer tema. */
+export const generateUniversalPackage = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        prompt: z.string().trim().min(1).max(500),
+        defaultDestination: z
+          .enum(["coin_shop", "limited_shop", "real_money", "all_shops", "inventory_creator"])
+          .default("coin_shop"),
+        defaultMaxStock: z.number().int().min(1).max(1000).default(50),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return runUniversalSearchAi({
+      prompt: data.prompt,
+      defaultDestination: data.defaultDestination,
+      defaultMaxStock: data.defaultMaxStock,
+    });
+  });

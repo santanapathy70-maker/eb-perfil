@@ -109,19 +109,21 @@ async function fetchMe() {
       .filter((d): d is StudioItem => Boolean(d && typeof d === "object" && "id" in d));
     registerStudioItems(items);
   }
-  const customRanks: CustomRankRecord[] = (!customRankRes.error && customRankRes.data
-    ? customRankRes.data
-        .map((r) => r.dados as unknown as CustomRankRecord)
-        .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.name === "string"))
-    : []
+  const customRanks: CustomRankRecord[] = (
+    !customRankRes.error && customRankRes.data
+      ? customRankRes.data
+          .map((r) => r.dados as unknown as CustomRankRecord)
+          .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.name === "string"))
+      : []
   ).sort((a, b) => a.sortOrder - b.sortOrder || a.level - b.level);
   registerDynamicRanks(customRanks);
 
-  const customDivisions: CustomDivisionRecord[] = (!customDivRes.error && customDivRes.data
-    ? customDivRes.data
-        .map((r) => r.dados as unknown as CustomDivisionRecord)
-        .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.code === "string"))
-    : []
+  const customDivisions: CustomDivisionRecord[] = (
+    !customDivRes.error && customDivRes.data
+      ? customDivRes.data
+          .map((r) => r.dados as unknown as CustomDivisionRecord)
+          .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.code === "string"))
+      : []
   ).sort((a, b) => a.sortOrder - b.sortOrder);
   registerDynamicDivisions(customDivisions);
 
@@ -767,4 +769,3 @@ export const creatorCommandQuery = queryOptions({
   queryKey: ["creator-command"],
   queryFn: fetchCreatorCommand,
 });
-

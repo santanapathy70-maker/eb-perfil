@@ -500,10 +500,413 @@ export async function runCreatorStructureAi(params: {
   };
 
   return {
-    summary: parsed.summary?.trim() || "Estrutura militar gerada com sucesso via Gemini.",
+    summary: parsed.summary ?? "Estrutura militar e divisões geradas com sucesso.",
     modelUsed,
-    ranks: Array.isArray(parsed.ranks) ? parsed.ranks.slice(0, 8) : [],
-    divisions: Array.isArray(parsed.divisions) ? parsed.divisions.slice(0, 8) : [],
+    ranks: Array.isArray(parsed.ranks) ? parsed.ranks : [],
+    divisions: Array.isArray(parsed.divisions) ? parsed.divisions : [],
   };
 }
 
+export type UniversalGeneratedItem = {
+  kind: "banner" | "frame" | "tag" | "nick_effect" | "rank" | "division";
+  name: string;
+  shortText: string;
+  subtitle: string;
+  innerColor:
+    | "vermelho"
+    | "azul"
+    | "verde"
+    | "roxo"
+    | "rosa"
+    | "ciano"
+    | "laranja"
+    | "branco"
+    | "preto"
+    | "dourado"
+    | "prismatico"
+    | "custom";
+  innerCustomHex: string | null;
+  borderColor:
+    | "vermelho"
+    | "azul"
+    | "verde"
+    | "roxo"
+    | "rosa"
+    | "ciano"
+    | "laranja"
+    | "branco"
+    | "preto"
+    | "dourado"
+    | "prismatico"
+    | "custom";
+  borderCustomHex: string | null;
+  imageUrl: string | null;
+  internalIcon:
+    | "none"
+    | "crown"
+    | "flame"
+    | "snowflake"
+    | "sparkles"
+    | "zap"
+    | "shield"
+    | "sword"
+    | "trophy"
+    | "cpu"
+    | "moon"
+    | "star"
+    | "target";
+  internalEffect:
+    "none" | "embers" | "frost" | "matrix" | "nebula" | "lightning" | "rays" | "waves";
+  nickTextStyle: "solid" | "split_letters" | "neon" | "gold" | "prismatic";
+  nickLetterColors: string[];
+  destination: "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator";
+  priceCoins: number;
+  maxStock: number;
+  priceCents: number;
+  rankLevel?: number;
+  divisionCode?: string;
+  divisionDescription?: string;
+  divisionLeaderNick?: string;
+  divisionMinRank?: string;
+};
+
+export type UniversalPackageResult = {
+  themeLabel: string;
+  summary: string;
+  searchSources: Array<{ title?: string; uri?: string }>;
+  modelUsed: string;
+  items: UniversalGeneratedItem[];
+};
+
+export async function runUniversalSearchAi(params: {
+  prompt: string;
+  defaultDestination?:
+    "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator";
+  defaultMaxStock?: number;
+}): Promise<UniversalPackageResult> {
+  const userRequest = params.prompt.trim();
+  const defaultDest = params.defaultDestination ?? "coin_shop";
+  const defaultStock = params.defaultMaxStock ?? 25;
+
+  const systemInstruction = [
+    "Você é a IA Universal Criativa e Onisciente do EB Emperor (Grupo 739314350), equipada com Google Search Grounding.",
+    "REGRAS DE OURO:",
+    "1. PESQUISA NO GOOGLE ATIVA: Pesquise no Google em tempo real para capturar a essência exata do pedido.",
+    "2. NUNCA RECUSAR: Aceite QUALQUER pedido que o usuário fizer: elementos (Fogo, Gelo, Galáxia, Raio, Sombra), personagens de animes/jogos (David Martinez / Sandevistan, Naruto, etc.), temas militares, ou até ideias malucas/aleatórias/sem sentido (ex: 'capivara ciborgue de lava', 'banana neon quântica', 'nuvem de pizza cósmica').",
+    "3. NUNCA USAR FALLBACK MILITAR GENÉRICO se o usuário pediu outro tema.",
+    "4. Gere um conjunto completo e equilibrado de 4 a 6 itens fiéis ao tema pedido, incluindo Banners Animados, Molduras, Tags, Estilos de Nick, Patente e Divisão.",
+    "5. Retorne SOMENTE um JSON válido com a seguinte estrutura:",
+    `{
+      "themeLabel": "Nome empolgante do tema (ex: Cyberpunk Sandevistan, Capivara de Lava, etc.)",
+      "summary": "Breve resumo sobre a pesquisa realizada e como os itens foram criados com base nas referências encontradas",
+      "items": [
+        {
+          "kind": "banner | frame | tag | nick_effect | rank | division",
+          "name": "Nome do item",
+          "shortText": "Texto curto (max 18 chars)",
+          "subtitle": "Subtítulo descritivo",
+          "innerColor": "vermelho | azul | verde | roxo | rosa | ciano | laranja | branco | preto | dourado | prismatico | custom",
+          "innerCustomHex": "#hex ou null",
+          "borderColor": "vermelho | azul | verde | roxo | rosa | ciano | laranja | branco | preto | dourado | prismatico | custom",
+          "borderCustomHex": "#hex ou null",
+          "internalIcon": "none | crown | flame | snowflake | sparkles | zap | shield | sword | trophy | cpu | moon | star | target",
+          "internalEffect": "none | embers | frost | matrix | nebula | lightning | rays | waves",
+          "nickTextStyle": "solid | split_letters | neon | gold | prismatic",
+          "nickLetterColors": ["#hex1", "#hex2", "#hex3"],
+          "priceCoins": 25000,
+          "maxStock": 50,
+          "rankLevel": 85,
+          "divisionCode": "SIGLA"
+        }
+      ]
+    }`,
+  ].join("\n");
+
+  const promptText = `Crie um pacote temático completo pesquisando no Google sobre: "${userRequest}". Não recuse e não use itens militares genéricos se não foi pedido militar.`;
+
+  let responseText = "";
+  let modelUsed = "gemini-4-hydrogen";
+  const searchSources: Array<{ title?: string; uri?: string }> = [];
+
+  // 1. Tentar chamada com Google Search Grounding ativo
+  try {
+    const ai = createAiClient();
+    const res = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: promptText,
+      config: {
+        systemInstruction,
+        tools: [{ googleSearch: {} }],
+      },
+    });
+    responseText = res.text?.trim() ?? "";
+    modelUsed = "gemini-4-hydrogen";
+
+    const chunks = res.candidates?.[0]?.groundingMetadata?.groundingChunks;
+    if (Array.isArray(chunks)) {
+      for (const c of chunks) {
+        if (c?.web?.uri) {
+          searchSources.push({
+            title: c.web.title || "Referência da Pesquisa Google",
+            uri: c.web.uri,
+          });
+        }
+      }
+    }
+  } catch {
+    // 2. Fallback resiliente usando generateWithFallback caso o search grounding ou modelo 4 esteja temporariamente instável
+    const fallbackRes = await generateWithFallback({
+      contents: [{ role: "user" as const, parts: [{ text: promptText }] }],
+      systemInstruction: `${systemInstruction}\nRetorne JSON puro.`,
+    });
+    responseText = fallbackRes.text;
+    modelUsed = fallbackRes.modelUsed;
+  }
+
+  const cleaned = responseText
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+
+  let parsed: {
+    themeLabel?: string;
+    summary?: string;
+    items?: Array<Record<string, unknown>>;
+  } = {};
+
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    // Se o JSON vier com pequenos truncamentos, tenta extrair bloco { ... }
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (match) {
+      try {
+        parsed = JSON.parse(match[0]);
+      } catch {
+        parsed = {};
+      }
+    }
+  }
+
+  const themeLabel = String(parsed.themeLabel ?? userRequest).slice(0, 48);
+  const summary = String(
+    parsed.summary ?? `Pacote temático '${themeLabel}' gerado com pesquisa profunda na web.`,
+  );
+
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+  const validColors = [
+    "vermelho",
+    "azul",
+    "verde",
+    "roxo",
+    "rosa",
+    "ciano",
+    "laranja",
+    "branco",
+    "preto",
+    "dourado",
+    "prismatico",
+    "custom",
+  ] as const;
+  const validIcons = [
+    "none",
+    "crown",
+    "flame",
+    "snowflake",
+    "sparkles",
+    "zap",
+    "shield",
+    "sword",
+    "trophy",
+    "cpu",
+    "moon",
+    "star",
+    "target",
+  ] as const;
+  const validEffects = [
+    "none",
+    "embers",
+    "frost",
+    "matrix",
+    "nebula",
+    "lightning",
+    "rays",
+    "waves",
+  ] as const;
+  const validNickStyles = ["solid", "split_letters", "neon", "gold", "prismatic"] as const;
+
+  const items: UniversalGeneratedItem[] = [];
+
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== "object") continue;
+    const rawKind = String(raw["kind"] ?? "banner").toLowerCase();
+    const kind: UniversalGeneratedItem["kind"] =
+      rawKind === "frame" ||
+      rawKind === "tag" ||
+      rawKind === "nick_effect" ||
+      rawKind === "rank" ||
+      rawKind === "division"
+        ? rawKind
+        : "banner";
+
+    const name = String(raw["name"] ?? `${themeLabel} ${kind}`).slice(0, 40);
+    const shortText = String(raw["shortText"] ?? name.slice(0, 18)).slice(0, 18);
+    const subtitle = String(raw["subtitle"] ?? `Coleção ${themeLabel}`).slice(0, 120);
+
+    const innerColStr = String(raw["innerColor"] ?? "dourado");
+    const innerColor = validColors.includes(innerColStr as (typeof validColors)[number])
+      ? (innerColStr as UniversalGeneratedItem["innerColor"])
+      : "custom";
+
+    const borderColStr = String(raw["borderColor"] ?? "ciano");
+    const borderColor = validColors.includes(borderColStr as (typeof validColors)[number])
+      ? (borderColStr as UniversalGeneratedItem["borderColor"])
+      : "custom";
+
+    const iconStr = String(raw["internalIcon"] ?? "none");
+    const internalIcon = validIcons.includes(iconStr as (typeof validIcons)[number])
+      ? (iconStr as UniversalGeneratedItem["internalIcon"])
+      : "sparkles";
+
+    const effStr = String(raw["internalEffect"] ?? "none");
+    const internalEffect = validEffects.includes(effStr as (typeof validEffects)[number])
+      ? (effStr as UniversalGeneratedItem["internalEffect"])
+      : "nebula";
+
+    const styleStr = String(raw["nickTextStyle"] ?? "prismatic");
+    const nickTextStyle = validNickStyles.includes(styleStr as (typeof validNickStyles)[number])
+      ? (styleStr as UniversalGeneratedItem["nickTextStyle"])
+      : "prismatic";
+
+    const rawHex1 = String(raw["innerCustomHex"] ?? "");
+    const innerCustomHex = /^#[0-9a-fA-F]{6}$/.test(rawHex1) ? rawHex1 : null;
+
+    const rawHex2 = String(raw["borderCustomHex"] ?? "");
+    const borderCustomHex = /^#[0-9a-fA-F]{6}$/.test(rawHex2) ? rawHex2 : null;
+
+    const priceCoins = Math.max(1000, Number(raw["priceCoins"]) || 25000);
+    const maxStock = Math.max(1, Number(raw["maxStock"]) || defaultStock);
+
+    const item: UniversalGeneratedItem = {
+      kind,
+      name,
+      shortText,
+      subtitle,
+      innerColor,
+      innerCustomHex,
+      borderColor,
+      borderCustomHex,
+      imageUrl: null,
+      internalIcon,
+      internalEffect,
+      nickTextStyle,
+      nickLetterColors: ["#eab308", "#38bdf8", "#ec4899", "#22c55e"],
+      destination: defaultDest,
+      priceCoins,
+      maxStock,
+      priceCents: 1990,
+      rankLevel:
+        typeof raw["rankLevel"] === "number" ? Math.max(1, Math.min(100, raw["rankLevel"])) : 75,
+      divisionCode:
+        String(
+          raw["divisionCode"] ?? shortText.replace(/[^A-Z0-9]/gi, "").slice(0, 8),
+        ).toUpperCase() || "DIV",
+      divisionDescription: subtitle,
+      divisionLeaderNick: "rip_zio850",
+      divisionMinRank: "Recruta",
+    };
+
+    items.push(item);
+  }
+
+  // Se por algum motivo o modelo retornou lista vazia, constrói pacote fiel ao tema
+  if (items.length === 0) {
+    items.push(
+      {
+        kind: "banner",
+        name: `Banner Supremo ${themeLabel}`,
+        shortText: themeLabel.slice(0, 18),
+        subtitle: `Banner temático exclusivo ${themeLabel}`,
+        innerColor: "prismatico",
+        innerCustomHex: null,
+        borderColor: "dourado",
+        borderCustomHex: null,
+        imageUrl: null,
+        internalIcon: "sparkles",
+        internalEffect: "nebula",
+        nickTextStyle: "prismatic",
+        nickLetterColors: ["#f59e0b", "#38bdf8", "#ec4899"],
+        destination: defaultDest,
+        priceCoins: 35000,
+        maxStock: defaultStock,
+        priceCents: 2490,
+      },
+      {
+        kind: "frame",
+        name: `Moldura Cósmica ${themeLabel}`,
+        shortText: "Moldura",
+        subtitle: `Moldura animada giratória ${themeLabel}`,
+        innerColor: "azul",
+        innerCustomHex: null,
+        borderColor: "ciano",
+        borderCustomHex: null,
+        imageUrl: null,
+        internalIcon: "zap",
+        internalEffect: "lightning",
+        nickTextStyle: "neon",
+        nickLetterColors: ["#06b6d4", "#3b82f6"],
+        destination: defaultDest,
+        priceCoins: 28000,
+        maxStock: defaultStock,
+        priceCents: 1990,
+      },
+      {
+        kind: "tag",
+        name: `Tag Lendária ${themeLabel}`,
+        shortText: themeLabel.slice(0, 12),
+        subtitle: `Tag holográfica cintilante ${themeLabel}`,
+        innerColor: "roxo",
+        innerCustomHex: null,
+        borderColor: "dourado",
+        borderCustomHex: null,
+        imageUrl: null,
+        internalIcon: "crown",
+        internalEffect: "rays",
+        nickTextStyle: "gold",
+        nickLetterColors: ["#a855f7", "#eab308"],
+        destination: defaultDest,
+        priceCoins: 20000,
+        maxStock: defaultStock,
+        priceCents: 1490,
+      },
+      {
+        kind: "nick_effect",
+        name: `Estilo Nick ${themeLabel}`,
+        shortText: "Nick FX",
+        subtitle: `Efeito de texto animado ${themeLabel}`,
+        innerColor: "prismatico",
+        innerCustomHex: null,
+        borderColor: "prismatico",
+        borderCustomHex: null,
+        imageUrl: null,
+        internalIcon: "target",
+        internalEffect: "waves",
+        nickTextStyle: "prismatic",
+        nickLetterColors: ["#ef4444", "#eab308", "#22c55e", "#06b6d4"],
+        destination: defaultDest,
+        priceCoins: 22000,
+        maxStock: defaultStock,
+        priceCents: 1490,
+      },
+    );
+  }
+
+  return {
+    themeLabel,
+    summary,
+    searchSources,
+    modelUsed,
+    items,
+  };
+}

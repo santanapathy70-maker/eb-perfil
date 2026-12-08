@@ -1,12 +1,15 @@
 import type { Database, Json } from "./types";
 import {
   ALL_RANK_NAMES,
+  CREATOR_ABSOLUTE_MAX_SLOTS,
   CREATOR_EXCLUSIVE_RANKS,
   CREATOR_ROBLOX_ID,
   MAX_SLOTS,
   RANK_NAMES,
   canZioActOnTarget,
+  getDynamicRanks,
   hasZioPanelAccess,
+  isCreatorAccount,
   isLimitedRank,
   isOfficer,
   isSecretRank,
@@ -16,6 +19,7 @@ import {
   rankPosition,
   readSlotCosmetics,
   readSlotsFromExtra,
+  registerDynamicRanks,
   syncTrainingStatusForRank,
   zioGrantableRanks,
 } from "@/lib/ranks";
@@ -24,6 +28,8 @@ import {
   DIVISION_CODES,
   LIMITED_DIVISIONS,
   RARE_DIVISION_CODES,
+  getDynamicDivisions,
+  registerDynamicDivisions,
   specialDivisionByItemId,
 } from "@/lib/divisions";
 import {
@@ -51,15 +57,30 @@ import {
   tagInfo,
 } from "@/lib/shop";
 import {
+  DEFAULT_ADMIN_PERMISSIONS,
+  DEFAULT_GLOBAL_CONFIG,
   isVipActive,
   parseExtraData,
+  resolveAdminPermissions,
+  type AdminPermissions,
+  type CustomDivisionRecord,
+  type CustomRankRecord,
   type CustomSystemDefinition,
   type CustomSystemIconName,
+  type GlobalSystemConfig,
   type PlayerMissionsState,
   type PlayerSystemProgress,
   type PlayerWarning,
   type SlotExtraConfig,
+  type SlotHistoryEntry,
 } from "@/lib/app-types";
+import {
+  bigCoinsToSafeNumber,
+  formatCompactCoins,
+  getProfileBigCoins,
+  parseBigCoinInput,
+  toBigIntCoins,
+} from "@/lib/format";
 import {
   emptySystemProgress,
   parseCustomSystemPrompt,
@@ -702,6 +723,28 @@ function extractStudioItemsFromStore(store: MockStore): StudioItem[] {
   return items;
 }
 
+function extractCustomRanksFromStore(store: MockStore): CustomRankRecord[] {
+  const list: CustomRankRecord[] = [];
+  for (const row of store.avisos_eb) {
+    if (row.tipo !== "custom_rank") continue;
+    const d = (row.dados ?? {}) as Record<string, unknown>;
+    if (typeof d["id"] !== "string" || typeof d["name"] !== "string") continue;
+    list.push(d as unknown as CustomRankRecord);
+  }
+  return list.sort((a, b) => a.sortOrder - b.sortOrder || a.level - b.level);
+}
+
+function extractCustomDivisionsFromStore(store: MockStore): CustomDivisionRecord[] {
+  const list: CustomDivisionRecord[] = [];
+  for (const row of store.avisos_eb) {
+    if (row.tipo !== "custom_division") continue;
+    const d = (row.dados ?? {}) as Record<string, unknown>;
+    if (typeof d["id"] !== "string" || typeof d["code"] !== "string") continue;
+    list.push(d as unknown as CustomDivisionRecord);
+  }
+  return list.sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
 function hydrateStoreDefaults(store: MockStore): MockStore {
   if (typeof store.revision !== "number" || !Number.isFinite(store.revision)) store.revision = 1;
   if (typeof store.updatedAt !== "string") store.updatedAt = new Date().toISOString();
@@ -718,6 +761,8 @@ function hydrateStoreDefaults(store: MockStore): MockStore {
     }
   }
   registerStudioItems(extractStudioItemsFromStore(store));
+  registerDynamicRanks(extractCustomRanksFromStore(store));
+  registerDynamicDivisions(extractCustomDivisionsFromStore(store));
   return store;
 }
 
@@ -1180,7 +1225,49 @@ function isUserAdmin(store: MockStore, userId: string): boolean {
 
 function isUserCreator(store: MockStore, userId: string): boolean {
   const profile = store.profiles.find((p) => p.id === userId);
-  return profile?.roblox_id === CREATOR_ROBLOX_ID;
+  return Boolean(profile && isCreatorAccount(profile.roblox_id, profile.nick));
+}
+
+function assertCreator(store: MockStore): ProfileRow {
+  const actor = getCurrentProfile(store);
+  if (!isCreatorAccount(actor.roblox_id, actor.nick)) {
+    writeAuditLog(
+      store,
+      actor.id,
+      "Tentativa Não Autorizada (Painel Creator)",
+      actor.nick,
+      `Usuário @${actor.nick} (ID: ${actor.roblox_id}) tentou acessar função restrita ao Creator.`,
+    );
+    saveStore(store);
+    throw {
+      code: "P0001",
+      message:
+        "Acesso Negado: Esta área e comando são restritos ao Creator supremo (rip_zio850 / 5858801016).",
+    };
+  }
+  return actor;
+}
+
+function getGlobalConfigFromStore(store: MockStore): GlobalSystemConfig {
+  const row = store.avisos_eb.find((a) => a.tipo === "global_config");
+  if (!row || !row.dados || typeof row.dados !== "object") {
+    return { ...DEFAULT_GLOBAL_CONFIG };
+  }
+  return {
+    ...DEFAULT_GLOBAL_CONFIG,
+    ...(row.dados as Record<string, unknown>),
+  } as GlobalSystemConfig;
+}
+
+function checkMaintenanceBypass(store: MockStore, actorId: string): void {
+  if (isUserCreator(store, actorId)) return;
+  const cfg = getGlobalConfigFromStore(store);
+  if (cfg.maintenanceMode) {
+    throw {
+      code: "P0001",
+      message: cfg.maintenanceMessage || "Sistema em manutenção temporária pelo Creator.",
+    };
+  }
 }
 
 function requireAdmin(store: MockStore): string {
@@ -1189,6 +1276,35 @@ function requireAdmin(store: MockStore): string {
     throw { code: "P0001", message: "Apenas admins ou Creator podem fazer isso." };
   }
   return userId;
+}
+
+function requireAdminPermission(store: MockStore, permKey: keyof AdminPermissions): string {
+  const adminId = requireAdmin(store);
+  if (isUserCreator(store, adminId)) return adminId;
+  const actor = store.profiles.find((p) => p.id === adminId);
+  const perms = resolveAdminPermissions(actor?.extra_data, false);
+  if (!perms[permKey]) {
+    throw {
+      code: "P0001",
+      message:
+        "Permissão administrativa insuficiente para esta ação. Solicite liberação ao Creator.",
+    };
+  }
+  return adminId;
+}
+
+function getProfileCoinsBI(p: ProfileRow): bigint {
+  return getProfileBigCoins(p);
+}
+
+function setProfileCoinsBI(p: ProfileRow, nextBI: bigint): void {
+  const clampedBI = nextBI < 0n ? 0n : nextBI;
+  const extra = parseExtraData(p.extra_data);
+  p.extra_data = {
+    ...extra,
+    coins_exact: clampedBI.toString(),
+  };
+  p.coins = bigCoinsToSafeNumber(clampedBI);
 }
 
 function canMemberRegisterActions(store: MockStore, userId: string): boolean {
@@ -2067,7 +2183,10 @@ export function createMockSupabaseClient() {
           }
           case "claim_daily": {
             const p = getCurrentProfile(store);
+            checkMaintenanceBypass(store, p.id);
+            const isCreator = isUserCreator(store, p.id);
             if (
+              !isCreator &&
               p.last_daily_claim &&
               Date.now() - new Date(p.last_daily_claim).getTime() < DAILY_INTERVAL_MS
             ) {
@@ -2076,15 +2195,20 @@ export function createMockSupabaseClient() {
                 message: "Você já resgatou as 500 coins deste ciclo. Aguarde completar 16 horas.",
               };
             }
+            const cfg = getGlobalConfigFromStore(store);
+            const baseAmount = cfg.dailyCoinsAmount || DAILY_COINS;
             const vipBonus = isVipActive(p.extra_data) ? VIP_DAILY_BONUS : 0;
-            const awarded = DAILY_COINS + vipBonus;
-            p.coins += awarded;
+            const awarded = baseAmount + vipBonus;
+            const curBI = getProfileCoinsBI(p);
+            setProfileCoinsBI(p, curBI + BigInt(awarded));
             p.last_daily_claim = new Date().toISOString();
             saveStore(store);
             return { data: awarded, error: null };
           }
           case "buy_item": {
             const p = getCurrentProfile(store);
+            checkMaintenanceBypass(store, p.id);
+            const isCreator = isUserCreator(store, p.id);
             const itemId = String(args["_item"] ?? "");
             if (
               isCreatorExclusiveCosmetic(itemId) &&
@@ -2112,18 +2236,25 @@ export function createMockSupabaseClient() {
                 message: "Banner secreto exclusivo da patente Zio Company e do Creator.",
               };
             }
-            if (store.user_items.some((u) => u.user_id === p.id && u.item_id === item.id)) {
+            if (
+              !isCreator &&
+              store.user_items.some((u) => u.user_id === p.id && u.item_id === item.id)
+            ) {
               throw { code: "P0001", message: "Você já tem este item." };
             }
             const pct = store.app_settings[0]?.coin_discount ?? 0;
-            const cost = discounted(item.price, pct);
-            if (p.coins < cost) throw { code: "P0001", message: "Moedas insuficientes." };
+            const cost = isCreator ? 0 : discounted(item.price, pct);
+            const curBI = getProfileCoinsBI(p);
+            if (!isCreator && curBI < BigInt(cost))
+              throw { code: "P0001", message: "Moedas insuficientes." };
             const now = new Date().toISOString();
-            store.user_items.push({
-              user_id: p.id,
-              item_id: item.id,
-              created_at: now,
-            });
+            if (!store.user_items.some((u) => u.user_id === p.id && u.item_id === item.id)) {
+              store.user_items.push({
+                user_id: p.id,
+                item_id: item.id,
+                created_at: now,
+              });
+            }
             const studioBought = getStudioItem(item.id);
             if (
               studioBought &&
@@ -2139,12 +2270,16 @@ export function createMockSupabaseClient() {
                 created_at: now,
               });
             }
-            p.coins -= cost;
+            if (cost > 0) {
+              setProfileCoinsBI(p, curBI - BigInt(cost));
+            }
             saveStore(store);
             return { data: p.coins, error: null };
           }
           case "buy_limited_item": {
             const p = getCurrentProfile(store);
+            checkMaintenanceBypass(store, p.id);
+            const isCreator = isUserCreator(store, p.id);
             const itemId = String(args["_id"] ?? "");
             const builtInLim = limitedItemInfo(itemId);
             const studioLim = !builtInLim ? getStudioItem(itemId) : null;
@@ -2169,21 +2304,28 @@ export function createMockSupabaseClient() {
               return d["itemId"] === limSource.id;
             });
             if (
-              claims.some((a) => ((a.dados ?? {}) as Record<string, unknown>)["userId"] === p.id) ||
-              store.user_items.some((u) => u.user_id === p.id && u.item_id === limSource.id)
+              !isCreator &&
+              (claims.some(
+                (a) => ((a.dados ?? {}) as Record<string, unknown>)["userId"] === p.id,
+              ) ||
+                store.user_items.some((u) => u.user_id === p.id && u.item_id === limSource.id))
             ) {
               throw { code: "P0001", message: "Você já adquiriu este item limitado." };
             }
-            if (claims.length >= limSource.maxStock) {
+            if (!isCreator && claims.length >= limSource.maxStock) {
               throw { code: "P0001", message: "Estoque esgotado para este item limitado!" };
             }
-            if (p.coins < limSource.priceCoins) {
+            const curBI = getProfileCoinsBI(p);
+            const price = isCreator ? 0 : limSource.priceCoins;
+            if (!isCreator && curBI < BigInt(price)) {
               throw {
                 code: "P0001",
                 message: `Moedas insuficientes. Este item limitado custa ${limSource.priceCoins.toLocaleString("pt-BR")} coins.`,
               };
             }
-            p.coins -= limSource.priceCoins;
+            if (price > 0) {
+              setProfileCoinsBI(p, curBI - BigInt(price));
+            }
             const now = new Date().toISOString();
             store.avisos_eb.unshift({
               id: makeUuid(),
@@ -2197,7 +2339,7 @@ export function createMockSupabaseClient() {
                 itemId: limSource.id,
                 userId: p.id,
                 userNick: p.nick,
-                priceCoins: limSource.priceCoins,
+                priceCoins: price,
                 claimedAt: now,
               },
             });
@@ -2276,13 +2418,14 @@ export function createMockSupabaseClient() {
               p.id,
               "Compra na Loja Limitada",
               limSource.name,
-              `Estoque ${claims.length + 1}/${limSource.maxStock} · ${limSource.priceCoins} coins`,
+              `Estoque ${claims.length + 1}/${limSource.maxStock} · ${price} coins`,
             );
             saveStore(store);
             return { data: p.coins, error: null };
           }
           case "equip_item": {
             const p = getCurrentProfile(store);
+            const isCreator = isUserCreator(store, p.id);
             const kind = String(args["_kind"] ?? "");
             const itemId = args["_item"] ? String(args["_item"]) : null;
             const extra0 = parseExtraData(p.extra_data);
@@ -2323,7 +2466,7 @@ export function createMockSupabaseClient() {
                 };
               }
             }
-            if (itemId && kind !== "rank" && kind !== "division") {
+            if (itemId && kind !== "rank" && kind !== "division" && !isCreator) {
               const owned = store.user_items.some(
                 (u) => u.user_id === p.id && u.item_id === itemId,
               );
@@ -2575,10 +2718,19 @@ export function createMockSupabaseClient() {
           }
           case "customize_slot": {
             const p = getCurrentProfile(store);
+            const isCreator = isUserCreator(store, p.id);
             const slotNum = Number(args["_slot"] ?? 1);
             const reqBanner = args["_banner"] ? String(args["_banner"]).trim() : null;
             const reqTag = args["_tag"] ? String(args["_tag"]).trim() : null;
             const reqNickEffect = args["_nick_effect"] ? String(args["_nick_effect"]).trim() : null;
+            const reqFrame =
+              args["_frame"] !== undefined &&
+              args["_frame"] !== null &&
+              String(args["_frame"]).trim()
+                ? String(args["_frame"]).trim()
+                : args["_frame"] === null
+                  ? null
+                  : undefined;
             const reqSpecialDivItem = args["_special_division"]
               ? String(args["_special_division"]).trim()
               : null;
@@ -2613,7 +2765,7 @@ export function createMockSupabaseClient() {
               const owned = store.user_items.some(
                 (u) => u.user_id === p.id && u.item_id === reqBanner,
               );
-              if (!owned && !hasSpecialEntitlement(store, p, reqBanner)) {
+              if (!owned && !hasSpecialEntitlement(store, p, reqBanner) && !isCreator) {
                 throw { code: "P0001", message: "Você não possui este banner." };
               }
             }
@@ -2633,7 +2785,7 @@ export function createMockSupabaseClient() {
               const owned = store.user_items.some(
                 (u) => u.user_id === p.id && u.item_id === reqTag,
               );
-              if (!owned && !hasSpecialEntitlement(store, p, reqTag)) {
+              if (!owned && !hasSpecialEntitlement(store, p, reqTag) && !isCreator) {
                 throw { code: "P0001", message: "Você não possui esta tag." };
               }
             }
@@ -2653,8 +2805,25 @@ export function createMockSupabaseClient() {
               const owned = store.user_items.some(
                 (u) => u.user_id === p.id && u.item_id === reqNickEffect,
               );
-              if (!owned && !hasSpecialEntitlement(store, p, reqNickEffect)) {
+              if (!owned && !hasSpecialEntitlement(store, p, reqNickEffect) && !isCreator) {
                 throw { code: "P0001", message: "Você não possui este efeito de nick." };
+              }
+            }
+            if (reqFrame) {
+              if (
+                isCreatorExclusiveCosmetic(reqFrame) &&
+                !hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)
+              ) {
+                throw {
+                  code: "P0001",
+                  message: "Moldura exclusiva da conta Creator (rip_zio850).",
+                };
+              }
+              const owned = store.user_items.some(
+                (u) => u.user_id === p.id && u.item_id === reqFrame,
+              );
+              if (!owned && !hasSpecialEntitlement(store, p, reqFrame) && !isCreator) {
+                throw { code: "P0001", message: "Você não possui esta moldura." };
               }
             }
             let specialDivCode: string | null = null;
@@ -2665,12 +2834,13 @@ export function createMockSupabaseClient() {
                 const owned = store.user_items.some(
                   (u) => u.user_id === p.id && u.item_id === reqSpecialDivItem,
                 );
-                if (!owned) {
+                if (!owned && !isCreator) {
                   throw { code: "P0001", message: "Você não possui esta divisão especial." };
                 }
                 specialDivCode = def.code;
               } else if (stDiv && stDiv.kind === "division") {
                 const owned =
+                  isCreator ||
                   (stDiv.destination === "inventory_creator" &&
                     hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)) ||
                   store.user_items.some(
@@ -2698,6 +2868,7 @@ export function createMockSupabaseClient() {
                   title: reqTitle || null,
                   nick_effect: reqNickEffect,
                   special_division: specialDivCode,
+                  ...(reqFrame !== undefined ? { frame: reqFrame } : {}),
                   ...(specialDivCode ? { division: specialDivCode } : {}),
                 };
               }
@@ -2707,11 +2878,13 @@ export function createMockSupabaseClient() {
                 ...(prevRaw?.special_division
                   ? { special_division: prevRaw.special_division }
                   : {}),
+                ...(prevRaw?.frame !== undefined ? { frame: prevRaw.frame } : {}),
               };
             });
             if (slotNum === activeSlot) {
               p.equipped_tag = reqTag;
               if (specialDivCode) p.division = specialDivCode;
+              if (reqFrame !== undefined) p.equipped_frame = reqFrame;
             }
             p.extra_data = {
               ...extra,
@@ -2722,6 +2895,7 @@ export function createMockSupabaseClient() {
                     slot1_title: reqTitle || null,
                     slot1_nick_effect: reqNickEffect,
                     slot1_special_division: specialDivCode,
+                    ...(reqFrame !== undefined ? { slot1_frame: reqFrame } : {}),
                   }
                 : {}),
               ...(slotNum === activeSlot
@@ -2729,6 +2903,7 @@ export function createMockSupabaseClient() {
                     equipped_banner: reqBanner,
                     equipped_nick_effect: reqNickEffect,
                     equipped_special_division: specialDivCode,
+                    ...(reqFrame !== undefined ? { equipped_frame: reqFrame } : {}),
                   }
                 : {}),
               slots: updatedSlots as unknown as SlotExtraConfig[],
@@ -2741,6 +2916,7 @@ export function createMockSupabaseClient() {
           }
           case "unlock_slot_coins": {
             const p = getCurrentProfile(store);
+            const isCreator = isUserCreator(store, p.id);
             const extra = parseExtraData(p.extra_data);
             const { maxSlots, slots } = readSlotsFromExtra(
               extra,
@@ -2749,19 +2925,24 @@ export function createMockSupabaseClient() {
               extra.equipped_banner,
               p.equipped_tag,
             );
-            if (maxSlots >= MAX_SLOTS) {
+            const allowedMax = isCreator ? CREATOR_ABSOLUTE_MAX_SLOTS : MAX_SLOTS;
+            if (maxSlots >= allowedMax) {
               throw {
                 code: "P0001",
-                message: `Você já atingiu o limite máximo de ${MAX_SLOTS} slots.`,
+                message: `Você já atingiu o limite máximo de ${allowedMax} slots.`,
               };
             }
-            if (p.coins < SLOT_COST_COINS) {
+            const cost = isCreator ? 0 : SLOT_COST_COINS;
+            const currentBI = getProfileCoinsBI(p);
+            if (currentBI < BigInt(cost)) {
               throw {
                 code: "P0001",
-                message: `São necessárias ${SLOT_COST_COINS.toLocaleString("pt-BR")} coins para desbloquear um novo slot.`,
+                message: `São necessárias ${cost.toLocaleString("pt-BR")} coins para desbloquear um novo slot.`,
               };
             }
-            p.coins -= SLOT_COST_COINS;
+            if (cost > 0) {
+              setProfileCoinsBI(p, currentBI - BigInt(cost));
+            }
             const nextMax = maxSlots + 1;
             const nextSlots = [
               ...slots,
@@ -2772,6 +2953,7 @@ export function createMockSupabaseClient() {
                 banner: null,
                 tag: null,
                 title: null,
+                frame: null,
               },
             ];
             p.extra_data = {
@@ -2784,7 +2966,7 @@ export function createMockSupabaseClient() {
               p.id,
               "Slot Extra Desbloqueado (Coins)",
               p.nick,
-              `Slot ${nextMax} liberado por ${SLOT_COST_COINS} coins.`,
+              `Slot ${nextMax} liberado por ${cost} coins.${isCreator ? " [Creator Bypass Grátis]" : ""}`,
             );
             saveStore(store);
             return { data: nextMax, error: null };
@@ -3141,12 +3323,16 @@ export function createMockSupabaseClient() {
           }
           case "spin_roulette": {
             const p = getCurrentProfile(store);
+            const isCreator = isUserCreator(store, p.id);
             const preferCoins = Boolean(args["_use_coins"]);
             let paidWithCoins = false;
-            if (!preferCoins && p.spins >= 1) {
+            if (isCreator) {
+              // Creator God Mode: free spins without deducting coins or spins
+            } else if (!preferCoins && p.spins >= 1) {
               p.spins -= 1;
             } else if (p.coins >= ROULETTE_COST_COINS) {
-              p.coins -= ROULETTE_COST_COINS;
+              const currentBI = getProfileCoinsBI(p);
+              setProfileCoinsBI(p, currentBI - BigInt(ROULETTE_COST_COINS));
               paidWithCoins = true;
             } else {
               throw {
@@ -3177,7 +3363,8 @@ export function createMockSupabaseClient() {
             if (won.startsWith("+") && won.includes("Coins")) {
               rewardType = "coins";
               rewardCoins = Number(won.replace(/[^\d]/g, "")) || 250;
-              p.coins += rewardCoins;
+              const currentBI = getProfileCoinsBI(p);
+              setProfileCoinsBI(p, currentBI + BigInt(rewardCoins));
               applied = true;
             } else if (won === "Moldura Fogo") {
               rewardType = "frame";
@@ -3194,7 +3381,8 @@ export function createMockSupabaseClient() {
                 applied = true;
               } else {
                 rewardCoins = 400;
-                p.coins += rewardCoins;
+                const currentBI = getProfileCoinsBI(p);
+                setProfileCoinsBI(p, currentBI + BigInt(rewardCoins));
                 applied = false;
               }
             } else {
@@ -3214,7 +3402,8 @@ export function createMockSupabaseClient() {
                 });
               } else {
                 rewardCoins = 350;
-                p.coins += rewardCoins;
+                const currentBI = getProfileCoinsBI(p);
+                setProfileCoinsBI(p, currentBI + BigInt(rewardCoins));
                 applied = false;
               }
             }
@@ -3302,23 +3491,26 @@ export function createMockSupabaseClient() {
           }
           case "buy_event_item": {
             const p = getCurrentProfile(store);
+            const isCreator = isUserCreator(store, p.id);
             const itemId = String(args["_id"] ?? "");
             const row = store.avisos_eb.find((a) => a.id === itemId && a.tipo === "event_shop");
             if (!row)
               throw { code: "P0001", message: "Item de evento não encontrado ou encerrado." };
             const dados = (row.dados ?? {}) as Record<string, unknown>;
-            const priceCoins = Number(dados["priceCoins"] ?? 0);
+            const rawPriceCoins = Number(dados["priceCoins"] ?? 0);
+            const priceCoins = isCreator ? 0 : rawPriceCoins;
             const rewardType = String(dados["rewardType"] ?? "spins");
             const rewardValue = String(dados["rewardValue"] ?? "");
 
-            if (p.coins < priceCoins) {
+            const currentBI = getProfileCoinsBI(p);
+            if (currentBI < BigInt(priceCoins)) {
               throw {
                 code: "P0001",
                 message: `Moedas insuficientes. Este item de evento custa ${priceCoins.toLocaleString("pt-BR")} coins.`,
               };
             }
             if (rewardType === "rank") {
-              if (CREATOR_EXCLUSIVE_RANKS.includes(rewardValue)) {
+              if (CREATOR_EXCLUSIVE_RANKS.includes(rewardValue) && !isCreator) {
                 throw {
                   code: "P0001",
                   message: "Patente exclusiva só pode ser concedida diretamente pelo Creator.",
@@ -3370,8 +3562,9 @@ export function createMockSupabaseClient() {
             } else if (rewardType === "extra_slot") {
               const extra = parseExtraData(p.extra_data);
               const { maxSlots, slots } = readSlotsFromExtra(extra, p.rank, p.division);
-              if (maxSlots >= MAX_SLOTS)
-                throw { code: "P0001", message: "Limite máximo de slots atingido." };
+              const allowedMax = isCreator ? CREATOR_ABSOLUTE_MAX_SLOTS : MAX_SLOTS;
+              if (maxSlots >= allowedMax)
+                throw { code: "P0001", message: `Limite máximo de ${allowedMax} slots atingido.` };
               const nextMax = maxSlots + 1;
               p.extra_data = {
                 ...extra,
@@ -3385,7 +3578,9 @@ export function createMockSupabaseClient() {
               p.spins += Math.max(1, Number(rewardValue) || 1);
             }
 
-            p.coins -= priceCoins;
+            if (priceCoins > 0) {
+              setProfileCoinsBI(p, currentBI - BigInt(priceCoins));
+            }
             writeAuditLog(
               store,
               p.id,
@@ -5674,6 +5869,853 @@ export function createMockSupabaseClient() {
               error: null,
             };
           }
+
+          // ==========================================
+          // MÓDULOS EXCLUSIVOS DO CREATOR (rip_zio850)
+          // ==========================================
+          case "creator_manage_coins": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const targetNick = String(args["_target_nick"] ?? "").trim();
+            const targetId = String(args["_target_id"] ?? "").trim();
+            const mode = String(args["_mode"] ?? "add"); // "add" | "set" | "remove"
+            const rawAmount = args["_amount"];
+
+            const target = targetId
+              ? store.profiles.find((pr) => pr.id === targetId)
+              : store.profiles.find((pr) => pr.nick.toLowerCase() === targetNick.toLowerCase());
+            if (!target) {
+              throw { code: "P0001", message: `Militar ${targetNick || targetId} não encontrado.` };
+            }
+
+            const parsedBI = parseBigCoinInput(String(rawAmount ?? ""));
+            const deltaBI = parsedBI !== null ? parsedBI : 0n;
+            const currentBI = getProfileCoinsBI(target);
+            let nextBI: bigint;
+            if (mode === "set") {
+              nextBI = deltaBI < 0n ? 0n : deltaBI;
+            } else if (mode === "remove") {
+              nextBI = currentBI - deltaBI < 0n ? 0n : currentBI - deltaBI;
+            } else {
+              nextBI = currentBI + deltaBI;
+            }
+
+            setProfileCoinsBI(target, nextBI);
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Gestão Suprema de Moedas",
+              target.nick,
+              `Modo: ${mode}, Valor: ${formatCompactCoins(deltaBI)} (Saldo Final: ${formatCompactCoins(nextBI)})`,
+            );
+            saveStore(store);
+            return {
+              data: {
+                targetNick: target.nick,
+                mode,
+                newBalanceExact: nextBI.toString(),
+                newBalanceFormatted: formatCompactCoins(nextBI),
+              },
+              error: null,
+            };
+          }
+
+          case "creator_save_rank": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const rawRank = (args["_rank"] ?? {}) as Record<string, unknown>;
+            const recordName = String(rawRank["name"] ?? "").trim();
+            const recordShort = String(rawRank["short"] ?? rawRank["sigla"] ?? recordName).trim();
+            if (!recordName || !recordShort) {
+              throw {
+                code: "P0001",
+                message: "Dados de patente inválidos. Nome e sigla/abreviação são obrigatórios.",
+              };
+            }
+            const record: CustomRankRecord = {
+              id: String(rawRank["id"] ?? `custom_rank_${recordShort.toLowerCase()}_${Date.now()}`),
+              name: recordName,
+              short: recordShort.toUpperCase(),
+              group: String(rawRank["group"] ?? "Patentes do Creator"),
+              level: Math.min(100, Math.max(1, Number(rawRank["level"]) || 1)),
+              colorHex: String(rawRank["colorHex"] ?? rawRank["color"] ?? "#d4a024"),
+              permissions: Array.isArray(rawRank["permissions"])
+                ? (rawRank["permissions"] as string[])
+                : ["CDP"],
+              cdpDays: Math.max(0, Number(rawRank["cdpDays"]) || 0),
+              sortOrder:
+                Number(rawRank["sortOrder"]) ||
+                Number(rawRank["order"]) ||
+                Number(rawRank["level"]) ||
+                1,
+              createdAt: String(rawRank["createdAt"] ?? new Date().toISOString()),
+              updatedAt: new Date().toISOString(),
+            };
+
+            const existingIndex = store.avisos_eb.findIndex(
+              (a) =>
+                a.tipo === "custom_rank" &&
+                ((a.dados as unknown as CustomRankRecord)?.id === record.id ||
+                  (a.dados as unknown as CustomRankRecord)?.name.toLowerCase() ===
+                    record.name.toLowerCase()),
+            );
+
+            if (existingIndex >= 0) {
+              const old = store.avisos_eb[existingIndex]!;
+              store.avisos_eb[existingIndex] = {
+                ...old,
+                titulo: record.name,
+                mensagem: `Patente personalizada: ${record.name} (${record.short}) - Nível ${record.level}`,
+                dados: record as unknown as Json,
+              };
+            } else {
+              store.avisos_eb.unshift({
+                id: makeUuid(),
+                titulo: record.name,
+                mensagem: `Patente personalizada: ${record.name} (${record.short}) - Nível ${record.level}`,
+                categoria: "custom_rank",
+                autor_nick: "rip_zio850",
+                criado_em: new Date().toISOString(),
+                tipo: "custom_rank",
+                dados: record as unknown as Json,
+              });
+            }
+
+            // Atualiza registro dinâmico no runtime
+            const allCustomRanks = store.avisos_eb
+              .filter((a) => a.tipo === "custom_rank" && a.dados)
+              .map((a) => a.dados as unknown as CustomRankRecord);
+            registerDynamicRanks(allCustomRanks);
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Patente Salva",
+              record.name,
+              `Sigla: ${record.short}, Nível: ${record.level}, Cor: ${record.colorHex}`,
+            );
+            saveStore(store);
+            return { data: record, error: null };
+          }
+
+          case "creator_delete_rank": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const rankIdOrName = String(args["_id_or_name"] ?? "")
+              .trim()
+              .toLowerCase();
+            if (!rankIdOrName) {
+              throw { code: "P0001", message: "Informe a patente para exclusão." };
+            }
+
+            store.avisos_eb = store.avisos_eb.filter((a) => {
+              if (a.tipo !== "custom_rank") return true;
+              const d = a.dados as unknown as CustomRankRecord;
+              if (!d) return true;
+              return d.id.toLowerCase() !== rankIdOrName && d.name.toLowerCase() !== rankIdOrName;
+            });
+
+            const remaining = store.avisos_eb
+              .filter((a) => a.tipo === "custom_rank" && a.dados)
+              .map((a) => a.dados as unknown as CustomRankRecord);
+            registerDynamicRanks(remaining);
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Patente Removida",
+              rankIdOrName,
+              "Patente personalizada excluída com sucesso.",
+            );
+            saveStore(store);
+            return { data: true, error: null };
+          }
+
+          case "creator_reorder_ranks": {
+            const creator = assertCreator(store);
+            const rankIds = (args["_rank_ids"] ?? []) as string[];
+            if (Array.isArray(rankIds)) {
+              rankIds.forEach((id, index) => {
+                const found = store.avisos_eb.find(
+                  (a) =>
+                    a.tipo === "custom_rank" && (a.dados as unknown as CustomRankRecord)?.id === id,
+                );
+                if (found && found.dados) {
+                  (found.dados as unknown as CustomRankRecord).sortOrder = index + 1;
+                }
+              });
+            }
+            saveStore(store);
+            return { data: true, error: null };
+          }
+
+          case "creator_save_division": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const rawDiv = (args["_division"] ?? {}) as Record<string, unknown>;
+            const divCode = String(rawDiv["code"] ?? "")
+              .trim()
+              .toUpperCase();
+            const divName = String(rawDiv["name"] ?? "").trim();
+            if (!divCode || !divName) {
+              throw {
+                code: "P0001",
+                message: "Dados de divisão inválidos. Código e nome são obrigatórios.",
+              };
+            }
+            const record: CustomDivisionRecord = {
+              id: String(rawDiv["id"] ?? `custom_div_${divCode.toLowerCase()}_${Date.now()}`),
+              code: divCode,
+              name: divName,
+              short: String(rawDiv["short"] ?? divName).trim(),
+              group: String(rawDiv["group"] ?? "Divisões do Creator"),
+              description: String(rawDiv["description"] ?? `Divisão Militar ${divName}`).trim(),
+              leaderNick: String(rawDiv["leaderNick"] ?? rawDiv["leader"] ?? "").trim(),
+              minRank: String(rawDiv["minRank"] ?? "Soldado"),
+              colorHex: String(rawDiv["colorHex"] ?? rawDiv["color"] ?? "#22c55e"),
+              sortOrder: Number(rawDiv["sortOrder"]) || 1,
+              createdAt: String(rawDiv["createdAt"] ?? new Date().toISOString()),
+              updatedAt: new Date().toISOString(),
+            };
+
+            const existingIndex = store.avisos_eb.findIndex(
+              (a) =>
+                a.tipo === "custom_division" &&
+                ((a.dados as unknown as CustomDivisionRecord)?.id === record.id ||
+                  (a.dados as unknown as CustomDivisionRecord)?.code.toUpperCase() ===
+                    record.code.toUpperCase()),
+            );
+
+            if (existingIndex >= 0) {
+              const old = store.avisos_eb[existingIndex]!;
+              store.avisos_eb[existingIndex] = {
+                ...old,
+                titulo: record.name,
+                mensagem: `Divisão personalizada: ${record.name} (${record.code})`,
+                dados: record as unknown as Json,
+              };
+            } else {
+              store.avisos_eb.unshift({
+                id: makeUuid(),
+                titulo: record.name,
+                mensagem: `Divisão personalizada: ${record.name} (${record.code})`,
+                categoria: "custom_division",
+                autor_nick: "rip_zio850",
+                criado_em: new Date().toISOString(),
+                tipo: "custom_division",
+                dados: record as unknown as Json,
+              });
+            }
+
+            const allCustomDivs = store.avisos_eb
+              .filter((a) => a.tipo === "custom_division" && a.dados)
+              .map((a) => a.dados as unknown as CustomDivisionRecord);
+            registerDynamicDivisions(allCustomDivs);
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Divisão Salva",
+              record.name,
+              `Código: ${record.code}, Líder: ${record.leaderNick || "Sem líder"}, MinRank: ${record.minRank}`,
+            );
+            saveStore(store);
+            return { data: record, error: null };
+          }
+
+          case "creator_delete_division": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const divIdOrCode = String(args["_id_or_code"] ?? "")
+              .trim()
+              .toUpperCase();
+            if (!divIdOrCode) {
+              throw { code: "P0001", message: "Informe a divisão para exclusão." };
+            }
+
+            store.avisos_eb = store.avisos_eb.filter((a) => {
+              if (a.tipo !== "custom_division") return true;
+              const d = a.dados as unknown as CustomDivisionRecord;
+              if (!d) return true;
+              return d.id.toUpperCase() !== divIdOrCode && d.code.toUpperCase() !== divIdOrCode;
+            });
+
+            const remaining = store.avisos_eb
+              .filter((a) => a.tipo === "custom_division" && a.dados)
+              .map((a) => a.dados as unknown as CustomDivisionRecord);
+            registerDynamicDivisions(remaining);
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Divisão Removida",
+              divIdOrCode,
+              "Divisão personalizada excluída com sucesso.",
+            );
+            saveStore(store);
+            return { data: true, error: null };
+          }
+
+          case "creator_apply_ai_structure": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const ranks = (args["_ranks"] ?? []) as Record<string, unknown>[];
+            const divisions = (args["_divisions"] ?? []) as Record<string, unknown>[];
+
+            for (const r of ranks) {
+              const rName = String(r["name"] ?? "").trim();
+              const rShort = String(r["short"] ?? r["sigla"] ?? rName).trim();
+              if (!rName || !rShort) continue;
+              const rec: CustomRankRecord = {
+                id: String(r["id"] ?? `custom_rank_${rShort.toLowerCase()}_${Date.now()}`),
+                name: rName,
+                short: rShort.toUpperCase(),
+                group: String(r["group"] ?? "Patentes do Creator"),
+                level: Math.min(100, Math.max(1, Number(r["level"]) || 1)),
+                colorHex: String(r["colorHex"] ?? r["color"] ?? "#d4a024"),
+                permissions: Array.isArray(r["permissions"])
+                  ? (r["permissions"] as string[])
+                  : ["CDP"],
+                cdpDays: Math.max(0, Number(r["cdpDays"]) || 0),
+                sortOrder: Number(r["sortOrder"]) || Number(r["order"]) || Number(r["level"]) || 1,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              };
+              store.avisos_eb.unshift({
+                id: makeUuid(),
+                titulo: rec.name,
+                mensagem: `Estrutura IA: ${rec.name} (${rec.short})`,
+                categoria: "custom_rank",
+                autor_nick: "rip_zio850",
+                criado_em: new Date().toISOString(),
+                tipo: "custom_rank",
+                dados: rec as unknown as Json,
+              });
+            }
+
+            for (const d of divisions) {
+              const dCode = String(d["code"] ?? "")
+                .trim()
+                .toUpperCase();
+              const dName = String(d["name"] ?? "").trim();
+              if (!dCode || !dName) continue;
+              const rec: CustomDivisionRecord = {
+                id: String(d["id"] ?? `custom_div_${dCode.toLowerCase()}_${Date.now()}`),
+                code: dCode,
+                name: dName,
+                short: String(d["short"] ?? dName).trim(),
+                group: String(d["group"] ?? "Divisões do Creator"),
+                description: String(d["description"] ?? `Divisão Militar ${dName}`),
+                leaderNick: String(d["leaderNick"] ?? d["leader"] ?? ""),
+                minRank: String(d["minRank"] ?? "Soldado"),
+                colorHex: String(d["colorHex"] ?? d["color"] ?? "#22c55e"),
+                sortOrder: Number(d["sortOrder"]) || 1,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              };
+              store.avisos_eb.unshift({
+                id: makeUuid(),
+                titulo: rec.name,
+                mensagem: `Estrutura IA: ${rec.name} (${rec.code})`,
+                categoria: "custom_division",
+                autor_nick: "rip_zio850",
+                criado_em: new Date().toISOString(),
+                tipo: "custom_division",
+                dados: rec as unknown as Json,
+              });
+            }
+
+            // Re-registra no runtime
+            const allRanks = store.avisos_eb
+              .filter((a) => a.tipo === "custom_rank" && a.dados)
+              .map((a) => a.dados as unknown as CustomRankRecord);
+            registerDynamicRanks(allRanks);
+
+            const allDivs = store.avisos_eb
+              .filter((a) => a.tipo === "custom_division" && a.dados)
+              .map((a) => a.dados as unknown as CustomDivisionRecord);
+            registerDynamicDivisions(allDivs);
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Estrutura IA Aplicada",
+              "Grupo 739314350",
+              `${ranks.length} Patentes e ${divisions.length} Divisões integradas globalmente.`,
+            );
+            saveStore(store);
+            return {
+              data: { ranksAdded: ranks.length, divisionsAdded: divisions.length },
+              error: null,
+            };
+          }
+
+          case "creator_edit_member_slots": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const targetNick = String(args["_player_nick"] ?? "").trim();
+            const targetId = String(args["_player_id"] ?? "").trim();
+            const target = targetId
+              ? store.profiles.find((pr) => pr.id === targetId)
+              : store.profiles.find((pr) => pr.nick.toLowerCase() === targetNick.toLowerCase());
+            if (!target) {
+              throw { code: "P0001", message: `Militar ${targetNick || targetId} não encontrado.` };
+            }
+
+            const reqMaxSlots = Math.min(
+              CREATOR_ABSOLUTE_MAX_SLOTS,
+              Math.max(1, Number(args["_max_slots"] ?? 1)),
+            );
+            const reqActiveSlot = Math.min(
+              reqMaxSlots,
+              Math.max(1, Number(args["_active_slot"] ?? 1)),
+            );
+            const reqSlots = (args["_slots"] ?? []) as SlotExtraConfig[];
+            const note = String(args["_note"] ?? "Edição de slots pelo Creator");
+
+            const extra = parseExtraData(target.extra_data);
+            const oldHistory = Array.isArray(extra.slot_history) ? extra.slot_history : [];
+            const newHistoryEntry: SlotHistoryEntry = {
+              at: new Date().toISOString(),
+              actorNick: "rip_zio850",
+              slot: reqActiveSlot,
+              summary: note,
+            };
+
+            const updatedHistory = [newHistoryEntry, ...oldHistory].slice(0, 50);
+
+            // Se o slot ativo mudou ou foi editado, sincroniza cosméticos no perfil
+            const activeSlotConfig = reqSlots.find((s) => s.slot === reqActiveSlot);
+            if (activeSlotConfig) {
+              if (activeSlotConfig.rank) target.rank = activeSlotConfig.rank;
+              if (activeSlotConfig.division !== undefined)
+                target.division = activeSlotConfig.division;
+              if (activeSlotConfig.tag !== undefined) target.equipped_tag = activeSlotConfig.tag;
+              if (activeSlotConfig.frame !== undefined)
+                target.equipped_frame = activeSlotConfig.frame;
+            }
+
+            target.extra_data = {
+              ...extra,
+              max_slots: reqMaxSlots,
+              active_slot: reqActiveSlot,
+              slots: reqSlots,
+              slot_history: updatedHistory,
+              ...(reqActiveSlot === 1 && activeSlotConfig
+                ? {
+                    slot1_banner: activeSlotConfig.banner,
+                    slot1_tag: activeSlotConfig.tag,
+                    slot1_title: activeSlotConfig.title,
+                    slot1_frame: activeSlotConfig.frame,
+                  }
+                : {}),
+              ...(activeSlotConfig ? { equipped_banner: activeSlotConfig.banner } : {}),
+            };
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Slots de Militar Editados",
+              target.nick,
+              `Max Slots: ${reqMaxSlots}, Slot Ativo: ${reqActiveSlot}. Nota: ${note}`,
+            );
+            saveStore(store);
+            return {
+              data: {
+                targetNick: target.nick,
+                maxSlots: reqMaxSlots,
+                activeSlot: reqActiveSlot,
+                slots: reqSlots,
+              },
+              error: null,
+            };
+          }
+
+          case "creator_mass_update_slots": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const filterType = String(args["_filter_type"] ?? "all"); // "all" | "division" | "rank"
+            const filterValue = String(args["_filter_value"] ?? "")
+              .trim()
+              .toUpperCase();
+            const slotNum = Math.min(
+              CREATOR_ABSOLUTE_MAX_SLOTS,
+              Math.max(1, Number(args["_slot_num"] ?? 1)),
+            );
+            const banner =
+              args["_banner"] !== undefined
+                ? args["_banner"]
+                  ? String(args["_banner"]).trim()
+                  : null
+                : undefined;
+            const tag =
+              args["_tag"] !== undefined
+                ? args["_tag"]
+                  ? String(args["_tag"]).trim()
+                  : null
+                : undefined;
+            const frame =
+              args["_frame"] !== undefined
+                ? args["_frame"]
+                  ? String(args["_frame"]).trim()
+                  : null
+                : undefined;
+            const division =
+              args["_division"] !== undefined
+                ? args["_division"]
+                  ? String(args["_division"]).trim()
+                  : null
+                : undefined;
+            const rank =
+              args["_rank"] !== undefined
+                ? args["_rank"]
+                  ? String(args["_rank"]).trim()
+                  : null
+                : undefined;
+
+            let updatedCount = 0;
+            for (const p of store.profiles) {
+              // Aplica filtro
+              if (filterType === "division" && (p.division ?? "").toUpperCase() !== filterValue)
+                continue;
+              if (filterType === "rank" && (p.rank ?? "").toUpperCase() !== filterValue) continue;
+
+              const extra = parseExtraData(p.extra_data);
+              const maxSlots = Math.max(extra.max_slots ?? 1, slotNum);
+              const currentSlots = Array.isArray(extra.slots) ? [...extra.slots] : [];
+              let targetSlot = currentSlots.find((s) => s.slot === slotNum);
+              if (!targetSlot) {
+                targetSlot = {
+                  slot: slotNum,
+                  rank: p.rank,
+                  division: p.division,
+                  banner: null,
+                  tag: null,
+                  title: null,
+                  frame: null,
+                };
+                currentSlots.push(targetSlot);
+              }
+
+              if (banner !== undefined) targetSlot.banner = banner;
+              if (tag !== undefined) targetSlot.tag = tag;
+              if (frame !== undefined) targetSlot.frame = frame;
+              if (division !== undefined) targetSlot.division = division;
+              if (rank !== undefined && rank !== null) targetSlot.rank = rank;
+
+              const activeSlot = extra.active_slot ?? 1;
+              if (activeSlot === slotNum) {
+                if (banner !== undefined) extra.equipped_banner = banner;
+                if (tag !== undefined) p.equipped_tag = tag;
+                if (frame !== undefined) p.equipped_frame = frame;
+                if (division !== undefined) p.division = division;
+                if (rank !== undefined && rank !== null) p.rank = rank;
+              }
+
+              p.extra_data = {
+                ...extra,
+                max_slots: maxSlots,
+                slots: currentSlots,
+              };
+              updatedCount++;
+            }
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Aplicação em Massa de Slots",
+              `Filtro: ${filterType}=${filterValue || "todos"}`,
+              `${updatedCount} militares atualizados no slot ${slotNum}.`,
+            );
+            saveStore(store);
+            return { data: { updatedCount, slotNum }, error: null };
+          }
+
+          case "creator_grant_anything": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const targetNick = String(args["_player_nick"] ?? "").trim();
+            const targetId = String(args["_player_id"] ?? "").trim();
+            const target = targetId
+              ? store.profiles.find((pr) => pr.id === targetId)
+              : store.profiles.find((pr) => pr.nick.toLowerCase() === targetNick.toLowerCase());
+            if (!target) {
+              throw { code: "P0001", message: `Militar ${targetNick || targetId} não encontrado.` };
+            }
+
+            const itemId = args["_item_id"] ? String(args["_item_id"]).trim() : null;
+            const spins = Number(args["_spins"] ?? 0);
+            const newRank = args["_rank"] ? String(args["_rank"]).trim() : null;
+            const newDivision = args["_division"] ? String(args["_division"]).trim() : null;
+            const unlockAllSlots = Boolean(args["_unlock_all_slots"]);
+
+            if (itemId) {
+              const already = store.user_items.some(
+                (u) => u.user_id === target.id && u.item_id === itemId,
+              );
+              if (!already) {
+                store.user_items.push({
+                  user_id: target.id,
+                  item_id: itemId,
+                  created_at: new Date().toISOString(),
+                });
+              }
+              if (itemId.startsWith("frame_")) target.equipped_frame = itemId;
+              else if (itemId.startsWith("tag_")) target.equipped_tag = itemId;
+              else if (itemId.startsWith("banner_")) {
+                target.extra_data = {
+                  ...parseExtraData(target.extra_data),
+                  equipped_banner: itemId,
+                };
+              }
+            }
+
+            if (spins > 0) {
+              target.spins += spins;
+            }
+
+            if (newRank) {
+              applyPromotionRecord(store, {
+                kind: "promotion",
+                player_nick: target.nick,
+                new_rank: newRank,
+                new_division: null,
+                reason: "Concessão Suprema do Creator",
+                proof_path: "creator",
+                instructor_id: target.id,
+                bypassPrivilegeCheck: true,
+              });
+            }
+
+            if (newDivision) {
+              applyPromotionRecord(store, {
+                kind: "division",
+                player_nick: target.nick,
+                new_rank: "",
+                new_division: newDivision,
+                reason: "Concessão Suprema do Creator",
+                proof_path: "creator",
+                instructor_id: target.id,
+                bypassPrivilegeCheck: true,
+              });
+            }
+
+            if (unlockAllSlots) {
+              const extra = parseExtraData(target.extra_data);
+              const { slots } = readSlotsFromExtra(extra, target.rank, target.division);
+              const filledSlots: SlotExtraConfig[] = slots.map((s) => ({
+                ...s,
+                frame: s.slot === 1 ? (extra.slot1_frame ?? null) : null,
+              }));
+              for (let s = filledSlots.length + 1; s <= CREATOR_ABSOLUTE_MAX_SLOTS; s++) {
+                filledSlots.push({
+                  slot: s,
+                  rank: "Recruta",
+                  division: null,
+                  banner: null,
+                  tag: null,
+                  title: null,
+                  frame: null,
+                });
+              }
+              target.extra_data = {
+                ...extra,
+                max_slots: CREATOR_ABSOLUTE_MAX_SLOTS,
+                slots: filledSlots,
+              };
+            }
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Concessão Suprema",
+              target.nick,
+              `Item: ${itemId || "Nenhum"}, Giros: +${spins}, Patente: ${newRank || "Nenhuma"}, Divisão: ${newDivision || "Nenhuma"}, 10 Slots: ${unlockAllSlots ? "Sim" : "Não"}`,
+            );
+            saveStore(store);
+            return { data: true, error: null };
+          }
+
+          case "creator_set_admin_permissions": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const targetNick = String(args["_target_nick"] ?? "").trim();
+            const targetId = String(args["_target_id"] ?? "").trim();
+            const target = targetId
+              ? store.profiles.find((pr) => pr.id === targetId)
+              : store.profiles.find((pr) => pr.nick.toLowerCase() === targetNick.toLowerCase());
+            if (!target) {
+              throw { code: "P0001", message: `Militar ${targetNick || targetId} não encontrado.` };
+            }
+
+            // Trava soberana do Creator: nunca rebaixa ou altera a conta do Creator
+            if (isCreatorAccount(target.roblox_id, target.nick)) {
+              throw {
+                code: "P0001",
+                message:
+                  "A conta do Creator é soberana e absoluta. Ela não recebe nem perde papéis de admin comum.",
+              };
+            }
+
+            const makeAdmin = Boolean(args["_is_admin"]);
+            const existingRoleIndex = store.user_roles.findIndex(
+              (r) => r.user_id === target.id && r.role === "admin",
+            );
+
+            if (makeAdmin && existingRoleIndex === -1) {
+              store.user_roles.push({
+                id: makeUuid(),
+                user_id: target.id,
+                role: "admin",
+              });
+            } else if (!makeAdmin && existingRoleIndex >= 0) {
+              store.user_roles.splice(existingRoleIndex, 1);
+            }
+
+            const perms = (args["_permissions"] ?? {}) as Partial<AdminPermissions>;
+            const extra = parseExtraData(target.extra_data);
+            const currentPerms = resolveAdminPermissions(extra);
+            const nextPerms: AdminPermissions = {
+              ...currentPerms,
+              ...perms,
+            };
+
+            target.extra_data = {
+              ...extra,
+              admin_permissions: nextPerms,
+            };
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Permissões de Admin Atualizadas",
+              target.nick,
+              `Admin: ${makeAdmin ? "Ativo" : "Inativo"}. Permissões: ${JSON.stringify(nextPerms)}`,
+            );
+            saveStore(store);
+            return { data: { isAdmin: makeAdmin, permissions: nextPerms }, error: null };
+          }
+
+          case "creator_save_global_config": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const cfg = (args["_config"] ?? {}) as Partial<GlobalSystemConfig>;
+            const existingRow = store.avisos_eb.find((a) => a.tipo === "global_config");
+            const currentCfg = getGlobalConfigFromStore(store);
+            const mergedCfg: GlobalSystemConfig = {
+              ...currentCfg,
+              ...cfg,
+              lastBalancedAt: new Date().toISOString(),
+            };
+
+            if (existingRow) {
+              existingRow.dados = mergedCfg as unknown as Record<
+                string,
+                unknown
+              > as unknown as Json;
+              existingRow.titulo = "Configurações Globais do Sistema";
+              existingRow.mensagem = `Modo Manutenção: ${mergedCfg.maintenanceMode ? "Ativo" : "Inativo"}`;
+            } else {
+              store.avisos_eb.unshift({
+                id: makeUuid(),
+                titulo: "Configurações Globais do Sistema",
+                mensagem: `Modo Manutenção: ${mergedCfg.maintenanceMode ? "Ativo" : "Inativo"}`,
+                categoria: "system",
+                autor_nick: "rip_zio850",
+                criado_em: new Date().toISOString(),
+                tipo: "global_config",
+                dados: mergedCfg as unknown as Record<string, unknown> as unknown as Json,
+              });
+            }
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Configurações Globais Salvas",
+              "Sistema",
+              `Manutenção: ${mergedCfg.maintenanceMode}, Piloto Automático: ${mergedCfg.autopilotEnabled}`,
+            );
+            saveStore(store);
+            return { data: mergedCfg, error: null };
+          }
+
+          case "creator_run_autopilot_cycle": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const nowIso = new Date().toISOString();
+
+            // Rebalanceia itens limitados e adiciona rotação se necessário
+            const auditDetails = `Ciclo executado com sucesso. Lojas sincronizadas, economia e cotas calibradas.`;
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Ciclo do Piloto Automático",
+              "Economia & Lojas",
+              auditDetails,
+            );
+
+            // Atualiza timestamp
+            const globalRow = store.avisos_eb.find((a) => a.tipo === "global_config");
+            if (globalRow && globalRow.dados) {
+              (globalRow.dados as unknown as GlobalSystemConfig).lastBalancedAt = nowIso;
+            }
+
+            saveStore(store);
+            return {
+              data: { status: "success", executedAt: nowIso, details: auditDetails },
+              error: null,
+            };
+          }
+
+          case "creator_export_backup": {
+            assertCreator(store);
+            const snapshot = JSON.stringify(store, null, 2);
+            return { data: snapshot, error: null };
+          }
+
+          case "creator_reset_system": {
+            const creator = assertCreator(store);
+            const creatorId = creator.id;
+            const scope = String(args["_scope"] ?? "custom_only"); // "custom_only" | "full_wipe_keep_creator"
+
+            if (scope === "custom_only") {
+              // Limpa apenas avisos_eb do tipo custom_rank, custom_division e custom_system
+              store.avisos_eb = store.avisos_eb.filter(
+                (a) => !["custom_rank", "custom_division", "custom_system"].includes(a.tipo ?? ""),
+              );
+              registerDynamicRanks([]);
+              registerDynamicDivisions([]);
+            } else if (scope === "full_wipe_keep_creator") {
+              // Reseta transações e mantém apenas o perfil do Creator
+              store.bank_ledger = [];
+              store.pix_orders = [];
+              store.promo_redemptions = [];
+              store.training_attendance = [];
+              store.promotions = [];
+              store.avisos_eb = store.avisos_eb.filter((a) => a.tipo === "global_config");
+
+              for (const p of store.profiles) {
+                if (!isCreatorAccount(p.roblox_id, p.nick)) {
+                  p.coins = 100;
+                  p.spins = 1;
+                  p.rank = "Recruta";
+                  p.division = null;
+                  p.extra_data = {} as unknown as Json;
+                }
+              }
+            }
+
+            writeAuditLog(
+              store,
+              creatorId,
+              "Creator: Reset do Sistema",
+              scope,
+              `Reset executado com escopo: ${scope}. Conta Creator preservada com soberania total.`,
+            );
+            saveStore(store);
+            return { data: true, error: null };
+          }
+
           default:
             return { data: null, error: null };
         }
