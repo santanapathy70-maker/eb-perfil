@@ -1,9 +1,28 @@
 import type { CSSProperties } from "react";
+import type { CustomNickPalette } from "./app-types";
 import { CREATOR_NICK, CREATOR_ROBLOX_ID, normalizeRankName } from "./ranks";
 
 export type StudioItemKind = "rank" | "division" | "frame" | "banner" | "tag" | "nick_effect";
 
 export type StudioDestination = "inventory_creator" | "coin_shop" | "limited_shop" | "real_money";
+
+export type StudioInternalIconId =
+  | "none"
+  | "crown"
+  | "flame"
+  | "snowflake"
+  | "sparkles"
+  | "zap"
+  | "shield"
+  | "sword"
+  | "trophy"
+  | "cpu"
+  | "moon"
+  | "star"
+  | "target";
+
+export type StudioInternalEffectId =
+  "none" | "embers" | "frost" | "matrix" | "nebula" | "lightning" | "rays" | "waves";
 
 export type StudioColorId =
   | "vermelho"
@@ -155,6 +174,36 @@ export const STUDIO_NICK_STYLE_LABELS: Record<StudioNickTextStyle, string> = {
   prismatic: "Prismático Arco-Íris",
 };
 
+export const STUDIO_INTERNAL_ICONS: ReadonlyArray<{ id: StudioInternalIconId; label: string }> = [
+  { id: "none", label: "Sem Ícone" },
+  { id: "crown", label: "Coroa" },
+  { id: "flame", label: "Chamas" },
+  { id: "snowflake", label: "Cristal Gelo" },
+  { id: "sparkles", label: "Estrelas" },
+  { id: "zap", label: "Relâmpago" },
+  { id: "shield", label: "Escudo" },
+  { id: "sword", label: "Espada" },
+  { id: "trophy", label: "Troféu" },
+  { id: "cpu", label: "Cyber Chip" },
+  { id: "moon", label: "Lua Sombria" },
+  { id: "star", label: "Estrela" },
+  { id: "target", label: "Mira Tática" },
+];
+
+export const STUDIO_INTERNAL_EFFECTS: ReadonlyArray<{
+  id: StudioInternalEffectId;
+  label: string;
+}> = [
+  { id: "none", label: "Padrão" },
+  { id: "embers", label: "Brasas & Fogo" },
+  { id: "frost", label: "Cristais de Gelo" },
+  { id: "matrix", label: "Chuva Digital Cyber" },
+  { id: "nebula", label: "Nebulosa Cósmica" },
+  { id: "lightning", label: "Descarga Elétrica" },
+  { id: "rays", label: "Raios Imperiais" },
+  { id: "waves", label: "Ondas Neon" },
+];
+
 export type StudioItem = {
   id: string;
   kind: StudioItemKind;
@@ -166,6 +215,10 @@ export type StudioItem = {
   borderColor: StudioColorId;
   borderCustomHex: string | null;
   imageUrl: string | null;
+  internalIcon?: StudioInternalIconId | null;
+  internalEffect?: StudioInternalEffectId | null;
+  themeName?: string | null;
+  batchId?: string | null;
   nickTextStyle: StudioNickTextStyle;
   nickLetterColors: string[];
   autoAnimations: StudioAutoAnimEffect[];
@@ -184,6 +237,29 @@ export type StudioItem = {
 
 export type StudioApprovalStatus = "pending" | "approved" | "rejected";
 
+export type StudioDraftPayload = {
+  kind: StudioItemKind;
+  name: string;
+  shortText: string;
+  subtitle: string;
+  innerColor: StudioColorId;
+  innerCustomHex: string | null;
+  borderColor: StudioColorId;
+  borderCustomHex: string | null;
+  imageUrl: string | null;
+  internalIcon?: StudioInternalIconId | null;
+  internalEffect?: StudioInternalEffectId | null;
+  themeName?: string | null;
+  batchId?: string | null;
+  nickTextStyle: StudioNickTextStyle;
+  nickLetterColors: string[];
+  destination: StudioDestination;
+  priceCoins: number;
+  maxStock: number;
+  priceCents: number;
+  paymentUrl: string | null;
+};
+
 export type StudioApprovalRequest = {
   id: string;
   matchedTerms: string[];
@@ -194,24 +270,7 @@ export type StudioApprovalRequest = {
   decisionNote: string | null;
   decidedAt: string | null;
   createdAt: string;
-  draft: {
-    kind: StudioItemKind;
-    name: string;
-    shortText: string;
-    subtitle: string;
-    innerColor: StudioColorId;
-    innerCustomHex: string | null;
-    borderColor: StudioColorId;
-    borderCustomHex: string | null;
-    imageUrl: string | null;
-    nickTextStyle: StudioNickTextStyle;
-    nickLetterColors: string[];
-    destination: StudioDestination;
-    priceCoins: number;
-    maxStock: number;
-    priceCents: number;
-    paymentUrl: string | null;
-  };
+  draft: StudioDraftPayload;
 };
 
 export const PRISM_PALETTE = [
@@ -562,4 +621,530 @@ export function getAllStudioItems(): StudioItem[] {
 
 export function getStudioItemsByKind(kind: StudioItemKind): StudioItem[] {
   return getAllStudioItems().filter((i) => i.kind === kind);
+}
+
+/** Valida e higieniza a Paleta Individual de Nick do jogador (com trava Creator para modos prismáticos). */
+export function sanitizeNickPalette(
+  raw: unknown,
+  allowCreatorPrismatic: boolean,
+): CustomNickPalette | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const rawMode = String(obj["mode"] ?? "solid");
+  const isCreatorMode =
+    rawMode === "creator_prismatic_letters" || rawMode === "creator_prismatic_wave";
+  if (isCreatorMode && !allowCreatorPrismatic) return null;
+
+  const mode: CustomNickPalette["mode"] =
+    rawMode === "gradient" ||
+    rawMode === "creator_prismatic_letters" ||
+    rawMode === "creator_prismatic_wave"
+      ? rawMode
+      : "solid";
+
+  const color1 = normalizeHex(typeof obj["color1"] === "string" ? obj["color1"] : null, "#facc15");
+  const color2 = normalizeHex(typeof obj["color2"] === "string" ? obj["color2"] : null, "#38bdf8");
+  const glow = Boolean(obj["glow"]);
+  const pulse = Boolean(obj["pulse"]);
+  const rawLetters = Array.isArray(obj["letterColors"]) ? obj["letterColors"] : [];
+  const letterColors = rawLetters
+    .slice(0, 32)
+    .map((c, idx) =>
+      normalizeHex(typeof c === "string" ? c : null, PRISM_PALETTE[idx % PRISM_PALETTE.length]!),
+    );
+
+  return { mode, color1, color2, glow, pulse, letterColors };
+}
+
+// ============================================================================
+// Motor Procedural Interno Sem API Externa (0s / Zero 503 / Zero Cota)
+// ============================================================================
+
+type ThemeTemplate = {
+  key: string;
+  label: string;
+  keywords: string[];
+  innerColor: StudioColorId;
+  innerCustomHex: string | null;
+  borderColor: StudioColorId;
+  borderCustomHex: string | null;
+  internalIcon: StudioInternalIconId;
+  internalEffect: StudioInternalEffectId;
+  nickTextStyle: StudioNickTextStyle;
+  letterColors: string[];
+  prefixes: string[];
+  tagShort: string;
+  divisionCode: string;
+};
+
+const STUDIO_THEME_TEMPLATES: readonly ThemeTemplate[] = [
+  {
+    key: "esportes",
+    label: "Esportes",
+    keywords: ["esporte", "esportes", "futebol", "copa", "campeao", "atleta", "olimpico", "arena"],
+    innerColor: "verde",
+    innerCustomHex: null,
+    borderColor: "dourado",
+    borderCustomHex: null,
+    internalIcon: "trophy",
+    internalEffect: "rays",
+    nickTextStyle: "gold",
+    letterColors: ["#22c55e", "#facc15", "#ffffff", "#22c55e"],
+    prefixes: [
+      "Campeão Arena",
+      "Taça EB",
+      "Atleta Supremo",
+      "Ouro Olímpico",
+      "Estádio Tático",
+      "MVP Emperor",
+    ],
+    tagShort: "CAMPEÃO",
+    divisionCode: "ESP-EB",
+  },
+  {
+    key: "militar",
+    label: "Militar EB",
+    keywords: [
+      "militar",
+      "eb",
+      "exercito",
+      "exercito brasileiro",
+      "tatico",
+      "selva",
+      "guerra",
+      "soldado",
+      "elite",
+    ],
+    innerColor: "verde",
+    innerCustomHex: null,
+    borderColor: "dourado",
+    borderCustomHex: null,
+    internalIcon: "shield",
+    internalEffect: "rays",
+    nickTextStyle: "gold",
+    letterColors: ["#4ade80", "#eab308", "#a3e635"],
+    prefixes: [
+      "Comandos Selva",
+      "Força Tática",
+      "Blindado EB",
+      "Guardião Pátria",
+      "Brigada Elite",
+      "Vanguarda",
+    ],
+    tagShort: "TÁTICO",
+    divisionCode: "TAC-EB",
+  },
+  {
+    key: "fogo",
+    label: "Fogo Infernal",
+    keywords: ["fogo", "chama", "chamas", "vulcao", "lava", "brasa", "inferno", "phoenix", "fenix"],
+    innerColor: "vermelho",
+    innerCustomHex: null,
+    borderColor: "laranja",
+    borderCustomHex: null,
+    internalIcon: "flame",
+    internalEffect: "embers",
+    nickTextStyle: "neon",
+    letterColors: ["#ef4444", "#f97316", "#facc15"],
+    prefixes: [
+      "Chama Eterna",
+      "Brasa Suprema",
+      "Fênix Rubra",
+      "Vulcão Tático",
+      "Labareda Real",
+      "Ígneo",
+    ],
+    tagShort: "CHAMAS",
+    divisionCode: "FOGO-X",
+  },
+  {
+    key: "gelo",
+    label: "Gelo Ártico",
+    keywords: ["gelo", "artico", "nevasca", "frio", "cristal", "diamante", "frost", "glacial"],
+    innerColor: "ciano",
+    innerCustomHex: null,
+    borderColor: "branco",
+    borderCustomHex: null,
+    internalIcon: "snowflake",
+    internalEffect: "frost",
+    nickTextStyle: "neon",
+    letterColors: ["#67e8f9", "#e0f2fe", "#38bdf8"],
+    prefixes: [
+      "Tempestade Polar",
+      "Cristal Glacial",
+      "Zero Absoluto",
+      "Nevasca Real",
+      "Geleira Alpha",
+      "Ártico",
+    ],
+    tagShort: "GLACIAL",
+    divisionCode: "GELO-A",
+  },
+  {
+    key: "galaxia",
+    label: "Galáxia Cósmica",
+    keywords: [
+      "galaxia",
+      "espaco",
+      "cosmico",
+      "cosmo",
+      "estrelas",
+      "universo",
+      "nebula",
+      "nebulosa",
+      "astral",
+    ],
+    innerColor: "roxo",
+    innerCustomHex: null,
+    borderColor: "rosa",
+    borderCustomHex: null,
+    internalIcon: "sparkles",
+    internalEffect: "nebula",
+    nickTextStyle: "prismatic",
+    letterColors: ["#a855f7", "#ec4899", "#38bdf8", "#facc15"],
+    prefixes: [
+      "Nebulosa Orion",
+      "Supernova",
+      "Horizonte Estelar",
+      "Via Láctea",
+      "Vórtice Cósmico",
+      "Astral",
+    ],
+    tagShort: "GALÁXIA",
+    divisionCode: "COSM-1",
+  },
+  {
+    key: "neon",
+    label: "Neon Elétrico",
+    keywords: ["neon", "luz", "brilho", "eletrico", "laser", "rgb", "prismatico", "arco iris"],
+    innerColor: "ciano",
+    innerCustomHex: null,
+    borderColor: "rosa",
+    borderCustomHex: null,
+    internalIcon: "zap",
+    internalEffect: "waves",
+    nickTextStyle: "prismatic",
+    letterColors: ["#06b6d4", "#ec4899", "#a855f7", "#22c55e"],
+    prefixes: [
+      "Pulso Neon",
+      "Laser Hiper",
+      "Prisma Elétrico",
+      "Onda Fluor",
+      "Energia Máxima",
+      "Spectrum",
+    ],
+    tagShort: "NEON",
+    divisionCode: "NEON-9",
+  },
+  {
+    key: "ouro",
+    label: "Ouro Imperial",
+    keywords: ["ouro", "dourado", "gold", "rico", "luxo", "tesouro", "soberano", "rei", "coroa"],
+    innerColor: "dourado",
+    innerCustomHex: null,
+    borderColor: "branco",
+    borderCustomHex: null,
+    internalIcon: "crown",
+    internalEffect: "rays",
+    nickTextStyle: "gold",
+    letterColors: ["#fef08a", "#eab308", "#f59e0b"],
+    prefixes: [
+      "Ouro Maciço",
+      "Coroa Dourada",
+      "Cetro Real",
+      "Reserva Imperial",
+      "Legado Áureo",
+      "Monarca",
+    ],
+    tagShort: "OURO",
+    divisionCode: "AU-777",
+  },
+  {
+    key: "cyber",
+    label: "Cyber Matrix",
+    keywords: [
+      "cyber",
+      "cibernetico",
+      "matrix",
+      "hacker",
+      "robo",
+      "futuro",
+      "tech",
+      "digital",
+      "ia",
+    ],
+    innerColor: "preto",
+    innerCustomHex: null,
+    borderColor: "verde",
+    borderCustomHex: null,
+    internalIcon: "cpu",
+    internalEffect: "matrix",
+    nickTextStyle: "neon",
+    letterColors: ["#22c55e", "#67e8f9", "#4ade80"],
+    prefixes: [
+      "Núcleo Cyber",
+      "Código Matrix",
+      "Protocolo X",
+      "Firewall Alpha",
+      "Sintético V9",
+      "HyperBot",
+    ],
+    tagShort: "CYBER",
+    divisionCode: "CYB-01",
+  },
+  {
+    key: "sombra",
+    label: "Sombra Noturna",
+    keywords: [
+      "sombra",
+      "sombras",
+      "trevas",
+      "noturno",
+      "noite",
+      "dark",
+      "preto",
+      "fantasma",
+      "ninja",
+    ],
+    innerColor: "preto",
+    innerCustomHex: null,
+    borderColor: "roxo",
+    borderCustomHex: null,
+    internalIcon: "moon",
+    internalEffect: "lightning",
+    nickTextStyle: "split_letters",
+    letterColors: ["#a855f7", "#64748b", "#c084fc", "#f8fafc"],
+    prefixes: [
+      "Espectro Noturno",
+      "Lâmina Oculta",
+      "Eclipse Sombrio",
+      "Corvo Fantasma",
+      "Vulto Negro",
+      "Abismo",
+    ],
+    tagShort: "SOMBRA",
+    divisionCode: "SHD-00",
+  },
+  {
+    key: "imperial",
+    label: "Imperial Supremo",
+    keywords: ["imperial", "imperio", "emperor", "supremo", "alto comando", "lendario", "mitico"],
+    innerColor: "dourado",
+    innerCustomHex: null,
+    borderColor: "vermelho",
+    borderCustomHex: null,
+    internalIcon: "sword",
+    internalEffect: "rays",
+    nickTextStyle: "gold",
+    letterColors: ["#ef4444", "#facc15", "#ffffff"],
+    prefixes: [
+      "Guarda Imperial",
+      "Legião Emperor",
+      "Trono Dourado",
+      "Marechal Supremo",
+      "Ordem Real",
+      "Imperador",
+    ],
+    tagShort: "IMPERIAL",
+    divisionCode: "IMP-EB",
+  },
+];
+
+function stripAccentsLower(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+export type ProceduralCommandResult = {
+  summary: string;
+  themeLabel: string;
+  themeName: string | null;
+  destination: StudioDestination;
+  isThemedStore: boolean;
+  isPackage: boolean;
+  protectedMatch: { isProtected: boolean; matchedTerms: string[] };
+  drafts: StudioDraftPayload[];
+};
+
+/**
+ * Motor procedural determinístico interno (0 ms, sem API externa, sem erro 503):
+ * interpreta comandos como "criar pacote de Esportes", "criar 5 banners limitados de Fogo",
+ * "criar loja temática Galáxia" ou "criar patentes de Elite".
+ */
+export function parseStudioCommandAndGenerate(
+  rawCommand: string,
+  options?: { isCreator?: boolean },
+): ProceduralCommandResult {
+  const command = rawCommand.trim();
+  const norm = stripAccentsLower(command);
+  const words = norm.split(/[^a-z0-9]+/).filter(Boolean);
+
+  // 1. Detectar Tema
+  let matchedTheme = STUDIO_THEME_TEMPLATES.find((t) =>
+    t.keywords.some((kw) => {
+      if (kw.includes(" ")) return norm.includes(kw);
+      return words.includes(kw) || norm.includes(kw);
+    }),
+  );
+  if (!matchedTheme) {
+    matchedTheme = STUDIO_THEME_TEMPLATES[1]!; // Militar EB padrão
+  }
+
+  // 2. Detectar Modo (Loja Temática / Pacote / Itens Específicos)
+  const isThemedStore =
+    /\bloja\s+tematica\b/.test(norm) ||
+    /\bnova\s+loja\b/.test(norm) ||
+    /\bloja\s+de\b/.test(norm) ||
+    /\bvitrine\b/.test(norm);
+  const isPackage =
+    !isThemedStore &&
+    (/\bpacote\b/.test(norm) ||
+      /\bpack\b/.test(norm) ||
+      /\bkit\b/.test(norm) ||
+      /\bconjunto\b/.test(norm) ||
+      /\bcolecao\b/.test(norm));
+
+  // 3. Detectar Destino
+  let destination: StudioDestination = "coin_shop";
+  if (
+    /\blimitad[oa]s?\b/.test(norm) ||
+    /\bestoque\b/.test(norm) ||
+    /\bedicao\s+limitada\b/.test(norm)
+  ) {
+    destination = "limited_shop";
+  } else if (/\bdinheiro\b|\breais\b|\breal\b|\bpix\b|\br\$/.test(norm)) {
+    destination = "real_money";
+  } else if (
+    /\bmeu\s+inventario\b|\bexclusivo\s+creator\b|\binventario\s+creator\b/.test(norm) &&
+    options?.isCreator
+  ) {
+    destination = "inventory_creator";
+  }
+
+  // 4. Detectar Quantidade (1..12)
+  const countMatch = norm.match(/\b(\d{1,2})\b/);
+  const explicitCount = countMatch ? Math.max(1, Math.min(12, Number(countMatch[1]))) : null;
+
+  // 5. Detectar Categorias explícitas
+  const requestedKinds: StudioItemKind[] = [];
+  if (/\bbanners?\b/.test(norm)) requestedKinds.push("banner");
+  if (/\bmolduras?\b|\bframes?\b/.test(norm)) requestedKinds.push("frame");
+  if (/\btags?\b/.test(norm)) requestedKinds.push("tag");
+  if (/\bpatentes?\b|\branks?\b/.test(norm)) requestedKinds.push("rank");
+  if (/\bdivis(ao|oes)\b/.test(norm)) requestedKinds.push("division");
+  if (/\bnicks?\b|\bestilos?\b|\befeitos?\b/.test(norm)) requestedKinds.push("nick_effect");
+
+  // 6. Nome da Loja Temática / Pacote (para agrupamento e exclusão em lote)
+  const themeName = isThemedStore
+    ? `Loja ${matchedTheme.label}`
+    : isPackage
+      ? `Pacote ${matchedTheme.label}`
+      : null;
+
+  const baseKinds: StudioItemKind[] = isThemedStore
+    ? ["banner", "frame", "tag", "nick_effect", "rank", "division"]
+    : isPackage
+      ? requestedKinds.length > 0
+        ? requestedKinds
+        : ["banner", "frame", "tag", "nick_effect", "division"]
+      : requestedKinds.length > 0
+        ? requestedKinds
+        : ["banner"];
+
+  const targetCount = explicitCount ?? (isThemedStore ? 6 : isPackage ? baseKinds.length : 1);
+
+  const KIND_NOUN: Record<StudioItemKind, string> = {
+    banner: "Banner",
+    frame: "Moldura",
+    tag: "Tag",
+    nick_effect: "Nick",
+    rank: "Patente",
+    division: "Divisão",
+  };
+
+  const drafts: StudioDraftPayload[] = [];
+  for (let i = 0; i < targetCount; i++) {
+    const kind = baseKinds[i % baseKinds.length]!;
+    const variantBase =
+      matchedTheme.prefixes[i % matchedTheme.prefixes.length] ?? matchedTheme.label;
+    const suffixNum =
+      targetCount > matchedTheme.prefixes.length || (requestedKinds.length === 1 && targetCount > 1)
+        ? ` ${i + 1}`
+        : "";
+    const itemName =
+      kind === "tag"
+        ? `${matchedTheme.tagShort}${suffixNum}`
+        : kind === "rank"
+          ? `${variantBase}${suffixNum}`
+          : kind === "division"
+            ? `Divisão ${variantBase}${suffixNum}`
+            : `${KIND_NOUN[kind]} ${variantBase}${suffixNum}`;
+
+    const shortText =
+      kind === "division"
+        ? `${matchedTheme.divisionCode}${i > 0 ? `-${i + 1}` : ""}`
+        : kind === "tag"
+          ? `${matchedTheme.tagShort}${suffixNum}`
+          : variantBase.slice(0, 16);
+
+    const priceCoins =
+      destination === "limited_shop"
+        ? 500_000_000_000 + i * 250_000_000_000
+        : kind === "rank" || kind === "division"
+          ? 75_000 + i * 15_000
+          : 25_000 + i * 10_000;
+    const priceCents = 1490 + i * 500;
+    const maxStock = Math.max(5, 25 - i * 2);
+
+    // Alterna leve variação interna/borda em pacotes multi-itens para manter identidade visual rica
+    const flipColors = i % 2 === 1 && matchedTheme.borderColor !== "branco";
+    const innerColor = flipColors ? matchedTheme.borderColor : matchedTheme.innerColor;
+    const borderColor = flipColors ? matchedTheme.innerColor : matchedTheme.borderColor;
+
+    drafts.push({
+      kind,
+      name: itemName.slice(0, 48),
+      shortText: shortText.slice(0, 24),
+      subtitle: `${themeName ?? matchedTheme.label} · Gerado no Estúdio`,
+      innerColor,
+      innerCustomHex: matchedTheme.innerCustomHex,
+      borderColor,
+      borderCustomHex: matchedTheme.borderCustomHex,
+      imageUrl: null,
+      internalIcon: matchedTheme.internalIcon,
+      internalEffect: matchedTheme.internalEffect,
+      themeName,
+      nickTextStyle: matchedTheme.nickTextStyle,
+      nickLetterColors: matchedTheme.letterColors,
+      destination,
+      priceCoins: destination === "coin_shop" || destination === "limited_shop" ? priceCoins : 0,
+      maxStock,
+      priceCents: destination === "real_money" ? priceCents : 0,
+      paymentUrl: null,
+    });
+  }
+
+  const protectedMatch = detectProtectedStudioNames([
+    command,
+    ...drafts.flatMap((d) => [d.name, d.shortText, d.subtitle]),
+  ]);
+
+  const summary = isThemedStore
+    ? `Loja Temática "${themeName}" gerada com ${drafts.length} itens coordenados (${matchedTheme.label}).`
+    : isPackage
+      ? `Pacote "${themeName}" gerado com ${drafts.length} itens temáticos (${matchedTheme.label}).`
+      : `${drafts.length} ${drafts.length === 1 ? "item gerado" : "itens gerados"} com tema ${matchedTheme.label}.`;
+
+  return {
+    summary,
+    themeLabel: matchedTheme.label,
+    themeName,
+    destination,
+    isThemedStore,
+    isPackage,
+    protectedMatch,
+    drafts,
+  };
 }

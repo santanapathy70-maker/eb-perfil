@@ -142,7 +142,12 @@ function FichaPage() {
           <MemberAvatar robloxId={member.roblox_id} frame={safeFrame} />
           <div className="min-w-0">
             <p className="truncate font-display text-2xl font-bold leading-none tracking-wide">
-              <NickDisplay name={member.war_name ?? member.nick} effectId={safeNickEffect} />
+              <NickDisplay
+                name={member.war_name ?? member.nick}
+                effectId={safeNickEffect}
+                customPalette={extra.nick_palette ?? null}
+                allowCreatorPrismatic={memberIsCreator}
+              />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{member.nick}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

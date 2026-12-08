@@ -13,6 +13,7 @@ import {
 } from "@/lib/queries";
 import { formatDateTime } from "@/lib/format";
 import { useAction } from "@/hooks/use-action";
+import type { CustomNickPalette } from "@/lib/app-types";
 import { hasCreatorPrismaticAccess, isCreatorExclusiveCosmetic } from "@/lib/shop";
 import { PageHeader } from "@/components/brand";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
@@ -99,6 +100,8 @@ function CommunityChat({
     equippedTag: string | null;
     equippedFrame: string | null;
     equippedNickEffect?: string | null;
+    nickPalette?: CustomNickPalette | null;
+    isCreatorSender?: boolean;
     message: string;
     createdAt: string;
   }>;
@@ -151,7 +154,12 @@ function CommunityChat({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-semibold text-sm">
-                      <NickDisplay name={`@${m.nick}`} effectId={safeNickEffect} />
+                      <NickDisplay
+                        name={`@${m.nick}`}
+                        effectId={safeNickEffect}
+                        customPalette={m.nickPalette ?? null}
+                        allowCreatorPrismatic={Boolean(m.isCreatorSender || senderIsCreator)}
+                      />
                     </span>
                     <span className="text-xs font-medium text-primary">{m.rank}</span>
                     <TagBadge tag={safeTag} />

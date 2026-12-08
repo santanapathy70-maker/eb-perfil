@@ -10,6 +10,7 @@ import {
   type StudioItem,
 } from "@/lib/studio";
 import { cn } from "@/lib/utils";
+import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
 
 /** Etiqueta colorida da divisão do militar; suporta divisões normais, especiais da loja, limitadas e do Estúdio. */
 export function DivisionBadge({
@@ -19,9 +20,9 @@ export function DivisionBadge({
   className,
 }: {
   code: string | null;
-  studioOverride?: StudioItem | null;
-  showFullName?: boolean;
-  className?: string;
+  studioOverride?: StudioItem | null | undefined;
+  showFullName?: boolean | undefined;
+  className?: string | undefined;
 }) {
   const division = divisionInfo(code);
   const st = studioOverride ?? ("studioItem" in division ? division.studioItem : undefined) ?? null;
@@ -40,19 +41,26 @@ export function DivisionBadge({
           color: inner.id === "branco" ? "#0f172a" : border.brightHex,
         }}
         className={cn(
-          "studio-badge-anim badge-shimmer inline-flex shrink-0 items-center gap-1.5 rounded-full border-2 px-2.5 py-0.5 text-xs font-bold",
+          "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-full border-2 px-2.5 py-0.5 text-xs font-bold",
           className,
         )}
       >
+        <StudioInternalEffectOverlay effect={st.internalEffect} className="rounded-full" />
         {safeImg ? (
           <img
             src={safeImg}
             alt=""
             referrerPolicy="no-referrer"
-            className="size-4 shrink-0 rounded-full object-cover"
+            className="relative z-10 size-4 shrink-0 rounded-full object-cover"
           />
-        ) : null}
-        <span>{showFullName ? st.name : st.shortText || st.name}</span>
+        ) : (
+          <StudioIconGlyph
+            icon={st.internalIcon}
+            color={border.brightHex}
+            className="relative z-10 size-3.5"
+          />
+        )}
+        <span className="relative z-10">{showFullName ? st.name : st.shortText || st.name}</span>
       </span>
     );
   }
@@ -86,8 +94,8 @@ export function StudioRankChip({
   className,
 }: {
   rank: string;
-  studioOverride?: StudioItem | null;
-  className?: string;
+  studioOverride?: StudioItem | null | undefined;
+  className?: string | undefined;
 }) {
   const info = rankInfo(rank);
   const st = studioOverride ?? info.studioItem ?? null;
@@ -104,19 +112,26 @@ export function StudioRankChip({
         color: inner.id === "branco" ? "#0f172a" : border.brightHex,
       }}
       className={cn(
-        "studio-badge-anim badge-shimmer inline-flex shrink-0 items-center gap-1.5 rounded-md border-2 px-2 py-0.5 text-xs font-bold uppercase tracking-wider",
+        "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-md border-2 px-2 py-0.5 text-xs font-bold uppercase tracking-wider",
         className,
       )}
     >
+      <StudioInternalEffectOverlay effect={st.internalEffect} className="rounded-md" />
       {safeImg ? (
         <img
           src={safeImg}
           alt=""
           referrerPolicy="no-referrer"
-          className="size-4 shrink-0 rounded-sm object-cover"
+          className="relative z-10 size-4 shrink-0 rounded-sm object-cover"
         />
-      ) : null}
-      <span>{st.name}</span>
+      ) : (
+        <StudioIconGlyph
+          icon={st.internalIcon}
+          color={border.brightHex}
+          className="relative z-10 size-3.5"
+        />
+      )}
+      <span className="relative z-10">{st.name}</span>
     </span>
   );
 }

@@ -60,11 +60,18 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
-type LojaTab = "moedas" | "limitada" | "eventos" | "vip" | "roleta";
+type LojaTab = "moedas" | "limitada" | "eventos" | "tematicas" | "vip" | "roleta";
 type CoinFilter = "all" | "banner" | "frame" | "tag" | "division_special" | "nick_effect" | "rank";
 
 function isLojaTab(v: unknown): v is LojaTab {
-  return v === "moedas" || v === "limitada" || v === "eventos" || v === "vip" || v === "roleta";
+  return (
+    v === "moedas" ||
+    v === "limitada" ||
+    v === "eventos" ||
+    v === "tematicas" ||
+    v === "vip" ||
+    v === "roleta"
+  );
 }
 
 export const Route = createFileRoute("/_authenticated/loja")({
@@ -129,20 +136,23 @@ function LojaPage() {
           }
         }}
       >
-        <TabsList className="grid w-full grid-cols-5 h-auto gap-1 p-1">
-          <TabsTrigger value="moedas" className="px-1.5 py-2 text-[0.72rem]">
+        <TabsList className="flex h-auto w-full items-center justify-start gap-1 overflow-x-auto p-1 [scrollbar-width:none]">
+          <TabsTrigger value="moedas" className="shrink-0 px-2.5 py-2 text-[0.72rem]">
             🪙 Moedas
           </TabsTrigger>
-          <TabsTrigger value="limitada" className="px-1.5 py-2 text-[0.72rem]">
+          <TabsTrigger value="limitada" className="shrink-0 px-2.5 py-2 text-[0.72rem]">
             🔥 Limitada
           </TabsTrigger>
-          <TabsTrigger value="eventos" className="px-1.5 py-2 text-[0.72rem]">
+          <TabsTrigger value="eventos" className="shrink-0 px-2.5 py-2 text-[0.72rem]">
             🎪 Eventos
           </TabsTrigger>
-          <TabsTrigger value="vip" className="px-1.5 py-2 text-[0.72rem]">
+          <TabsTrigger value="tematicas" className="shrink-0 px-2.5 py-2 text-[0.72rem]">
+            🎨 Temáticas
+          </TabsTrigger>
+          <TabsTrigger value="vip" className="shrink-0 px-2.5 py-2 text-[0.72rem]">
             👑 VIP
           </TabsTrigger>
-          <TabsTrigger value="roleta" className="px-1.5 py-2 text-[0.72rem]">
+          <TabsTrigger value="roleta" className="shrink-0 px-2.5 py-2 text-[0.72rem]">
             🎰 Roleta
           </TabsTrigger>
         </TabsList>
@@ -157,6 +167,10 @@ function LojaPage() {
 
         <TabsContent value="eventos" className="mt-4">
           <EventShop me={me} shop={shop} />
+        </TabsContent>
+
+        <TabsContent value="tematicas" className="mt-4">
+          <ThemedStoresShop me={me} shop={shop} />
         </TabsContent>
 
         <TabsContent value="vip" className="mt-4">
@@ -995,6 +1009,193 @@ function EventShop({ me, shop }: { me: Me; shop: Shop }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
+  const [buyingPix, setBuyingPix] = useState<VipProduct | null>(null);
+  const pct = shop.settings.coin_discount;
+  const vipPct = shop.settings.vip_discount;
+
+  const buyCoin = useAction(
+    (id: string) => rpcCall("buy_item", { _item: id }, "Não foi possível comprar este item."),
+    { refresh: ["me", "shop"], success: () => "Item temático adquirido e equipado!" },
+  );
+  const buyLimited = useAction(
+    (id: string) =>
+      rpcCall("buy_limited_item", { _id: id }, "Não foi possível adquirir o item limitado."),
+    {
+      refresh: ["me", "shop", "promotions", "members", "admin"],
+      success: () => "🔥 Item limitado adquirido!",
+    },
+  );
+  const equip = useAction(
+    async ({ kind, item }: { kind: string; item: string | null }) => {
+      await rpcCall(
+        "equip_item",
+        { _kind: kind, _item: item },
+        "Não foi possível atualizar o visual.",
+      );
+      return Boolean(item);
+    },
+    {
+      refresh: ["me", "shop", "directory", "promotions"],
+      success: (equipped) => (equipped ? "Item equipado!" : "Item desequipado."),
+    },
+  );
+
+  const themedGroups = Array.from(
+    shop.studioItems
+      .filter((st) => Boolean(st.themeName) && st.destination !== "inventory_creator")
+      .reduce((acc, st) => {
+        const key = st.themeName!;
+        const list = acc.get(key) ?? [];
+        list.push(st);
+        acc.set(key, list);
+        return acc;
+      }, new Map<string, StudioItem[]>()),
+  );
+
+  if (themedGroups.length === 0) {
+    return (
+      <section className="rounded-xl border border-border bg-card p-6 text-center">
+        <Sparkles className="mx-auto size-10 text-muted-foreground" />
+        <h2 className="mt-3 font-display text-2xl font-bold uppercase tracking-wide">
+          Nenhuma Loja Temática ativa no momento
+        </h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          O Creator ou administradores autorizados podem gerar Lojas Temáticas instantâneas no{" "}
+          <strong>Estúdio Gerador</strong> (ex.: &quot;criar loja temática Galáxia&quot;).
+        </p>
+      </section>
+    );
+  }
+
+  const busy = buyCoin.isPending || buyLimited.isPending || equip.isPending;
+
+  return (
+    <div className="space-y-6">
+      {themedGroups.map(([themeTitle, items]) => (
+        <section
+          key={themeTitle}
+          className="space-y-3 rounded-xl border border-primary/40 bg-card/85 p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-xl font-bold uppercase tracking-wide text-primary">
+                🎨 Loja Temática · {themeTitle}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Coleção coordenada com {items.length} item(ns) exclusivos
+              </p>
+            </div>
+          </div>
+
+          <ul className="grid gap-3 md:grid-cols-2">
+            {items.map((st) => {
+              const owned =
+                shop.owned.includes(st.id) ||
+                (st.rewardValue ? shop.owned.includes(st.rewardValue) : false);
+              const cost = discounted(st.priceCoins, pct);
+              const stockUsed = shop.limitedClaims[st.id] ?? 0;
+              const stockRemaining = Math.max(0, st.maxStock - stockUsed);
+              const soldOut = st.destination === "limited_shop" && stockRemaining <= 0;
+              const vipProd =
+                st.destination === "real_money" && st.vipProductId
+                  ? (shop.products.find((p) => p.id === st.vipProductId) ?? null)
+                  : null;
+
+              return (
+                <li
+                  key={st.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-border/80 bg-background/60 p-3.5"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate font-semibold text-foreground">{st.name}</p>
+                      <span className="shrink-0 rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[0.65rem] font-bold uppercase text-primary">
+                        {st.destination === "limited_shop"
+                          ? `🔥 ${stockRemaining}/${st.maxStock} un.`
+                          : st.destination === "real_money"
+                            ? formatBRL(discounted(st.priceCents, vipPct))
+                            : `${formatCompactCoins(cost)} coins`}
+                      </span>
+                    </div>
+
+                    <div className="rounded-lg border border-border/70 bg-card/60 p-2.5">
+                      {st.kind === "banner" ? (
+                        <ProfileBanner bannerId={st.id} studioOverride={st} compact />
+                      ) : st.kind === "frame" ? (
+                        <MemberAvatar
+                          robloxId={me.profile.roblox_id}
+                          frame={st.id}
+                          studioFrameOverride={st}
+                          className="size-14"
+                        />
+                      ) : st.kind === "tag" ? (
+                        <TagBadge tag={st.id} studioTagOverride={st} />
+                      ) : st.kind === "nick_effect" ? (
+                        <NickDisplay
+                          name={me.profile.war_name ?? me.profile.nick}
+                          effectId={st.id}
+                          studioEffectOverride={st}
+                          className="font-display text-xl font-bold"
+                        />
+                      ) : st.kind === "division" ? (
+                        <DivisionBadge code={st.rewardValue} studioOverride={st} showFullName />
+                      ) : (
+                        <StudioRankChip rank={st.rewardValue} studioOverride={st} />
+                      )}
+                    </div>
+
+                    {st.subtitle ? (
+                      <p className="text-xs text-muted-foreground">{st.subtitle}</p>
+                    ) : null}
+                  </div>
+
+                  {owned ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() =>
+                        equip.mutate({
+                          kind: st.kind,
+                          item: st.kind === "rank" ? st.rewardValue : st.id,
+                        })
+                      }
+                    >
+                      Equipar no Perfil
+                    </Button>
+                  ) : st.destination === "limited_shop" ? (
+                    <Button
+                      size="sm"
+                      disabled={busy || soldOut || me.profile.coins < st.priceCoins}
+                      onClick={() => buyLimited.mutate(st.id)}
+                    >
+                      {soldOut ? "Esgotado" : "Comprar Limitado"}
+                    </Button>
+                  ) : st.destination === "real_money" && vipProd ? (
+                    <Button size="sm" onClick={() => setBuyingPix(vipProd)}>
+                      Comprar via Pix ({formatBRL(discounted(st.priceCents, vipPct))})
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={busy || me.profile.coins < cost}
+                      onClick={() => buyCoin.mutate(st.id)}
+                    >
+                      Comprar ({formatCompactCoins(cost)} coins)
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      <PixDialog me={me} product={buyingPix} pct={vipPct} onClose={() => setBuyingPix(null)} />
     </div>
   );
 }

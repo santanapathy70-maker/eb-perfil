@@ -1749,6 +1749,125 @@
   }
 }
 
+/* Efeitos Visuais Internos do Estúdio Gerador */
+.studio-fx-embers {
+  background:
+    radial-gradient(circle at 18% 82%, rgba(251, 146, 60, 0.55) 0 3px, transparent 5px),
+    radial-gradient(circle at 48% 68%, rgba(250, 204, 21, 0.5) 0 2.5px, transparent 5px),
+    radial-gradient(circle at 82% 78%, rgba(239, 68, 68, 0.55) 0 3px, transparent 6px),
+    linear-gradient(180deg, transparent 35%, rgba(234, 88, 12, 0.25) 100%);
+  animation: particle-float 3s ease-in-out infinite;
+}
+
+.studio-fx-frost {
+  background:
+    radial-gradient(circle at 22% 30%, rgba(224, 242, 254, 0.6) 0 2.5px, transparent 5px),
+    radial-gradient(circle at 65% 24%, rgba(103, 232, 249, 0.5) 0 3px, transparent 6px),
+    radial-gradient(circle at 84% 70%, rgba(255, 255, 255, 0.48) 0 2px, transparent 5px),
+    linear-gradient(135deg, rgba(186, 230, 253, 0.22), transparent 60%);
+  animation: studio-pulse-brightness 2.8s ease-in-out infinite;
+}
+
+.studio-fx-matrix {
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 11px,
+    rgba(34, 197, 94, 0.22) 11px 13px,
+    transparent 13px 26px
+  );
+  background-size: 100% 220%;
+  animation: matrix-rain 3.6s linear infinite;
+}
+
+.studio-fx-nebula {
+  background:
+    radial-gradient(circle at 25% 35%, rgba(192, 132, 252, 0.42), transparent 48%),
+    radial-gradient(circle at 75% 65%, rgba(244, 114, 182, 0.36), transparent 46%),
+    radial-gradient(circle at 55% 22%, rgba(56, 189, 248, 0.32), transparent 40%);
+  animation: studio-pulse-brightness 3.2s ease-in-out infinite;
+}
+
+.studio-fx-lightning {
+  background: linear-gradient(
+    108deg,
+    transparent 38%,
+    rgba(186, 230, 253, 0.42) 48%,
+    rgba(255, 255, 255, 0.65) 50%,
+    rgba(56, 189, 248, 0.35) 52%,
+    transparent 62%
+  );
+  background-size: 260% 260%;
+  animation: banner-gradient-flow 2.8s ease infinite;
+}
+
+.studio-fx-rays {
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(254, 240, 138, 0.16) 0deg 14deg,
+    transparent 14deg 30deg
+  );
+  animation: aura-spin 9s linear infinite;
+}
+
+.studio-fx-waves {
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(34, 211, 238, 0.28) 45%,
+    rgba(236, 72, 153, 0.28) 60%,
+    transparent 82%
+  );
+  background-size: 260% 260%;
+  animation: banner-gradient-flow 3.8s ease infinite;
+}
+
+/* Paleta Individual de Nick + Modo Prismático Exclusivo Creator */
+.nick-palette-gradient {
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: metallic-sweep 3s linear infinite;
+}
+
+.nick-palette-pulse {
+  animation: studio-pulse-brightness 1.9s ease-in-out infinite;
+}
+
+.nick-creator-wave-text {
+  background-image: linear-gradient(
+    90deg,
+    #ff4d6d,
+    #ffb703,
+    #4ade80,
+    #38bdf8,
+    #a855f7,
+    #ec4899,
+    #ff4d6d
+  );
+  background-size: 320% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 11px rgba(168, 85, 247, 0.72));
+  animation: metallic-sweep 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-fx-embers,
+  .studio-fx-frost,
+  .studio-fx-matrix,
+  .studio-fx-nebula,
+  .studio-fx-lightning,
+  .studio-fx-rays,
+  .studio-fx-waves,
+  .nick-palette-gradient,
+  .nick-palette-pulse,
+  .nick-creator-wave-text {
+    animation: none;
+  }
+}
+
 @layer base {
   * {
     border-color: var(--color-border);

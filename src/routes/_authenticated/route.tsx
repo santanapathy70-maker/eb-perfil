@@ -240,7 +240,7 @@ function SideShortcutLinks({
           activeProps={{ className: "bg-primary text-primary-foreground" }}
         >
           <Palette className="size-4 shrink-0" />
-          <span>Estúdio de Criação</span>
+          <span>Estúdio Gerador</span>
         </Link>
       ) : null}
       {isZioAccess ? (

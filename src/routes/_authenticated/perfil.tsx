@@ -58,6 +58,7 @@ import {
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import { NickPaletteEditor } from "@/components/nick-palette-editor";
 import { ProfileBanner } from "@/components/profile-banner";
 import { newDiscordCode, normalizeDiscord, syncedDiscordRole } from "@/lib/discord";
 import { GROUP_ID, GROUP_NAME, GROUP_URL, PageHeader } from "@/components/brand";
@@ -345,6 +346,8 @@ function PerfilPage() {
               <NickDisplay
                 name={me.profile.war_name ?? me.profile.nick}
                 effectId={safeNickEffect}
+                customPalette={extra.nick_palette ?? null}
+                allowCreatorPrismatic={isCreator}
               />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
@@ -522,6 +525,16 @@ function PerfilPage() {
         availableNickEffects={availableNickEffects}
         availableSpecialDivisions={availableSpecialDivisions}
       />
+
+      {/* Paleta de Cores Individual do Nick */}
+      <section className="mt-6">
+        <NickPaletteEditor
+          nick={me.profile.war_name ?? me.profile.nick}
+          currentPalette={extra.nick_palette ?? null}
+          isCreator={isCreator}
+          hasActiveShopEffect={Boolean(safeNickEffect)}
+        />
+      </section>
 
       {/* Medalhas */}
       <section className="mt-6 rounded-xl border border-border bg-card p-5">

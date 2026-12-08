@@ -57,17 +57,23 @@ import {
   type SlotExtraConfig,
 } from "@/lib/app-types";
 import {
+  STUDIO_INTERNAL_EFFECTS,
+  STUDIO_INTERNAL_ICONS,
   canUserAccessStudio,
   deriveAutoAnimations,
   detectProtectedStudioNames,
   getStudioItem,
   registerStudioItems,
   removeStudioItemFromRegistry,
+  sanitizeNickPalette,
   sanitizePaymentUrl,
   sanitizeStudioImageUrl,
   type StudioApprovalRequest,
   type StudioColorId,
   type StudioDestination,
+  type StudioDraftPayload,
+  type StudioInternalEffectId,
+  type StudioInternalIconId,
   type StudioItem,
   type StudioItemKind,
   type StudioNickTextStyle,
@@ -1182,9 +1188,21 @@ function canMemberRegisterActions(store: MockStore, userId: string): boolean {
   return profile ? isOfficer(profile.rank) : false;
 }
 
+function sanitizeStudioInternalIcon(raw: unknown): StudioInternalIconId {
+  const val = String(raw ?? "none");
+  return STUDIO_INTERNAL_ICONS.some((x) => x.id === val) ? (val as StudioInternalIconId) : "none";
+}
+
+function sanitizeStudioInternalEffect(raw: unknown): StudioInternalEffectId {
+  const val = String(raw ?? "none");
+  return STUDIO_INTERNAL_EFFECTS.some((x) => x.id === val)
+    ? (val as StudioInternalEffectId)
+    : "none";
+}
+
 function publishStudioItemToStore(
   store: MockStore,
-  draft: StudioApprovalRequest["draft"],
+  draft: StudioDraftPayload,
   creatorActor: ProfileRow,
   protectedApproved: boolean,
 ): StudioItem {
@@ -1225,6 +1243,10 @@ function publishStudioItemToStore(
     borderColor: draft.borderColor,
     borderCustomHex: draft.borderCustomHex,
     imageUrl: draft.imageUrl,
+    internalIcon: sanitizeStudioInternalIcon(draft.internalIcon),
+    internalEffect: sanitizeStudioInternalEffect(draft.internalEffect),
+    themeName: draft.themeName ? String(draft.themeName).trim().slice(0, 40) : null,
+    batchId: draft.batchId ? String(draft.batchId).trim().slice(0, 40) : null,
     nickTextStyle: draft.nickTextStyle,
     nickLetterColors: draft.nickLetterColors,
     autoAnimations,
@@ -2828,9 +2850,11 @@ export function createMockSupabaseClient() {
                     null;
                   if (grantedRareDiv) buyer.division = grantedRareDiv;
                 }
+                const activatedAt = new Date().toISOString();
                 buyer.extra_data = {
                   ...extra,
                   vip_tier: prod.kind,
+                  vip_activated_at: activatedAt,
                   vip_expires_at: expiresAt,
                   vip_cdp_reset_used: false,
                 };
@@ -3573,6 +3597,8 @@ export function createMockSupabaseClient() {
                 equippedTag: p.equipped_tag,
                 equippedFrame: p.equipped_frame,
                 equippedNickEffect: extra.equipped_nick_effect ?? null,
+                nickPalette: (extra.nick_palette ?? null) as unknown as Json,
+                isCreatorSender: isUserCreator(store, p.id),
                 message,
                 createdAt: now,
               },
@@ -4330,7 +4356,16 @@ export function createMockSupabaseClient() {
               throw { code: "P0001", message: "Defina um valor em reais (mínimo R$ 1,00)." };
             }
 
-            const draft: StudioApprovalRequest["draft"] = {
+            const internalIcon = sanitizeStudioInternalIcon(args["_internal_icon"]);
+            const internalEffect = sanitizeStudioInternalEffect(args["_internal_effect"]);
+            const themeName = args["_theme_name"]
+              ? String(args["_theme_name"]).trim().slice(0, 40)
+              : null;
+            const batchId = args["_batch_id"]
+              ? String(args["_batch_id"]).trim().slice(0, 40)
+              : null;
+
+            const draft: StudioDraftPayload = {
               kind,
               name,
               shortText: shortText || name.slice(0, 16),
@@ -4340,6 +4375,10 @@ export function createMockSupabaseClient() {
               borderColor,
               borderCustomHex,
               imageUrl,
+              internalIcon,
+              internalEffect,
+              themeName,
+              batchId,
               nickTextStyle,
               nickLetterColors,
               destination,
@@ -4405,6 +4444,427 @@ export function createMockSupabaseClient() {
               data: { status: "published", itemId: published.id },
               error: null,
             };
+          }
+          case "studio_create_batch": {
+            const actor = getCurrentProfile(store);
+            const actorRoles = store.user_roles
+              .filter((r) => r.user_id === actor.id)
+              .map((r) => r.role);
+            if (
+              !canUserAccessStudio(
+                actor.roblox_id,
+                actor.nick,
+                actor.rank,
+                actor.extra_data,
+                actorRoles,
+              )
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Acesso negado: apenas o Creator ou administradores autorizados podem usar o Estúdio.",
+              };
+            }
+
+            const rawDrafts = Array.isArray(args["_drafts"]) ? args["_drafts"] : [];
+            if (rawDrafts.length === 0) {
+              throw { code: "P0001", message: "Nenhum item foi enviado para publicação em lote." };
+            }
+            const draftsToProcess = rawDrafts.slice(0, 12);
+            const actorIsCreator = isUserCreator(store, actor.id);
+            const batchId = `batch_${makeUuid().slice(0, 8)}`;
+            const validKinds: StudioItemKind[] = [
+              "rank",
+              "division",
+              "frame",
+              "banner",
+              "tag",
+              "nick_effect",
+            ];
+            const validDests: StudioDestination[] = [
+              "inventory_creator",
+              "coin_shop",
+              "limited_shop",
+              "real_money",
+            ];
+
+            const itemIds: string[] = [];
+            const requestIds: string[] = [];
+
+            for (const entry of draftsToProcess) {
+              if (!entry || typeof entry !== "object") continue;
+              const d = entry as Record<string, unknown>;
+              const kind = String(d["kind"] ?? "banner") as StudioItemKind;
+              if (!validKinds.includes(kind)) {
+                throw { code: "P0001", message: `Categoria inválida no lote: ${kind}` };
+              }
+              const name = String(d["name"] ?? "")
+                .trim()
+                .slice(0, 48);
+              if (name.length < 2) {
+                throw {
+                  code: "P0001",
+                  message: "Todo item do lote precisa ter nome com 2+ letras.",
+                };
+              }
+              const shortText = String(d["shortText"] ?? name.slice(0, 16))
+                .trim()
+                .slice(0, 24);
+              const subtitle = String(d["subtitle"] ?? "")
+                .trim()
+                .slice(0, 90);
+              const destination = String(d["destination"] ?? "coin_shop") as StudioDestination;
+              if (!validDests.includes(destination)) {
+                throw { code: "P0001", message: `Destino inválido no lote: ${destination}` };
+              }
+              const priceCoins = Math.max(0, Math.floor(Number(d["priceCoins"] ?? 0)));
+              const maxStock = Math.max(1, Math.floor(Number(d["maxStock"] ?? 5)));
+              const priceCents = Math.max(0, Math.floor(Number(d["priceCents"] ?? 0)));
+              const rawPaymentUrl = d["paymentUrl"] ? String(d["paymentUrl"]).trim() : null;
+              const paymentUrl = rawPaymentUrl ? sanitizePaymentUrl(rawPaymentUrl) : null;
+              if (
+                (destination === "coin_shop" || destination === "limited_shop") &&
+                priceCoins <= 0
+              ) {
+                throw { code: "P0001", message: `Item '${name}' precisa de preço em moedas.` };
+              }
+              if (destination === "real_money" && priceCents < 100) {
+                throw { code: "P0001", message: `Item '${name}' precisa de preço mínimo R$ 1,00.` };
+              }
+
+              const draft: StudioDraftPayload = {
+                kind,
+                name,
+                shortText: shortText || name.slice(0, 16),
+                subtitle,
+                innerColor: String(d["innerColor"] ?? "dourado") as StudioColorId,
+                innerCustomHex: d["innerCustomHex"] ? String(d["innerCustomHex"]).trim() : null,
+                borderColor: String(d["borderColor"] ?? "preto") as StudioColorId,
+                borderCustomHex: d["borderCustomHex"] ? String(d["borderCustomHex"]).trim() : null,
+                imageUrl: sanitizeStudioImageUrl(d["imageUrl"] ? String(d["imageUrl"]) : null),
+                internalIcon: sanitizeStudioInternalIcon(d["internalIcon"]),
+                internalEffect: sanitizeStudioInternalEffect(d["internalEffect"]),
+                themeName: d["themeName"] ? String(d["themeName"]).trim().slice(0, 40) : null,
+                batchId,
+                nickTextStyle: String(d["nickTextStyle"] ?? "solid") as StudioNickTextStyle,
+                nickLetterColors: Array.isArray(d["nickLetterColors"])
+                  ? (d["nickLetterColors"] as unknown[])
+                      .map((c) => String(c))
+                      .filter((c) => /^#[0-9a-fA-F]{3,6}$/.test(c))
+                      .slice(0, 12)
+                  : [],
+                destination,
+                priceCoins,
+                maxStock,
+                priceCents,
+                paymentUrl,
+              };
+
+              const protectedCheck = detectProtectedStudioNames([
+                name,
+                shortText,
+                subtitle,
+                draft.themeName,
+              ]);
+              if (protectedCheck.isProtected && !actorIsCreator) {
+                const reqId = makeUuid();
+                const now = new Date().toISOString();
+                const requestObj: StudioApprovalRequest = {
+                  id: reqId,
+                  matchedTerms: protectedCheck.matchedTerms,
+                  requesterId: actor.id,
+                  requesterNick: actor.nick,
+                  status: "pending",
+                  decidedByNick: null,
+                  decisionNote: null,
+                  decidedAt: null,
+                  createdAt: now,
+                  draft,
+                };
+                store.avisos_eb.unshift({
+                  id: reqId,
+                  titulo: name,
+                  mensagem: `Solicitação protegida em lote (${protectedCheck.matchedTerms.join(", ")})`,
+                  categoria: "studio",
+                  autor_nick: actor.nick,
+                  criado_em: now,
+                  tipo: "studio_approval",
+                  dados: requestObj as unknown as NonNullable<Json>,
+                });
+                requestIds.push(reqId);
+              } else {
+                const published = publishStudioItemToStore(
+                  store,
+                  draft,
+                  actor,
+                  protectedCheck.isProtected,
+                );
+                itemIds.push(published.id);
+              }
+            }
+
+            writeAuditLog(
+              store,
+              actor.id,
+              "Estúdio Gerador: Lote Publicado",
+              `${itemIds.length} item(ns) publicado(s)`,
+              `Batch ${batchId} · Aprovações pendentes: ${requestIds.length}`,
+            );
+            saveStore(store);
+            return {
+              data: {
+                batchId,
+                publishedCount: itemIds.length,
+                pendingCount: requestIds.length,
+                itemIds,
+                requestIds,
+              },
+              error: null,
+            };
+          }
+          case "studio_update_item": {
+            const actor = getCurrentProfile(store);
+            const actorIsCreator = isUserCreator(store, actor.id);
+            const actorRoles = store.user_roles
+              .filter((r) => r.user_id === actor.id)
+              .map((r) => r.role);
+            if (
+              !canUserAccessStudio(
+                actor.roblox_id,
+                actor.nick,
+                actor.rank,
+                actor.extra_data,
+                actorRoles,
+              )
+            ) {
+              throw { code: "P0001", message: "Sem permissão para editar itens do Estúdio." };
+            }
+            const itemId = String(args["_id"] ?? "");
+            const row = store.avisos_eb.find((a) => a.id === itemId && a.tipo === "studio_item");
+            if (!row) throw { code: "P0001", message: "Item do Estúdio não encontrado." };
+            const current = row.dados as unknown as StudioItem;
+            const currentProtected = detectProtectedStudioNames([
+              current.name,
+              current.shortText,
+              current.subtitle,
+            ]);
+            if (
+              !actorIsCreator &&
+              (current.destination === "inventory_creator" ||
+                current.protectedApproved ||
+                currentProtected.isProtected ||
+                current.createdById !== actor.id)
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Apenas o Creator pode editar itens protegidos, exclusivos ou criados por outros.",
+              };
+            }
+
+            const name = String(args["_name"] ?? current.name)
+              .trim()
+              .slice(0, 48);
+            const shortText = String(args["_short_text"] ?? current.shortText)
+              .trim()
+              .slice(0, 24);
+            const subtitle = String(args["_subtitle"] ?? current.subtitle)
+              .trim()
+              .slice(0, 90);
+            if (name.length < 2) {
+              throw { code: "P0001", message: "Informe um nome com pelo menos 2 caracteres." };
+            }
+
+            const nextProtected = detectProtectedStudioNames([name, shortText, subtitle]);
+            if (nextProtected.isProtected && !actorIsCreator) {
+              throw {
+                code: "P0001",
+                message: `Nomes protegidos (${nextProtected.matchedTerms.join(", ")}) exigem criação pelo Creator.`,
+              };
+            }
+
+            const destination = String(
+              args["_destination"] ?? current.destination,
+            ) as StudioDestination;
+            const validDests: StudioDestination[] = [
+              "inventory_creator",
+              "coin_shop",
+              "limited_shop",
+              "real_money",
+            ];
+            if (!validDests.includes(destination)) {
+              throw { code: "P0001", message: "Destino inválido." };
+            }
+            const innerColor = String(args["_inner_color"] ?? current.innerColor) as StudioColorId;
+            const innerCustomHex =
+              args["_inner_custom_hex"] !== undefined
+                ? args["_inner_custom_hex"]
+                  ? String(args["_inner_custom_hex"]).trim()
+                  : null
+                : current.innerCustomHex;
+            const borderColor = String(
+              args["_border_color"] ?? current.borderColor,
+            ) as StudioColorId;
+            const borderCustomHex =
+              args["_border_custom_hex"] !== undefined
+                ? args["_border_custom_hex"]
+                  ? String(args["_border_custom_hex"]).trim()
+                  : null
+                : current.borderCustomHex;
+            const imageUrl =
+              args["_image_url"] !== undefined
+                ? sanitizeStudioImageUrl(args["_image_url"] ? String(args["_image_url"]) : null)
+                : current.imageUrl;
+            const internalIcon =
+              args["_internal_icon"] !== undefined
+                ? sanitizeStudioInternalIcon(args["_internal_icon"])
+                : (current.internalIcon ?? "none");
+            const internalEffect =
+              args["_internal_effect"] !== undefined
+                ? sanitizeStudioInternalEffect(args["_internal_effect"])
+                : (current.internalEffect ?? "none");
+            const themeName =
+              args["_theme_name"] !== undefined
+                ? args["_theme_name"]
+                  ? String(args["_theme_name"]).trim().slice(0, 40)
+                  : null
+                : (current.themeName ?? null);
+            const nickTextStyle = String(
+              args["_nick_text_style"] ?? current.nickTextStyle,
+            ) as StudioNickTextStyle;
+            const nickLetterColors = Array.isArray(args["_nick_letter_colors"])
+              ? (args["_nick_letter_colors"] as unknown[])
+                  .map((c) => String(c))
+                  .filter((c) => /^#[0-9a-fA-F]{3,6}$/.test(c))
+                  .slice(0, 12)
+              : current.nickLetterColors;
+            const priceCoins = Math.max(
+              0,
+              Math.floor(Number(args["_price_coins"] ?? current.priceCoins)),
+            );
+            const maxStock = Math.max(
+              1,
+              Math.floor(Number(args["_max_stock"] ?? current.maxStock)),
+            );
+            const priceCents = Math.max(
+              0,
+              Math.floor(Number(args["_price_cents"] ?? current.priceCents)),
+            );
+            const rawPaymentUrl =
+              args["_payment_url"] !== undefined
+                ? args["_payment_url"]
+                  ? String(args["_payment_url"]).trim()
+                  : null
+                : current.paymentUrl;
+            const paymentUrl = rawPaymentUrl ? sanitizePaymentUrl(rawPaymentUrl) : null;
+            if (rawPaymentUrl && !paymentUrl) {
+              throw { code: "P0001", message: "Link de pagamento inválido. Use https://." };
+            }
+            if (
+              (destination === "coin_shop" || destination === "limited_shop") &&
+              priceCoins <= 0
+            ) {
+              throw { code: "P0001", message: "Defina um preço em moedas maior que zero." };
+            }
+            if (destination === "real_money" && priceCents < 100) {
+              throw { code: "P0001", message: "Defina um valor mínimo de R$ 1,00." };
+            }
+
+            const autoAnimations = deriveAutoAnimations({
+              kind: current.kind,
+              innerColor,
+              borderColor,
+              hasImage: Boolean(imageUrl),
+              nickTextStyle,
+            });
+
+            const nextVipProductId =
+              destination === "real_money" ? (current.vipProductId ?? `vip_${current.id}`) : null;
+
+            const updated: StudioItem = {
+              ...current,
+              name,
+              shortText: shortText || name.slice(0, 16),
+              subtitle,
+              innerColor,
+              innerCustomHex,
+              borderColor,
+              borderCustomHex,
+              imageUrl,
+              internalIcon,
+              internalEffect,
+              themeName,
+              nickTextStyle,
+              nickLetterColors,
+              autoAnimations,
+              destination,
+              priceCoins,
+              maxStock,
+              priceCents,
+              paymentUrl,
+              vipProductId: nextVipProductId,
+              protectedApproved: current.protectedApproved || nextProtected.isProtected,
+            };
+
+            row.titulo = updated.name;
+            row.mensagem = updated.subtitle || `Editado no Estúdio (${updated.kind})`;
+            row.dados = updated as unknown as NonNullable<Json>;
+
+            // Sincroniza catálogos de loja conforme o novo destino
+            store.shop_items = store.shop_items.filter((s) => s.id !== updated.id);
+            if (updated.destination === "coin_shop") {
+              const shopKind = updated.kind === "division" ? "division_special" : updated.kind;
+              store.shop_items.push({
+                id: updated.id,
+                kind: shopKind,
+                name: updated.name,
+                price: updated.priceCoins,
+                sort: 950 + store.shop_items.length,
+              });
+            }
+
+            if (current.vipProductId) {
+              store.vip_products = store.vip_products.filter((v) => v.id !== current.vipProductId);
+            }
+            if (updated.destination === "real_money" && nextVipProductId) {
+              store.vip_products.push({
+                id: nextVipProductId,
+                kind: "studio_real_money",
+                name: updated.name,
+                description:
+                  updated.subtitle || `Item exclusivo do Estúdio (${updated.kind.toUpperCase()}).`,
+                price_cents: updated.priceCents,
+                spins: 0,
+                sort: 100 + store.vip_products.length,
+              });
+            }
+
+            if (updated.destination === "inventory_creator") {
+              const creatorProfile = store.profiles.find((p) => p.roblox_id === CREATOR_ROBLOX_ID);
+              if (
+                creatorProfile &&
+                !store.user_items.some(
+                  (u) => u.user_id === creatorProfile.id && u.item_id === updated.id,
+                )
+              ) {
+                store.user_items.push({
+                  user_id: creatorProfile.id,
+                  item_id: updated.id,
+                  created_at: new Date().toISOString(),
+                });
+              }
+            }
+
+            upsertStudioItem(updated);
+            writeAuditLog(
+              store,
+              actor.id,
+              "Estúdio: Item Atualizado",
+              updated.name,
+              `Categoria: ${updated.kind} · Destino: ${updated.destination}`,
+            );
+            saveStore(store);
+            return { data: updated.id, error: null };
           }
           case "studio_decide_approval": {
             const actor = getCurrentProfile(store);
@@ -4473,10 +4933,12 @@ export function createMockSupabaseClient() {
             const row = store.avisos_eb.find((a) => a.id === itemId && a.tipo === "studio_item");
             if (!row) throw { code: "P0001", message: "Item do Estúdio não encontrado." };
             const st = row.dados as unknown as StudioItem;
+            const prot = detectProtectedStudioNames([st.name, st.shortText, st.subtitle]);
             if (
               !actorIsCreator &&
               (st.destination === "inventory_creator" ||
                 st.protectedApproved ||
+                prot.isProtected ||
                 st.createdById !== actor.id)
             ) {
               throw {
@@ -4501,6 +4963,245 @@ export function createMockSupabaseClient() {
             );
             saveStore(store);
             return { data: null, error: null };
+          }
+          case "studio_delete_batch": {
+            const actor = getCurrentProfile(store);
+            const actorIsCreator = isUserCreator(store, actor.id);
+            const actorRoles = store.user_roles
+              .filter((r) => r.user_id === actor.id)
+              .map((r) => r.role);
+            if (
+              !canUserAccessStudio(
+                actor.roblox_id,
+                actor.nick,
+                actor.rank,
+                actor.extra_data,
+                actorRoles,
+              )
+            ) {
+              throw { code: "P0001", message: "Sem permissão para excluir itens em lote." };
+            }
+
+            const ids = Array.isArray(args["_ids"])
+              ? (args["_ids"] as unknown[]).map((id) => String(id))
+              : [];
+            const themeName = args["_theme_name"] ? String(args["_theme_name"]).trim() : null;
+            if (ids.length === 0 && !themeName) {
+              throw {
+                code: "P0001",
+                message: "Selecione itens ou uma loja temática para excluir.",
+              };
+            }
+
+            const targets = store.avisos_eb.filter((a) => {
+              if (a.tipo !== "studio_item") return false;
+              const st = a.dados as unknown as StudioItem;
+              if (ids.length > 0 && ids.includes(a.id)) return true;
+              if (themeName && st.themeName && st.themeName === themeName) return true;
+              return false;
+            });
+
+            if (targets.length === 0) {
+              throw { code: "P0001", message: "Nenhum item correspondente encontrado." };
+            }
+
+            const targetIds = new Set<string>();
+            const vipIdsToRemove = new Set<string>();
+            for (const row of targets) {
+              const st = row.dados as unknown as StudioItem;
+              const prot = detectProtectedStudioNames([st.name, st.shortText, st.subtitle]);
+              if (
+                !actorIsCreator &&
+                (st.destination === "inventory_creator" ||
+                  st.protectedApproved ||
+                  prot.isProtected ||
+                  st.createdById !== actor.id)
+              ) {
+                throw {
+                  code: "P0001",
+                  message: `Item '${st.name}' é protegido e só pode ser excluído pelo Creator.`,
+                };
+              }
+              targetIds.add(row.id);
+              if (st.vipProductId) vipIdsToRemove.add(st.vipProductId);
+            }
+
+            store.avisos_eb = store.avisos_eb.filter(
+              (a) => !(a.tipo === "studio_item" && targetIds.has(a.id)),
+            );
+            store.shop_items = store.shop_items.filter((s) => !targetIds.has(s.id));
+            if (vipIdsToRemove.size > 0) {
+              store.vip_products = store.vip_products.filter((v) => !vipIdsToRemove.has(v.id));
+            }
+            for (const id of targetIds) {
+              removeStudioItemFromRegistry(id);
+            }
+
+            writeAuditLog(
+              store,
+              actor.id,
+              "Estúdio: Exclusão em Lote",
+              themeName || `${targetIds.size} item(ns)`,
+              `${targetIds.size} item(ns) removido(s) das lojas e do banco global.`,
+            );
+            saveStore(store);
+            return { data: { deletedCount: targetIds.size }, error: null };
+          }
+          case "creator_manage_vip_subscription": {
+            const actor = getCurrentProfile(store);
+            if (!isUserCreator(store, actor.id)) {
+              throw {
+                code: "P0001",
+                message: "Apenas o Creator (rip_zio850) pode gerenciar assinaturas VIP da loja.",
+              };
+            }
+            const targetId = String(args["_user"] ?? "");
+            const action = String(args["_action"] ?? "grant");
+            const tierRaw = String(args["_tier"] ?? "vip_14");
+            const tier = tierRaw === "vip_19" ? "vip_19" : "vip_14";
+            const days = Math.max(1, Math.min(365, Math.floor(Number(args["_days"] ?? 30))));
+
+            const target = store.profiles.find((p) => p.id === targetId);
+            if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+
+            const extra = parseExtraData(target.extra_data);
+            const nowIso = new Date().toISOString();
+
+            if (action === "grant") {
+              const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString();
+              target.extra_data = {
+                ...extra,
+                vip_tier: tier,
+                vip_activated_at: nowIso,
+                vip_expires_at: expiresAt,
+                vip_cdp_reset_used: false,
+              };
+              if (
+                !store.user_items.some(
+                  (u) => u.user_id === target.id && u.item_id === "frame_vip_dourada",
+                )
+              ) {
+                store.user_items.push({
+                  user_id: target.id,
+                  item_id: "frame_vip_dourada",
+                  created_at: nowIso,
+                });
+              }
+              if (!target.equipped_tag) target.equipped_tag = "tag_vip";
+              writeAuditLog(
+                store,
+                actor.id,
+                "Assinatura VIP Concedida",
+                target.nick,
+                `Plano ${tier === "vip_19" ? "VIP Supremo R$ 19,90" : "VIP R$ 14,90"} (${days} dias).`,
+              );
+            } else if (action === "renew") {
+              const effectiveTier = extra.vip_tier ?? tier;
+              const currentEndMs = extra.vip_expires_at
+                ? new Date(extra.vip_expires_at).getTime()
+                : Date.now();
+              const baseMs =
+                Number.isFinite(currentEndMs) && currentEndMs > Date.now()
+                  ? currentEndMs
+                  : Date.now();
+              const nextExpiresAt = new Date(baseMs + days * 86_400_000).toISOString();
+              target.extra_data = {
+                ...extra,
+                vip_tier: effectiveTier,
+                vip_activated_at: extra.vip_activated_at ?? nowIso,
+                vip_expires_at: nextExpiresAt,
+                vip_cdp_reset_used: false,
+              };
+              writeAuditLog(
+                store,
+                actor.id,
+                "Assinatura VIP Renovada",
+                target.nick,
+                `+${days} dias adicionados (${effectiveTier === "vip_19" ? "VIP Supremo" : "VIP Mensal"}).`,
+              );
+            } else if (action === "cancel") {
+              target.extra_data = {
+                ...extra,
+                vip_tier: null,
+                vip_activated_at: null,
+                vip_expires_at: null,
+              };
+              if (target.equipped_tag === "tag_vip") target.equipped_tag = null;
+              writeAuditLog(
+                store,
+                actor.id,
+                "Assinatura VIP Cancelada",
+                target.nick,
+                "Benefícios de assinante encerrados pelo Creator.",
+              );
+            } else {
+              throw { code: "P0001", message: "Ação de assinatura inválida." };
+            }
+
+            saveStore(store);
+            return { data: parseExtraData(target.extra_data).vip_expires_at ?? null, error: null };
+          }
+          case "save_nick_palette": {
+            const p = getCurrentProfile(store);
+            const actorIsCreator = isUserCreator(store, p.id);
+            const extra = parseExtraData(p.extra_data);
+            const rawPalette = args["_palette"];
+
+            if (!rawPalette) {
+              p.extra_data = { ...extra, nick_palette: null };
+              saveStore(store);
+              return { data: null, error: null };
+            }
+
+            const obj =
+              typeof rawPalette === "object" && !Array.isArray(rawPalette)
+                ? (rawPalette as Record<string, unknown>)
+                : null;
+            const modeStr = String(obj?.["mode"] ?? "solid");
+            if (
+              (modeStr === "creator_prismatic_letters" || modeStr === "creator_prismatic_wave") &&
+              !actorIsCreator
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Acesso negado: o Modo Prismático Creator é exclusivo da conta Creator (rip_zio850).",
+              };
+            }
+
+            const sanitized = sanitizeNickPalette(rawPalette, actorIsCreator);
+            if (!sanitized) {
+              throw { code: "P0001", message: "Configuração de paleta de Nick inválida." };
+            }
+
+            const { activeSlot, slots } = readSlotsFromExtra(
+              extra,
+              p.rank,
+              p.division,
+              extra.equipped_banner,
+              p.equipped_tag,
+            );
+            const rawSlots = Array.isArray(extra.slots) ? extra.slots : [];
+            const clearedSlots = slots.map((s) => {
+              const prev = rawSlots.find((r) => r.slot === s.slot);
+              return {
+                ...s,
+                ...(prev?.special_division !== undefined
+                  ? { special_division: prev.special_division }
+                  : {}),
+                nick_effect: s.slot === activeSlot ? null : (prev?.nick_effect ?? null),
+              };
+            });
+
+            p.extra_data = {
+              ...extra,
+              nick_palette: sanitized,
+              equipped_nick_effect: null,
+              ...(activeSlot === 1 ? { slot1_nick_effect: null } : {}),
+              slots: clearedSlots as unknown as SlotExtraConfig[],
+            };
+            saveStore(store);
+            return { data: sanitized, error: null };
           }
           default:
             return { data: null, error: null };

@@ -2,16 +2,17 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { CREATOR_ROBLOX_ID, hasZioPanelAccess, isOfficer, normalizeRankName } from "@/lib/ranks";
 import { getAvatarUrl } from "@/lib/roblox.functions";
-import type {
-  AuditLogEntry,
-  CommunityChatMessage,
-  CommunityEvent,
-  EventShopItem,
-  GlobalAnnouncement,
-  SupportTicket,
-  TafEvaluation,
-  TafScheduleEntry,
-  TradeOffer,
+import {
+  parseExtraData,
+  type AuditLogEntry,
+  type CommunityChatMessage,
+  type CommunityEvent,
+  type EventShopItem,
+  type GlobalAnnouncement,
+  type SupportTicket,
+  type TafEvaluation,
+  type TafScheduleEntry,
+  type TradeOffer,
 } from "@/lib/app-types";
 import { actionError } from "@/lib/shop";
 import {
@@ -442,6 +443,7 @@ export const communityChatQuery = queryOptions({
     return data
       .map((row) => {
         const d = (row.dados ?? {}) as Record<string, unknown>;
+        const rawPalette = d["nickPalette"];
         return {
           id: row.id,
           userId: String(d["userId"] ?? ""),
@@ -451,6 +453,11 @@ export const communityChatQuery = queryOptions({
           equippedFrame: typeof d["equippedFrame"] === "string" ? d["equippedFrame"] : null,
           equippedNickEffect:
             typeof d["equippedNickEffect"] === "string" ? d["equippedNickEffect"] : null,
+          nickPalette:
+            rawPalette && typeof rawPalette === "object" && !Array.isArray(rawPalette)
+              ? (parseExtraData({ nick_palette: rawPalette }).nick_palette ?? null)
+              : null,
+          isCreatorSender: Boolean(d["isCreatorSender"]),
           message: String(d["message"] ?? row.mensagem),
           createdAt: String(d["createdAt"] ?? row.criado_em),
         };

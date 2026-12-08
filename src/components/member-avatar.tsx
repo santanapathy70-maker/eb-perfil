@@ -24,6 +24,9 @@ import {
 } from "@/lib/studio";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/brand";
+import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
+import type { CustomNickPalette } from "@/lib/app-types";
+import { sanitizeNickPalette } from "@/lib/studio";
 
 /** Coroa prismática SVG brilhante exibida ao lado do Nick Prismático exclusivo do Creator. */
 function PrismaticCrownIcon({ className }: { className?: string }) {
@@ -60,13 +63,16 @@ export function MemberAvatar({
 }: {
   robloxId: number | null;
   frame: string | null;
-  studioFrameOverride?: StudioItem | null;
-  className?: string;
+  studioFrameOverride?: StudioItem | null | undefined;
+  className?: string | undefined;
 }) {
   const { data: url } = useQuery(avatarQuery(robloxId));
   const isPrismatic = !studioFrameOverride && frame === CREATOR_PRISMATIC_FRAME_ID;
   const studioItem = studioFrameOverride ?? frameInfo(frame)?.studioItem ?? null;
   const safeFrameImage = studioItem ? sanitizeStudioImageUrl(studioItem.imageUrl) : null;
+  const studioBorder = studioItem
+    ? resolveStudioColor(studioItem.borderColor, studioItem.borderCustomHex)
+    : null;
 
   return (
     <div
@@ -103,6 +109,12 @@ export function MemberAvatar({
         ) : (
           <BrandMark className="size-2/3" />
         )}
+        {studioItem?.internalEffect && studioItem.internalEffect !== "none" ? (
+          <StudioInternalEffectOverlay
+            effect={studioItem.internalEffect}
+            className="z-10 rounded-xl opacity-80"
+          />
+        ) : null}
       </div>
       {safeFrameImage ? (
         <img
@@ -111,21 +123,37 @@ export function MemberAvatar({
           referrerPolicy="no-referrer"
           className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 size-5 rounded-full border border-background object-cover shadow-md"
         />
+      ) : studioItem?.internalIcon && studioItem.internalIcon !== "none" ? (
+        <span
+          aria-hidden="true"
+          style={studioBorder ? { borderColor: studioBorder.hex } : undefined}
+          className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 grid size-5 place-items-center rounded-full border bg-background shadow-md"
+        >
+          <StudioIconGlyph
+            icon={studioItem.internalIcon}
+            color={studioBorder?.brightHex}
+            className="size-3"
+          />
+        </span>
       ) : null}
     </div>
   );
 }
 
-/** Nome/Nick do militar com suporte aos efeitos da Loja, Nick Prismático do Creator e Estilos do Estúdio. */
+/** Nome/Nick do militar com suporte aos efeitos da Loja, Nick Prismático do Creator, Paleta Individual e Estilos do Estúdio. */
 export function NickDisplay({
   name,
   effectId,
   studioEffectOverride,
+  customPalette,
+  allowCreatorPrismatic = false,
   className,
 }: {
   name: string;
   effectId?: string | null | undefined;
-  studioEffectOverride?: StudioItem | null;
+  studioEffectOverride?: StudioItem | null | undefined;
+  customPalette?: CustomNickPalette | null | undefined;
+  allowCreatorPrismatic?: boolean | undefined;
   className?: string | undefined;
 }) {
   if (!studioEffectOverride && effectId === CREATOR_PRISMATIC_NICK_ID) {
@@ -173,6 +201,13 @@ export function NickDisplay({
           style={vars}
           className={cn("inline-flex max-w-full flex-wrap items-baseline font-bold", className)}
         >
+          {studioItem.internalIcon && studioItem.internalIcon !== "none" ? (
+            <StudioIconGlyph
+              icon={studioItem.internalIcon}
+              color={border.brightHex}
+              className="mr-1 inline size-[0.9em] self-center"
+            />
+          ) : null}
           {chars.map((ch, idx) => {
             const c = palette[idx % palette.length] ?? "#fef08a";
             return (
@@ -205,14 +240,115 @@ export function NickDisplay({
             : "studio-nick-solid";
 
     return (
-      <span style={vars} className={cn(cls, className)}>
+      <span style={vars} className={cn("inline-flex items-center gap-1", cls, className)}>
+        {studioItem.internalIcon && studioItem.internalIcon !== "none" ? (
+          <StudioIconGlyph
+            icon={studioItem.internalIcon}
+            color={border.brightHex}
+            className="size-[0.9em]"
+          />
+        ) : null}
+        <span>{name}</span>
+      </span>
+    );
+  }
+
+  if (effectId) {
+    const effect = nickEffectClass(effectId);
+    return <span className={cn(effect, className)}>{name}</span>;
+  }
+
+  const palette = customPalette
+    ? sanitizeNickPalette(customPalette, Boolean(allowCreatorPrismatic))
+    : null;
+  if (palette) {
+    if (palette.mode === "creator_prismatic_letters" && allowCreatorPrismatic) {
+      const chars = Array.from(name);
+      const colors = palette.letterColors.length > 0 ? palette.letterColors : [...PRISM_PALETTE];
+      return (
+        <span
+          className={cn(
+            "inline-flex max-w-full flex-wrap items-center gap-1 font-bold",
+            palette.pulse ? "nick-palette-pulse" : "",
+            className,
+          )}
+        >
+          <span className="inline-flex flex-wrap items-baseline">
+            {chars.map((ch, idx) => {
+              const c = colors[idx % colors.length] ?? "#facc15";
+              return (
+                <span
+                  key={`${idx}-${ch}`}
+                  className="inline-block font-bold"
+                  style={{
+                    color: c,
+                    textShadow: palette.glow ? `0 0 10px ${c}, 0 0 18px ${c}88` : undefined,
+                  }}
+                >
+                  {ch === " " ? "\u00A0" : ch}
+                </span>
+              );
+            })}
+          </span>
+          <span className="nick-prism-crown" title="Modo Prismático Creator">
+            <PrismaticCrownIcon />
+          </span>
+        </span>
+      );
+    }
+
+    if (palette.mode === "creator_prismatic_wave" && allowCreatorPrismatic) {
+      return (
+        <span className={cn("inline-flex max-w-full flex-wrap items-center gap-1.5", className)}>
+          <span
+            className={cn("nick-creator-wave-text", palette.pulse ? "nick-palette-pulse" : "")}
+            style={{
+              filter: palette.glow ? "drop-shadow(0 0 10px rgba(250, 204, 21, 0.72))" : undefined,
+            }}
+          >
+            {name}
+          </span>
+          <span className="nick-prism-crown" title="Modo Prismático Creator">
+            <PrismaticCrownIcon />
+          </span>
+        </span>
+      );
+    }
+
+    if (palette.mode === "gradient") {
+      return (
+        <span
+          className={cn(
+            "nick-palette-gradient font-bold",
+            palette.pulse ? "nick-palette-pulse" : "",
+            className,
+          )}
+          style={{
+            backgroundImage: `linear-gradient(90deg, ${palette.color1}, ${palette.color2}, ${palette.color1})`,
+            filter: palette.glow ? `drop-shadow(0 0 9px ${palette.color1}99)` : undefined,
+          }}
+        >
+          {name}
+        </span>
+      );
+    }
+
+    return (
+      <span
+        className={cn("font-bold", palette.pulse ? "nick-palette-pulse" : "", className)}
+        style={{
+          color: palette.color1,
+          textShadow: palette.glow
+            ? `0 0 10px ${palette.color1}, 0 0 20px ${palette.color1}66`
+            : undefined,
+        }}
+      >
         {name}
       </span>
     );
   }
 
-  const effect = nickEffectClass(effectId);
-  return <span className={cn(effect, className)}>{name}</span>;
+  return <span className={className}>{name}</span>;
 }
 
 /** Tag especial equipada, ao lado do nome, com suporte às Tags padrão, Creator Prismático e Tags do Estúdio. */
@@ -222,8 +358,8 @@ export function TagBadge({
   className,
 }: {
   tag: string | null;
-  studioTagOverride?: StudioItem | null;
-  className?: string;
+  studioTagOverride?: StudioItem | null | undefined;
+  className?: string | undefined;
 }) {
   const studioDirect = studioTagOverride ?? tagInfo(tag)?.studioItem ?? null;
   if (studioDirect) {
@@ -242,20 +378,28 @@ export function TagBadge({
           color: inner.id === "branco" ? "#0f172a" : border.brightHex,
         }}
         className={cn(
-          "studio-tag-anim badge-shimmer inline-flex shrink-0 items-center gap-1.5 rounded-md border-2 px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
+          "studio-tag-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-md border-2 px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
           className,
         )}
       >
+        <StudioInternalEffectOverlay effect={studioDirect.internalEffect} className="rounded-md" />
         {safeImg ? (
           <img
             src={safeImg}
             alt=""
             referrerPolicy="no-referrer"
-            className="size-3.5 shrink-0 rounded-sm object-cover"
+            className="relative z-10 size-3.5 shrink-0 rounded-sm object-cover"
           />
-        ) : null}
+        ) : (
+          <StudioIconGlyph
+            icon={studioDirect.internalIcon}
+            color={border.brightHex}
+            className="relative z-10 size-3.5"
+          />
+        )}
         <span
           className={cn(
+            "relative z-10",
             studioDirect.nickTextStyle === "prismatic"
               ? "studio-nick-prismatic"
               : studioDirect.nickTextStyle === "gold"

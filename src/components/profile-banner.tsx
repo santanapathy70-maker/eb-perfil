@@ -10,6 +10,7 @@ import {
 } from "@/lib/studio";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/brand";
+import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
 
 function BannerEmblem({ emblem }: { emblem: BannerMeta["emblem"] }) {
   if (emblem === "crown") return <Crown className="size-4 text-primary" />;
@@ -279,13 +280,25 @@ export function ProfileBanner({
         </>
       ) : null}
 
+      {st?.internalEffect && st.internalEffect !== "none" ? (
+        <StudioInternalEffectOverlay effect={st.internalEffect} className="rounded-xl" />
+      ) : null}
+
       {isSupreme ? (
         <>
           <div className="supreme-rays" aria-hidden="true" />
           <CreatorCrownedSoldierSvg compact={compact} />
         </>
       ) : !safeImageUrl ? (
-        <BrandMark className="pointer-events-none absolute -right-4 -bottom-5 size-28 opacity-15" />
+        st?.internalIcon && st.internalIcon !== "none" ? (
+          <StudioIconGlyph
+            icon={st.internalIcon}
+            color={borderColor?.brightHex}
+            className="pointer-events-none absolute -right-2 -bottom-2 z-[2] size-24 opacity-25"
+          />
+        ) : (
+          <BrandMark className="pointer-events-none absolute -right-4 -bottom-5 size-28 opacity-15" />
+        )
       ) : null}
 
       {showParticles ? (
@@ -319,7 +332,15 @@ export function ProfileBanner({
             }
             className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-primary/50 bg-background/75 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-primary backdrop-blur-xs"
           >
-            <BannerEmblem emblem={meta.emblem} />
+            {st?.internalIcon && st.internalIcon !== "none" ? (
+              <StudioIconGlyph
+                icon={st.internalIcon}
+                color={borderColor?.brightHex}
+                className="size-3.5"
+              />
+            ) : (
+              <BannerEmblem emblem={meta.emblem} />
+            )}
             {meta.creatorOnly
               ? "👑 Exclusivo Creator"
               : meta.limited

@@ -39,6 +39,7 @@ import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import { NickPaletteEditor } from "@/components/nick-palette-editor";
 import { ProfileBanner } from "@/components/profile-banner";
 import { RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -425,6 +426,8 @@ function InventarioPage() {
               <NickDisplay
                 name={me.profile.war_name ?? me.profile.nick}
                 effectId={safeNickEffect}
+                customPalette={extra.nick_palette ?? null}
+                allowCreatorPrismatic={isCreator}
               />
             </p>
             <p className="mt-1 truncate text-xs text-muted-foreground">@{me.profile.nick}</p>
@@ -838,6 +841,14 @@ function InventarioPage() {
             >
               Loja de Nicks →
             </Link>
+          </div>
+          <div className="mb-4">
+            <NickPaletteEditor
+              nick={me.profile.war_name ?? me.profile.nick}
+              currentPalette={extra.nick_palette ?? null}
+              isCreator={isCreator}
+              hasActiveShopEffect={Boolean(safeNickEffect)}
+            />
           </div>
           {ownedNickEffects.length === 0 ? (
             <EmptyCategoryCard

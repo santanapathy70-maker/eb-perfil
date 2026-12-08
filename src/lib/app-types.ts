@@ -20,6 +20,18 @@ export type PlayerWarning = {
   createdAt: string;
 };
 
+export type NickPaletteMode =
+  "solid" | "gradient" | "creator_prismatic_letters" | "creator_prismatic_wave";
+
+export type CustomNickPalette = {
+  mode: NickPaletteMode;
+  color1: string;
+  color2: string;
+  glow: boolean;
+  pulse: boolean;
+  letterColors: string[];
+};
+
 export type ExtraProfileData = {
   last_seen?: string;
   training_status?: TrainingStatus;
@@ -33,11 +45,13 @@ export type ExtraProfileData = {
   slot1_special_division?: string | null;
   medals?: string[];
   vip_tier?: VipTier | null;
+  vip_activated_at?: string | null;
   vip_expires_at?: string | null;
   vip_cdp_reset_used?: boolean;
   equipped_banner?: string | null;
   equipped_nick_effect?: string | null;
   equipped_special_division?: string | null;
+  nick_palette?: CustomNickPalette | null;
   previous_base_rank?: string | null;
   muted_until?: string | null;
   banned_until?: string | null;
@@ -140,6 +154,8 @@ export type CommunityChatMessage = {
   equippedTag: string | null;
   equippedFrame: string | null;
   equippedNickEffect?: string | null;
+  nickPalette?: CustomNickPalette | null;
+  isCreatorSender?: boolean;
   message: string;
   createdAt: string;
 };

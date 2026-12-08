@@ -409,6 +409,8 @@ function PainelPage() {
               <NickDisplay
                 name={me.profile.war_name ?? me.profile.nick}
                 effectId={safeNickEffect}
+                customPalette={extra.nick_palette ?? null}
+                allowCreatorPrismatic={isCreatorPrismatic}
               />
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>

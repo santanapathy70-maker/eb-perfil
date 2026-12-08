@@ -152,7 +152,12 @@ function MilitaresPage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate font-semibold">
-                          <NickDisplay name={m.war_name ?? m.nick} effectId={safeNickEffect} />
+                          <NickDisplay
+                            name={m.war_name ?? m.nick}
+                            effectId={safeNickEffect}
+                            customPalette={extra.nick_palette ?? null}
+                            allowCreatorPrismatic={memberIsCreator}
+                          />
                         </p>
                         <TagBadge tag={safeTag} />
                       </div>

@@ -6,6 +6,7 @@ import {
   Award,
   Bot,
   Coins,
+  Crown,
   Download,
   Image as ImageIcon,
   Lock,
@@ -133,6 +134,7 @@ function AdminPage() {
               ) : null}
             </TabsTrigger>
             <TabsTrigger value="membros">👥 Membros</TabsTrigger>
+            <TabsTrigger value="assinantes">👑 Assinantes da Loja</TabsTrigger>
             <TabsTrigger value="auditoria">🛡️ Auditoria</TabsTrigger>
             <TabsTrigger value="ia_admin">🤖 IA Admin</TabsTrigger>
             <TabsTrigger value="config">⚙️ Config</TabsTrigger>
@@ -152,6 +154,10 @@ function AdminPage() {
 
           <TabsContent value="membros" className="mt-4">
             <Members me={me} data={data} />
+          </TabsContent>
+
+          <TabsContent value="assinantes" className="mt-4 space-y-4">
+            <SubscribersPanel me={me} data={data} />
           </TabsContent>
 
           <TabsContent value="auditoria" className="mt-4">
@@ -1496,6 +1502,307 @@ function Codes({ me, data }: { me: Me; data: AdminData }) {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
+const VIP_BENEFITS_BY_TIER: Record<"vip_14" | "vip_19", { label: string; benefits: string[] }> = {
+  vip_14: {
+    label: "VIP Mensal (R$ 14,90)",
+    benefits: [
+      "+100 coins bônus diário (16h)",
+      "1x Reset CDP gratuito",
+      "Moldura Dourada + Tag VIP",
+      "45% chance divisão rara",
+    ],
+  },
+  vip_19: {
+    label: "VIP Supremo (R$ 19,90)",
+    benefits: [
+      "+100 coins bônus diário (16h)",
+      "1x Reset CDP gratuito",
+      "Moldura Dourada + Tag VIP",
+      "70% chance divisão rara",
+      "2 Giros Extras na Roleta",
+    ],
+  },
+};
+
+function SubscribersPanel({ me, data }: { me: Me; data: AdminData }) {
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
+  const [grantUserId, setGrantUserId] = useState(data.members[0]?.id ?? "");
+  const [grantTier, setGrantTier] = useState<"vip_14" | "vip_19">("vip_14");
+  const [grantDays, setGrantDays] = useState("30");
+
+  const manageSub = useAction(
+    async (vars: {
+      userId: string;
+      action: "grant" | "renew" | "cancel";
+      tier?: "vip_14" | "vip_19";
+      days?: number;
+    }) => {
+      await rpcCall(
+        "creator_manage_vip_subscription",
+        {
+          _user: vars.userId,
+          _action: vars.action,
+          ...(vars.tier ? { _tier: vars.tier } : {}),
+          ...(vars.days ? { _days: vars.days } : {}),
+        },
+        "Não foi possível atualizar a assinatura VIP.",
+      );
+      return vars.action;
+    },
+    {
+      refresh: ["admin", "me", "directory"],
+      success: (action) =>
+        action === "grant"
+          ? "👑 Assinatura VIP concedida!"
+          : action === "renew"
+            ? "Assinatura renovada por +30 dias!"
+            : "Assinatura VIP cancelada.",
+    },
+  );
+
+  const nowMs = Date.now();
+  const subscribers = data.members
+    .map((m) => {
+      const extra = parseExtraData(m.extra_data);
+      if (!extra.vip_tier && !extra.vip_expires_at && !extra.vip_activated_at) return null;
+      const tier: "vip_14" | "vip_19" = extra.vip_tier === "vip_19" ? "vip_19" : "vip_14";
+      const expiresMs = extra.vip_expires_at ? new Date(extra.vip_expires_at).getTime() : Infinity;
+      const isActive = Boolean(extra.vip_tier) && expiresMs > nowMs;
+      const activatedAtIso =
+        extra.vip_activated_at ??
+        (extra.vip_expires_at && Number.isFinite(expiresMs)
+          ? new Date(expiresMs - 30 * 86_400_000).toISOString()
+          : null);
+      return {
+        member: m,
+        tier,
+        isActive,
+        activatedAtIso,
+        expiresAtIso: extra.vip_expires_at ?? null,
+      };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    .sort((a, b) => Number(b.isActive) - Number(a.isActive));
+
+  const activeCount = subscribers.filter((s) => s.isActive).length;
+  const expiredCount = subscribers.length - activeCount;
+
+  const filtered = subscribers.filter((s) => {
+    if (statusFilter === "active" && !s.isActive) return false;
+    if (statusFilter === "expired" && s.isActive) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      return (
+        s.member.nick.toLowerCase().includes(q) || String(s.member.roblox_id ?? "").includes(q)
+      );
+    }
+    return true;
+  });
+
+  return (
+    <>
+      <section className={CARD}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-primary">
+              <Crown className="size-5" /> Assinantes da Loja (VIP Mensal)
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Controle de assinaturas ativas e expiradas com Nick, UserID, ativação, vencimento e
+              benefícios.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs font-bold">
+            <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-emerald-300">
+              Ativas: {activeCount}
+            </span>
+            <span className="rounded-md border border-destructive/40 bg-destructive/15 px-2.5 py-1 text-destructive">
+              Expiradas: {expiredCount}
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por Nick ou UserID Roblox..."
+            className="min-h-10 flex-1 sm:max-w-xs"
+          />
+          {(["all", "active", "expired"] as const).map((f) => (
+            <Button
+              key={f}
+              type="button"
+              size="sm"
+              variant={statusFilter === f ? "default" : "outline"}
+              onClick={() => setStatusFilter(f)}
+              className="min-h-10"
+            >
+              {f === "all" ? "Todos" : f === "active" ? "Ativas" : "Expiradas"}
+            </Button>
+          ))}
+        </div>
+      </section>
+
+      {me.isCreator ? (
+        <section className={CARD}>
+          <h3 className={SECTION_TITLE}>👑 Conceder Assinatura VIP (Creator)</h3>
+          <form
+            className="mt-3 grid gap-3 sm:grid-cols-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!grantUserId) return;
+              manageSub.mutate({
+                userId: grantUserId,
+                action: "grant",
+                tier: grantTier,
+                days: Math.max(1, Number(grantDays) || 30),
+              });
+            }}
+          >
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="sub-member">Militar</Label>
+              <select
+                id="sub-member"
+                className={SELECT_CLASS}
+                value={grantUserId}
+                onChange={(e) => setGrantUserId(e.target.value)}
+              >
+                {data.members.map((m) => (
+                  <option key={m.id} value={m.id} className="bg-card">
+                    @{m.nick} {m.roblox_id ? `(ID ${m.roblox_id})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="sub-tier">Plano</Label>
+              <select
+                id="sub-tier"
+                className={SELECT_CLASS}
+                value={grantTier}
+                onChange={(e) => setGrantTier(e.target.value === "vip_19" ? "vip_19" : "vip_14")}
+              >
+                <option value="vip_14" className="bg-card">
+                  VIP R$ 14,90
+                </option>
+                <option value="vip_19" className="bg-card">
+                  VIP Supremo R$ 19,90
+                </option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="sub-days">Dias</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="sub-days"
+                  inputMode="numeric"
+                  value={grantDays}
+                  onChange={(e) => setGrantDays(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                />
+                <Button type="submit" disabled={manageSub.isPending}>
+                  Conceder
+                </Button>
+              </div>
+            </div>
+          </form>
+        </section>
+      ) : null}
+
+      <section className="space-y-3">
+        {filtered.length === 0 ? (
+          <EmptyState>Nenhum assinante VIP encontrado com este filtro.</EmptyState>
+        ) : (
+          filtered.map((item) => {
+            const plan = VIP_BENEFITS_BY_TIER[item.tier];
+            return (
+              <div
+                key={item.member.id}
+                className="space-y-3 rounded-xl border border-border bg-card p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-display text-lg font-bold uppercase tracking-wide">
+                      @{item.member.nick}{" "}
+                      <span className="font-mono text-xs font-normal text-muted-foreground">
+                        (UserID: {item.member.roblox_id ?? "—"})
+                      </span>
+                    </p>
+                    <p className="text-xs font-semibold text-primary">{plan.label}</p>
+                  </div>
+                  <span
+                    className={`rounded-md border px-2.5 py-0.5 text-xs font-bold uppercase ${
+                      item.isActive
+                        ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                        : "border-destructive/50 bg-destructive/15 text-destructive"
+                    }`}
+                  >
+                    {item.isActive ? "Ativa" : "Expirada"}
+                  </span>
+                </div>
+
+                <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+                  <p>
+                    <strong className="text-foreground">Data de Ativação:</strong>{" "}
+                    {item.activatedAtIso ? formatDateTime(item.activatedAtIso) : "—"}
+                  </p>
+                  <p>
+                    <strong className="text-foreground">Vencimento:</strong>{" "}
+                    {item.expiresAtIso ? formatDateTime(item.expiresAtIso) : "Permanente"}
+                  </p>
+                </div>
+
+                <ul className="flex flex-wrap gap-1.5 text-[0.7rem] text-muted-foreground">
+                  {plan.benefits.map((b) => (
+                    <li
+                      key={b}
+                      className="rounded border border-border/80 bg-background/60 px-2 py-0.5"
+                    >
+                      • {b}
+                    </li>
+                  ))}
+                </ul>
+
+                {me.isCreator ? (
+                  <div className="flex flex-wrap gap-2 border-t border-border/70 pt-2.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={manageSub.isPending}
+                      onClick={() =>
+                        manageSub.mutate({
+                          userId: item.member.id,
+                          action: "renew",
+                          tier: item.tier,
+                          days: 30,
+                        })
+                      }
+                    >
+                      Renovar +30 dias
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={manageSub.isPending}
+                      onClick={() => manageSub.mutate({ userId: item.member.id, action: "cancel" })}
+                      className="text-destructive hover:bg-destructive/15"
+                    >
+                      Cancelar Assinatura
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })
         )}
       </section>
     </>
