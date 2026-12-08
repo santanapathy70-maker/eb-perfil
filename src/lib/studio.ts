@@ -4,7 +4,8 @@ import { CREATOR_NICK, CREATOR_ROBLOX_ID, normalizeRankName } from "./ranks";
 
 export type StudioItemKind = "rank" | "division" | "frame" | "banner" | "tag" | "nick_effect";
 
-export type StudioDestination = "inventory_creator" | "coin_shop" | "limited_shop" | "real_money";
+export type StudioDestination =
+  "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator";
 
 export type StudioInternalIconId =
   | "none"
@@ -160,10 +161,11 @@ export const STUDIO_KIND_LABELS: Record<StudioItemKind, string> = {
 };
 
 export const STUDIO_DESTINATION_LABELS: Record<StudioDestination, string> = {
-  inventory_creator: "Inventário Exclusivo do Creator",
   coin_shop: "Loja de Moedas (Ilimitada)",
   limited_shop: "Loja Limitada (Estoque)",
-  real_money: "Loja Dinheiro Real (R$)",
+  real_money: "Loja de Dinheiro Real (R$)",
+  all_shops: "Todas as Lojas",
+  inventory_creator: "Apenas no Meu Inventário (Creator)",
 };
 
 export const STUDIO_NICK_STYLE_LABELS: Record<StudioNickTextStyle, string> = {
@@ -1008,7 +1010,9 @@ export function parseStudioCommandAndGenerate(
 
   // 3. Detectar Destino
   let destination: StudioDestination = "coin_shop";
-  if (
+  if (/\btodas\s+as\s+lojas\b/.test(norm)) {
+    destination = "all_shops";
+  } else if (
     /\blimitad[oa]s?\b/.test(norm) ||
     /\bestoque\b/.test(norm) ||
     /\bedicao\s+limitada\b/.test(norm)
@@ -1119,9 +1123,12 @@ export function parseStudioCommandAndGenerate(
       nickTextStyle: matchedTheme.nickTextStyle,
       nickLetterColors: matchedTheme.letterColors,
       destination,
-      priceCoins: destination === "coin_shop" || destination === "limited_shop" ? priceCoins : 0,
+      priceCoins:
+        destination === "coin_shop" || destination === "limited_shop" || destination === "all_shops"
+          ? priceCoins
+          : 0,
       maxStock,
-      priceCents: destination === "real_money" ? priceCents : 0,
+      priceCents: destination === "real_money" || destination === "all_shops" ? priceCents : 0,
       paymentUrl: null,
     });
   }

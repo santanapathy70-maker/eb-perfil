@@ -21,6 +21,7 @@ import {
   PanelLeft,
   ShieldAlert,
   Store,
+  Target,
   Ticket,
   User,
   Users,
@@ -29,13 +30,14 @@ import {
 import { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
-import { parseExtraData } from "@/lib/app-types";
+import { parseExtraData, type CustomSystemDefinition } from "@/lib/app-types";
 import { clearVerifiedSession } from "@/lib/auth-storage";
 import { formatCompactCoins } from "@/lib/format";
-import { globalAnnouncementsQuery, meQuery } from "@/lib/queries";
+import { customSystemsQuery, globalAnnouncementsQuery, meQuery } from "@/lib/queries";
 import { actionError } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { BrandMark } from "@/components/brand";
+import { CUSTOM_SYSTEM_ICONS } from "@/components/custom-system-view";
 import { RouteError } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -71,6 +73,7 @@ export const Route = createFileRoute("/_authenticated")({
 
 const TABS = [
   { to: "/painel", label: "Painel", icon: LayoutDashboard },
+  { to: "/missoes", label: "Missões", icon: Target },
   { to: "/operacoes", label: "Treinos & TAF", icon: Crosshair },
   { to: "/patentes", label: "Patentes", icon: ChevronsUp },
   { to: "/militares", label: "Militares", icon: Users },
@@ -85,7 +88,7 @@ const TABS = [
 
 const ADMIN_TAB = { to: "/admin", label: "Admin", icon: Landmark } as const;
 const ZIO_TAB = { to: "/zio", label: "Zio", icon: ShieldAlert } as const;
-const STUDIO_TAB = { to: "/estudio", label: "Estúdio", icon: Palette } as const;
+const STUDIO_TAB = { to: "/estudio", label: "Construtor", icon: Palette } as const;
 
 const DISMISSED_ANNOUNCE_KEY = "eb_dismissed_global_announcements_v1";
 const DISMISSED_WARNINGS_KEY = "eb_dismissed_warnings_v1";
@@ -117,12 +120,14 @@ function SideShortcutLinks({
   isAdmin,
   isZioAccess,
   hasStudioAccess,
+  customSystems,
   onOpenCode,
   onNavigate,
 }: {
   isAdmin: boolean;
   isZioAccess: boolean;
   hasStudioAccess: boolean;
+  customSystems: CustomSystemDefinition[];
   onOpenCode: () => void;
   onNavigate?: () => void;
 }) {
@@ -164,6 +169,15 @@ function SideShortcutLinks({
       >
         <Layers className="size-4 shrink-0 text-primary" />
         <span>Meus Slots</span>
+      </Link>
+      <Link
+        to="/missoes"
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <Target className="size-4 shrink-0 text-primary" />
+        <span>Missões</span>
       </Link>
       <Link
         to="/operacoes"
@@ -232,6 +246,29 @@ function SideShortcutLinks({
           <span>Painel Admin</span>
         </Link>
       ) : null}
+      {customSystems.length > 0 ? (
+        <div className="mt-2 space-y-1 border-t border-border/70 pt-2">
+          <p className="px-3 py-0.5 text-[0.62rem] font-bold uppercase tracking-wider text-muted-foreground">
+            Sistemas do App
+          </p>
+          {customSystems.map((sys) => {
+            const SysIcon = CUSTOM_SYSTEM_ICONS[sys.iconName] ?? Flame;
+            return (
+              <Link
+                key={sys.id}
+                to="/sistema/$slug"
+                params={{ slug: sys.slug }}
+                onClick={onNavigate}
+                className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+                activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+              >
+                <SysIcon className="size-4 shrink-0 text-primary" />
+                <span className="truncate">{sys.shortTitle}</span>
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
       {hasStudioAccess ? (
         <Link
           to="/estudio"
@@ -240,7 +277,7 @@ function SideShortcutLinks({
           activeProps={{ className: "bg-primary text-primary-foreground" }}
         >
           <Palette className="size-4 shrink-0" />
-          <span>Estúdio Gerador</span>
+          <span>Construtor &amp; Estúdio</span>
         </Link>
       ) : null}
       {isZioAccess ? (
@@ -272,6 +309,7 @@ function SideShortcutLinks({
 function AppLayout() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: announcements = [] } = useQuery(globalAnnouncementsQuery);
+  const { data: customSystems = [] } = useQuery(customSystemsQuery);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -366,6 +404,7 @@ function AppLayout() {
                 isAdmin={me.isAdmin}
                 isZioAccess={me.isZioAccess}
                 hasStudioAccess={me.hasStudioAccess}
+                customSystems={customSystems}
                 onOpenCode={() => setQuickCodeOpen(true)}
                 onNavigate={() => setDrawerOpen(false)}
               />
@@ -393,6 +432,13 @@ function AppLayout() {
             <Users className="size-3.5 text-primary" /> Militares
           </Link>
           <Link
+            to="/missoes"
+            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+          >
+            <Target className="size-3.5 text-primary" /> Missões
+          </Link>
+          <Link
             to="/operacoes"
             search={{ tab: "treinos" }}
             className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
@@ -414,13 +460,27 @@ function AppLayout() {
           >
             <Backpack className="size-3.5 text-primary" /> Inventário
           </Link>
+          {customSystems.map((sys) => {
+            const SysIcon = CUSTOM_SYSTEM_ICONS[sys.iconName] ?? Flame;
+            return (
+              <Link
+                key={sys.id}
+                to="/sistema/$slug"
+                params={{ slug: sys.slug }}
+                className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/35 bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+                activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+              >
+                <SysIcon className="size-3.5 text-primary" /> {sys.shortTitle}
+              </Link>
+            );
+          })}
           {me.hasStudioAccess ? (
             <Link
               to="/estudio"
               className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/12 px-2.5 py-1.5 text-xs font-bold text-amber-300"
               activeProps={{ className: "bg-primary text-primary-foreground" }}
             >
-              <Palette className="size-3.5" /> Estúdio
+              <Palette className="size-3.5" /> Construtor
             </Link>
           ) : null}
           <button
@@ -453,6 +513,7 @@ function AppLayout() {
             isAdmin={me.isAdmin}
             isZioAccess={me.isZioAccess}
             hasStudioAccess={me.hasStudioAccess}
+            customSystems={customSystems}
             onOpenCode={() => setQuickCodeOpen(true)}
           />
 
@@ -548,6 +609,22 @@ function AppLayout() {
               </Link>
             </li>
           ))}
+          {customSystems.map((sys) => {
+            const SysIcon = CUSTOM_SYSTEM_ICONS[sys.iconName] ?? Flame;
+            return (
+              <li key={sys.id} className="min-w-17 flex-1 shrink-0">
+                <Link
+                  to="/sistema/$slug"
+                  params={{ slug: sys.slug }}
+                  className="flex h-16 flex-col items-center justify-center gap-1 px-2 text-[0.65rem] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground"
+                  activeProps={{ className: "text-primary" }}
+                >
+                  <SysIcon className="size-5" />
+                  <span>{sys.shortTitle}</span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       </nav>
     </div>

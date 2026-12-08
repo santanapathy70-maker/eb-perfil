@@ -32,6 +32,82 @@ export type CustomNickPalette = {
   letterColors: string[];
 };
 
+export type CustomSystemIconName =
+  | "wind"
+  | "compass"
+  | "crosshair"
+  | "shield"
+  | "plane"
+  | "truck"
+  | "radar"
+  | "swords"
+  | "book_open"
+  | "trophy"
+  | "flag"
+  | "anchor"
+  | "flame"
+  | "target"
+  | "award"
+  | "zap";
+
+export type CustomSystemLevel = {
+  level: number;
+  title: string;
+  minCount: number;
+  perk: string;
+};
+
+export type CustomSystemMission = {
+  id: string;
+  title: string;
+  targetCount: number;
+  rewardLabel: string;
+};
+
+export type CustomSystemDefinition = {
+  id: string;
+  slug: string;
+  title: string;
+  shortTitle: string;
+  themeKey: string;
+  description: string;
+  sourcePrompt: string;
+  iconName: CustomSystemIconName;
+  accentHex: string;
+  counterLabel: string;
+  counterUnit: string;
+  actionLabel: string;
+  secondaryActionLabel: string;
+  badgeName: string;
+  badgeAwardAtCount: number;
+  levels: CustomSystemLevel[];
+  missions: CustomSystemMission[];
+  rules: string[];
+  createdById: string;
+  createdByNick: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PlayerSystemProgress = {
+  count: number;
+  secondaryCount: number;
+  completedMissionIds: string[];
+  unlockedBadge: boolean;
+  lastActionAt: string | null;
+  logHistory: Array<{ action: string; at: string }>;
+};
+
+export type PlayerMissionsState = {
+  oneTimeClaimed: string[];
+  dailyClaimed: Record<string, string[]>;
+  dailyCheckinDates: string[];
+  visitedTaf: boolean;
+  consultedAiDates: string[];
+  attendedTrainingDates: string[];
+  configuredSlot?: boolean;
+};
+
 export type ExtraProfileData = {
   last_seen?: string;
   training_status?: TrainingStatus;
@@ -58,6 +134,8 @@ export type ExtraProfileData = {
   ban_reason?: string | null;
   warnings?: PlayerWarning[];
   studio_access?: boolean;
+  system_progress?: Record<string, PlayerSystemProgress>;
+  missions?: PlayerMissionsState;
 };
 
 export function parseExtraData(raw: unknown): ExtraProfileData {

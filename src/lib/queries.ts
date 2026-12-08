@@ -7,6 +7,7 @@ import {
   type AuditLogEntry,
   type CommunityChatMessage,
   type CommunityEvent,
+  type CustomSystemDefinition,
   type EventShopItem,
   type GlobalAnnouncement,
   type SupportTicket,
@@ -14,6 +15,7 @@ import {
   type TafScheduleEntry,
   type TradeOffer,
 } from "@/lib/app-types";
+import { getUtcDateKey } from "@/lib/missions";
 import { actionError } from "@/lib/shop";
 import {
   canUserAccessStudio,
@@ -43,13 +45,18 @@ async function fetchMe() {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Sessão expirada. Entre novamente.");
-  const [profileRes, rolesRes, attendanceRes] = await Promise.all([
+  const [profileRes, rolesRes, attendanceRes, todayAttRes] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).single(),
     supabase.from("user_roles").select("role").eq("user_id", user.id),
     supabase
       .from("training_attendance")
       .select("id", { count: "exact", head: true })
       .eq("user_id", user.id),
+    supabase
+      .from("training_attendance")
+      .select("id, created_at")
+      .eq("user_id", user.id)
+      .gte("created_at", `${getUtcDateKey()}T00:00:00.000Z`),
   ]);
   if (profileRes.error) throw profileRes.error;
   if (rolesRes.error) throw rolesRes.error;
@@ -81,6 +88,12 @@ async function fetchMe() {
       .filter((d): d is StudioItem => Boolean(d && typeof d === "object" && "id" in d));
     registerStudioItems(items);
   }
+  const extraParsed = parseExtraData(profile.extra_data);
+  const todayKey = getUtcDateKey();
+  const attendanceToday =
+    (todayAttRes.data?.length ?? 0) > 0 ||
+    Boolean(extraParsed.missions?.attendedTrainingDates?.includes(todayKey));
+
   return {
     id: user.id,
     email: user.email ?? "",
@@ -95,6 +108,7 @@ async function fetchMe() {
     // Instrutores, oficiais (2º Tenente+) e staff registram promoções e divisões.
     canRegister: isInstructor || isOfficer(profile.rank) || isZioAccess,
     attendanceCount: attendanceRes.count ?? 0,
+    attendanceToday,
   };
 }
 export type Me = Awaited<ReturnType<typeof fetchMe>>;
@@ -344,6 +358,22 @@ async function fetchStudioData() {
 export const studioQuery = queryOptions({
   queryKey: ["studio"],
   queryFn: fetchStudioData,
+});
+
+export const customSystemsQuery = queryOptions({
+  queryKey: ["custom-systems"],
+  queryFn: async (): Promise<CustomSystemDefinition[]> => {
+    const { data, error } = await supabase
+      .from("avisos_eb")
+      .select("id, dados, criado_em")
+      .eq("tipo", "custom_system")
+      .order("criado_em", { ascending: true });
+    if (error) throw error;
+    return (data ?? [])
+      .map((r) => r.dados as unknown as CustomSystemDefinition)
+      .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.slug === "string"));
+  },
+  refetchInterval: 10_000,
 });
 
 async function fetchShop() {

@@ -53,9 +53,19 @@ import {
 import {
   isVipActive,
   parseExtraData,
+  type CustomSystemDefinition,
+  type CustomSystemIconName,
+  type PlayerMissionsState,
+  type PlayerSystemProgress,
   type PlayerWarning,
   type SlotExtraConfig,
 } from "@/lib/app-types";
+import {
+  emptySystemProgress,
+  parseCustomSystemPrompt,
+  slugifySystemTitle,
+} from "@/lib/custom-systems";
+import { evaluateMissions, getUtcDateKey, normalizePlayerMissions } from "@/lib/missions";
 import {
   STUDIO_INTERNAL_EFFECTS,
   STUDIO_INTERNAL_ICONS,
@@ -1200,6 +1210,44 @@ function sanitizeStudioInternalEffect(raw: unknown): StudioInternalEffectId {
     : "none";
 }
 
+function mutatePlayerMissions(
+  p: ProfileRow,
+  updater: (m: PlayerMissionsState, todayKey: string) => void,
+): PlayerMissionsState {
+  const extra = parseExtraData(p.extra_data);
+  const missions = normalizePlayerMissions(extra);
+  const todayKey = getUtcDateKey();
+  updater(missions, todayKey);
+  p.extra_data = { ...extra, missions };
+  return missions;
+}
+
+const VALID_CUSTOM_SYSTEM_ICONS: readonly CustomSystemIconName[] = [
+  "wind",
+  "compass",
+  "crosshair",
+  "shield",
+  "plane",
+  "truck",
+  "radar",
+  "swords",
+  "book_open",
+  "trophy",
+  "flag",
+  "anchor",
+  "flame",
+  "target",
+  "award",
+  "zap",
+];
+
+function sanitizeSystemIcon(raw: unknown, fallback: CustomSystemIconName): CustomSystemIconName {
+  const v = String(raw ?? "");
+  return VALID_CUSTOM_SYSTEM_ICONS.includes(v as CustomSystemIconName)
+    ? (v as CustomSystemIconName)
+    : fallback;
+}
+
 function publishStudioItemToStore(
   store: MockStore,
   draft: StudioDraftPayload,
@@ -1230,7 +1278,8 @@ function publishStudioItemToStore(
         : `STD-${id.slice(-4).toUpperCase()}`;
   }
 
-  const vipProductId = draft.destination === "real_money" ? `vip_${id}` : null;
+  const vipProductId =
+    draft.destination === "real_money" || draft.destination === "all_shops" ? `vip_${id}` : null;
 
   const studioItem: StudioItem = {
     id,
@@ -1291,26 +1340,29 @@ function publishStudioItemToStore(
         });
       }
     }
-  } else if (draft.destination === "coin_shop") {
-    const shopKind = draft.kind === "division" ? "division_special" : draft.kind;
-    store.shop_items.push({
-      id,
-      kind: shopKind,
-      name: draft.name,
-      price: draft.priceCoins,
-      sort: 950 + store.shop_items.length,
-    });
-  } else if (draft.destination === "real_money" && vipProductId) {
-    store.vip_products.push({
-      id: vipProductId,
-      kind: "studio_real_money",
-      name: draft.name,
-      description:
-        draft.subtitle || `Item exclusivo do Estúdio de Criação (${draft.kind.toUpperCase()}).`,
-      price_cents: draft.priceCents,
-      spins: 0,
-      sort: 100 + store.vip_products.length,
-    });
+  } else {
+    if (draft.destination === "coin_shop" || draft.destination === "all_shops") {
+      const shopKind = draft.kind === "division" ? "division_special" : draft.kind;
+      store.shop_items.push({
+        id,
+        kind: shopKind,
+        name: draft.name,
+        price: draft.priceCoins,
+        sort: 950 + store.shop_items.length,
+      });
+    }
+    if ((draft.destination === "real_money" || draft.destination === "all_shops") && vipProductId) {
+      store.vip_products.push({
+        id: vipProductId,
+        kind: "studio_real_money",
+        name: draft.name,
+        description:
+          draft.subtitle || `Item exclusivo do Estúdio de Criação (${draft.kind.toUpperCase()}).`,
+        price_cents: draft.priceCents,
+        spins: 0,
+        sort: 100 + store.vip_products.length,
+      });
+    }
   }
 
   upsertStudioItem(studioItem);
@@ -1736,6 +1788,16 @@ class MockQueryBuilder {
               row["criado_em"] = row["criado_em"] ?? new Date().toISOString();
             }
             (store[this.table] as unknown as Record<string, unknown>[]).push(row);
+            if (this.table === "training_attendance" && typeof row["user_id"] === "string") {
+              const targetProf = store.profiles.find((pr) => pr.id === row["user_id"]);
+              if (targetProf) {
+                mutatePlayerMissions(targetProf, (m, todayKey) => {
+                  if (!m.attendedTrainingDates.includes(todayKey)) {
+                    m.attendedTrainingDates.push(todayKey);
+                  }
+                });
+              }
+            }
             inserted.push(row);
           }
         }
@@ -2088,7 +2150,9 @@ export function createMockSupabaseClient() {
             const studioLim = !builtInLim ? getStudioItem(itemId) : null;
             const limSource = builtInLim
               ? builtInLim
-              : studioLim && studioLim.destination === "limited_shop"
+              : studioLim &&
+                  (studioLim.destination === "limited_shop" ||
+                    studioLim.destination === "all_shops")
                 ? {
                     id: studioLim.id,
                     kind: studioLim.kind,
@@ -2669,6 +2733,9 @@ export function createMockSupabaseClient() {
                 : {}),
               slots: updatedSlots as unknown as SlotExtraConfig[],
             };
+            mutatePlayerMissions(p, (m) => {
+              m.configuredSlot = true;
+            });
             saveStore(store);
             return { data: null, error: null };
           }
@@ -3695,6 +3762,11 @@ export function createMockSupabaseClient() {
                 createdAt: now,
               },
             });
+            mutatePlayerMissions(target, (m, todayKey) => {
+              if (!m.attendedTrainingDates.includes(todayKey)) {
+                m.attendedTrainingDates.push(todayKey);
+              }
+            });
             writeAuditLog(
               store,
               p.id,
@@ -4310,6 +4382,7 @@ export function createMockSupabaseClient() {
               "coin_shop",
               "limited_shop",
               "real_money",
+              "all_shops",
             ];
             if (!validDests.includes(destination)) {
               throw { code: "P0001", message: "Destino de publicação inválido." };
@@ -4347,12 +4420,14 @@ export function createMockSupabaseClient() {
               };
             }
             if (
-              (destination === "coin_shop" || destination === "limited_shop") &&
+              (destination === "coin_shop" ||
+                destination === "limited_shop" ||
+                destination === "all_shops") &&
               priceCoins <= 0
             ) {
               throw { code: "P0001", message: "Defina um preço em moedas maior que zero." };
             }
-            if (destination === "real_money" && priceCents < 100) {
+            if ((destination === "real_money" || destination === "all_shops") && priceCents < 100) {
               throw { code: "P0001", message: "Defina um valor em reais (mínimo R$ 1,00)." };
             }
 
@@ -4486,6 +4561,7 @@ export function createMockSupabaseClient() {
               "coin_shop",
               "limited_shop",
               "real_money",
+              "all_shops",
             ];
 
             const itemIds: string[] = [];
@@ -4523,12 +4599,17 @@ export function createMockSupabaseClient() {
               const rawPaymentUrl = d["paymentUrl"] ? String(d["paymentUrl"]).trim() : null;
               const paymentUrl = rawPaymentUrl ? sanitizePaymentUrl(rawPaymentUrl) : null;
               if (
-                (destination === "coin_shop" || destination === "limited_shop") &&
+                (destination === "coin_shop" ||
+                  destination === "limited_shop" ||
+                  destination === "all_shops") &&
                 priceCoins <= 0
               ) {
                 throw { code: "P0001", message: `Item '${name}' precisa de preço em moedas.` };
               }
-              if (destination === "real_money" && priceCents < 100) {
+              if (
+                (destination === "real_money" || destination === "all_shops") &&
+                priceCents < 100
+              ) {
                 throw { code: "P0001", message: `Item '${name}' precisa de preço mínimo R$ 1,00.` };
               }
 
@@ -4691,6 +4772,7 @@ export function createMockSupabaseClient() {
               "coin_shop",
               "limited_shop",
               "real_money",
+              "all_shops",
             ];
             if (!validDests.includes(destination)) {
               throw { code: "P0001", message: "Destino inválido." };
@@ -4761,12 +4843,14 @@ export function createMockSupabaseClient() {
               throw { code: "P0001", message: "Link de pagamento inválido. Use https://." };
             }
             if (
-              (destination === "coin_shop" || destination === "limited_shop") &&
+              (destination === "coin_shop" ||
+                destination === "limited_shop" ||
+                destination === "all_shops") &&
               priceCoins <= 0
             ) {
               throw { code: "P0001", message: "Defina um preço em moedas maior que zero." };
             }
-            if (destination === "real_money" && priceCents < 100) {
+            if ((destination === "real_money" || destination === "all_shops") && priceCents < 100) {
               throw { code: "P0001", message: "Defina um valor mínimo de R$ 1,00." };
             }
 
@@ -4779,7 +4863,9 @@ export function createMockSupabaseClient() {
             });
 
             const nextVipProductId =
-              destination === "real_money" ? (current.vipProductId ?? `vip_${current.id}`) : null;
+              destination === "real_money" || destination === "all_shops"
+                ? (current.vipProductId ?? `vip_${current.id}`)
+                : null;
 
             const updated: StudioItem = {
               ...current,
@@ -4812,7 +4898,7 @@ export function createMockSupabaseClient() {
 
             // Sincroniza catálogos de loja conforme o novo destino
             store.shop_items = store.shop_items.filter((s) => s.id !== updated.id);
-            if (updated.destination === "coin_shop") {
+            if (updated.destination === "coin_shop" || updated.destination === "all_shops") {
               const shopKind = updated.kind === "division" ? "division_special" : updated.kind;
               store.shop_items.push({
                 id: updated.id,
@@ -4826,7 +4912,10 @@ export function createMockSupabaseClient() {
             if (current.vipProductId) {
               store.vip_products = store.vip_products.filter((v) => v.id !== current.vipProductId);
             }
-            if (updated.destination === "real_money" && nextVipProductId) {
+            if (
+              (updated.destination === "real_money" || updated.destination === "all_shops") &&
+              nextVipProductId
+            ) {
               store.vip_products.push({
                 id: nextVipProductId,
                 kind: "studio_real_money",
@@ -5202,6 +5291,388 @@ export function createMockSupabaseClient() {
             };
             saveStore(store);
             return { data: sanitized, error: null };
+          }
+          case "studio_create_system": {
+            const actor = getCurrentProfile(store);
+            const actorRoles = store.user_roles
+              .filter((r) => r.user_id === actor.id)
+              .map((r) => r.role);
+            if (
+              !canUserAccessStudio(
+                actor.roblox_id,
+                actor.nick,
+                actor.rank,
+                actor.extra_data,
+                actorRoles,
+              )
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Acesso negado: apenas o Creator ou administradores autorizados podem criar sistemas no app.",
+              };
+            }
+            const prompt = String(args["_prompt"] ?? "").trim();
+            if (prompt.length < 3) {
+              throw {
+                code: "P0001",
+                message: "Descreva como a nova aba ou sistema deve funcionar.",
+              };
+            }
+            const blueprint = parseCustomSystemPrompt(prompt);
+            const title = String(args["_title"] ?? blueprint.title)
+              .trim()
+              .slice(0, 48);
+            const shortTitle = String(args["_short_title"] ?? blueprint.shortTitle)
+              .trim()
+              .slice(0, 18);
+            const description = String(args["_description"] ?? blueprint.description)
+              .trim()
+              .slice(0, 260);
+            const badgeName = String(args["_badge_name"] ?? blueprint.badgeName)
+              .trim()
+              .slice(0, 48);
+            const prot = detectProtectedStudioNames([title, shortTitle, badgeName]);
+            if (prot.isProtected && !isUserCreator(store, actor.id)) {
+              throw {
+                code: "P0001",
+                message: `Nomes protegidos (${prot.matchedTerms.join(", ")}) são exclusivos do Creator.`,
+              };
+            }
+
+            const existingSystems = store.avisos_eb
+              .filter((a) => a.tipo === "custom_system")
+              .map((a) => a.dados as unknown as CustomSystemDefinition);
+            const baseSlug = slugifySystemTitle(shortTitle || title);
+            let finalSlug = baseSlug;
+            let suffix = 2;
+            while (existingSystems.some((s) => s.slug === finalSlug)) {
+              finalSlug = `${baseSlug}-${suffix}`;
+              suffix += 1;
+            }
+
+            const id = `sys_${makeUuid().slice(0, 8)}`;
+            const now = new Date().toISOString();
+            const rawAccent = String(args["_accent_hex"] ?? blueprint.accentHex);
+            const accentHex = /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : blueprint.accentHex;
+
+            const systemDef: CustomSystemDefinition = {
+              id,
+              slug: finalSlug,
+              title: title || blueprint.title,
+              shortTitle: shortTitle || blueprint.shortTitle,
+              themeKey: blueprint.themeKey,
+              description: description || blueprint.description,
+              sourcePrompt: prompt.slice(0, 300),
+              iconName: sanitizeSystemIcon(args["_icon_name"], blueprint.iconName),
+              accentHex,
+              counterLabel:
+                String(args["_counter_label"] ?? blueprint.counterLabel)
+                  .trim()
+                  .slice(0, 36) || blueprint.counterLabel,
+              counterUnit: blueprint.counterUnit,
+              actionLabel:
+                String(args["_action_label"] ?? blueprint.actionLabel)
+                  .trim()
+                  .slice(0, 44) || blueprint.actionLabel,
+              secondaryActionLabel: blueprint.secondaryActionLabel,
+              badgeName: badgeName || blueprint.badgeName,
+              badgeAwardAtCount: blueprint.badgeAwardAtCount,
+              levels: blueprint.levels,
+              missions: blueprint.missions,
+              rules: blueprint.rules,
+              createdById: actor.id,
+              createdByNick: actor.nick,
+              createdAt: now,
+              updatedAt: now,
+            };
+
+            store.avisos_eb.push({
+              id,
+              titulo: systemDef.title,
+              mensagem: systemDef.description,
+              categoria: "custom_system",
+              autor_nick: actor.nick,
+              criado_em: now,
+              tipo: "custom_system",
+              dados: systemDef as unknown as NonNullable<Json>,
+            });
+            writeAuditLog(
+              store,
+              actor.id,
+              "Estúdio: Novo Sistema/Aba Criado",
+              systemDef.title,
+              `Rota /sistema/${systemDef.slug} publicada globalmente.`,
+            );
+            saveStore(store);
+            return { data: systemDef, error: null };
+          }
+          case "studio_update_system": {
+            const actor = getCurrentProfile(store);
+            const actorIsCreator = isUserCreator(store, actor.id);
+            const actorRoles = store.user_roles
+              .filter((r) => r.user_id === actor.id)
+              .map((r) => r.role);
+            if (
+              !canUserAccessStudio(
+                actor.roblox_id,
+                actor.nick,
+                actor.rank,
+                actor.extra_data,
+                actorRoles,
+              )
+            ) {
+              throw { code: "P0001", message: "Sem permissão para editar sistemas do Estúdio." };
+            }
+            const sysId = String(args["_id"] ?? "");
+            const row = store.avisos_eb.find((a) => a.id === sysId && a.tipo === "custom_system");
+            if (!row) throw { code: "P0001", message: "Sistema não encontrado." };
+            const current = row.dados as unknown as CustomSystemDefinition;
+            if (!actorIsCreator && current.createdById !== actor.id) {
+              throw {
+                code: "P0001",
+                message: "Apenas o Creator pode editar sistemas criados por outros autores.",
+              };
+            }
+
+            const title = String(args["_title"] ?? current.title)
+              .trim()
+              .slice(0, 48);
+            const shortTitle = String(args["_short_title"] ?? current.shortTitle)
+              .trim()
+              .slice(0, 18);
+            const description = String(args["_description"] ?? current.description)
+              .trim()
+              .slice(0, 260);
+            const counterLabel = String(args["_counter_label"] ?? current.counterLabel)
+              .trim()
+              .slice(0, 36);
+            const actionLabel = String(args["_action_label"] ?? current.actionLabel)
+              .trim()
+              .slice(0, 44);
+            const badgeName = String(args["_badge_name"] ?? current.badgeName)
+              .trim()
+              .slice(0, 48);
+            const rawAccent = String(args["_accent_hex"] ?? current.accentHex);
+            const accentHex = /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : current.accentHex;
+
+            const updated: CustomSystemDefinition = {
+              ...current,
+              title: title || current.title,
+              shortTitle: shortTitle || current.shortTitle,
+              description: description || current.description,
+              counterLabel: counterLabel || current.counterLabel,
+              actionLabel: actionLabel || current.actionLabel,
+              badgeName: badgeName || current.badgeName,
+              accentHex,
+              iconName: sanitizeSystemIcon(args["_icon_name"], current.iconName),
+              updatedAt: new Date().toISOString(),
+            };
+            row.titulo = updated.title;
+            row.mensagem = updated.description;
+            row.dados = updated as unknown as NonNullable<Json>;
+            writeAuditLog(
+              store,
+              actor.id,
+              "Estúdio: Sistema Atualizado",
+              updated.title,
+              `Rota /sistema/${updated.slug} atualizada.`,
+            );
+            saveStore(store);
+            return { data: updated, error: null };
+          }
+          case "studio_delete_system": {
+            const actor = getCurrentProfile(store);
+            const actorIsCreator = isUserCreator(store, actor.id);
+            const actorRoles = store.user_roles
+              .filter((r) => r.user_id === actor.id)
+              .map((r) => r.role);
+            if (
+              !canUserAccessStudio(
+                actor.roblox_id,
+                actor.nick,
+                actor.rank,
+                actor.extra_data,
+                actorRoles,
+              )
+            ) {
+              throw { code: "P0001", message: "Sem permissão para excluir sistemas do Estúdio." };
+            }
+            const sysId = String(args["_id"] ?? "");
+            const row = store.avisos_eb.find((a) => a.id === sysId && a.tipo === "custom_system");
+            if (!row) throw { code: "P0001", message: "Sistema não encontrado." };
+            const current = row.dados as unknown as CustomSystemDefinition;
+            if (!actorIsCreator && current.createdById !== actor.id) {
+              throw {
+                code: "P0001",
+                message: "Apenas o Creator pode remover sistemas criados por outros autores.",
+              };
+            }
+            store.avisos_eb = store.avisos_eb.filter(
+              (a) => !(a.id === sysId && a.tipo === "custom_system"),
+            );
+            writeAuditLog(
+              store,
+              actor.id,
+              "Estúdio: Sistema Removido",
+              current.title,
+              `Aba /sistema/${current.slug} removida do app.`,
+            );
+            saveStore(store);
+            return { data: sysId, error: null };
+          }
+          case "interact_custom_system": {
+            const p = getCurrentProfile(store);
+            const slug = String(args["_slug"] ?? "").trim();
+            const actionKind =
+              String(args["_action"] ?? "primary") === "secondary" ? "secondary" : "primary";
+            const row = store.avisos_eb.find(
+              (a) =>
+                a.tipo === "custom_system" &&
+                ((a.dados as unknown as CustomSystemDefinition)?.slug === slug || a.id === slug),
+            );
+            if (!row) throw { code: "P0001", message: "Sistema não encontrado." };
+            const sys = row.dados as unknown as CustomSystemDefinition;
+            const extra = parseExtraData(p.extra_data);
+            const allProgress = { ...(extra.system_progress ?? {}) };
+            const cur: PlayerSystemProgress = {
+              ...emptySystemProgress(),
+              ...(allProgress[sys.slug] ?? {}),
+            };
+            const now = new Date().toISOString();
+            const nextCount = actionKind === "primary" ? cur.count + 1 : cur.count;
+            const nextSec =
+              actionKind === "secondary" ? cur.secondaryCount + 1 : cur.secondaryCount;
+            const unlockedBadge = cur.unlockedBadge || nextCount >= sys.badgeAwardAtCount;
+            const completedMissionIds = sys.missions
+              .filter((m) => nextCount >= m.targetCount)
+              .map((m) => m.id);
+            const nextLog = [
+              {
+                action: actionKind === "primary" ? sys.actionLabel : sys.secondaryActionLabel,
+                at: now,
+              },
+              ...(Array.isArray(cur.logHistory) ? cur.logHistory : []),
+            ].slice(0, 15);
+
+            const nextProg: PlayerSystemProgress = {
+              count: nextCount,
+              secondaryCount: nextSec,
+              completedMissionIds,
+              unlockedBadge,
+              lastActionAt: now,
+              logHistory: nextLog,
+            };
+            allProgress[sys.slug] = nextProg;
+
+            const currentMedals = Array.isArray(extra.medals) ? [...extra.medals] : [];
+            if (unlockedBadge && sys.badgeName && !currentMedals.includes(sys.badgeName)) {
+              currentMedals.push(sys.badgeName);
+            }
+
+            p.extra_data = {
+              ...extra,
+              medals: currentMedals,
+              system_progress: allProgress,
+            };
+            saveStore(store);
+            return { data: nextProg, error: null };
+          }
+          case "track_mission_event": {
+            const p = getCurrentProfile(store);
+            const ev = String(args["_event"] ?? "");
+            const validEvents = [
+              "visit_taf",
+              "consult_ai",
+              "daily_checkin",
+              "training_completed",
+              "configure_slot",
+            ];
+            if (!validEvents.includes(ev)) {
+              throw { code: "P0001", message: "Evento de missão inválido." };
+            }
+            const nextMissions = mutatePlayerMissions(p, (m, todayKey) => {
+              if (ev === "visit_taf") {
+                m.visitedTaf = true;
+              } else if (ev === "consult_ai") {
+                if (!m.consultedAiDates.includes(todayKey)) m.consultedAiDates.push(todayKey);
+              } else if (ev === "daily_checkin") {
+                if (!m.dailyCheckinDates.includes(todayKey)) m.dailyCheckinDates.push(todayKey);
+              } else if (ev === "training_completed") {
+                if (!m.attendedTrainingDates.includes(todayKey)) {
+                  m.attendedTrainingDates.push(todayKey);
+                }
+              } else if (ev === "configure_slot") {
+                m.configuredSlot = true;
+              }
+            });
+            saveStore(store);
+            return { data: nextMissions, error: null };
+          }
+          case "claim_mission_reward": {
+            const p = getCurrentProfile(store);
+            const missionId = String(args["_mission_id"] ?? "");
+            const todayKey = getUtcDateKey();
+            const attendanceToday = store.training_attendance.some(
+              (a) => a.user_id === p.id && a.created_at.slice(0, 10) === todayKey,
+            );
+            const evaluated = evaluateMissions({
+              roblox_id: p.roblox_id,
+              rank: p.rank,
+              division: p.division,
+              equipped_frame: p.equipped_frame,
+              equipped_tag: p.equipped_tag,
+              extra_data: p.extra_data,
+              attendanceToday,
+              todayKey,
+            });
+            const mission = evaluated.find((m) => m.id === missionId);
+            if (!mission) {
+              throw { code: "P0001", message: "Missão não encontrada." };
+            }
+            if (mission.claimed) {
+              throw {
+                code: "P0001",
+                message: "Recompensa já resgatada para esta missão. Aguarde a próxima renovação.",
+              };
+            }
+            if (!mission.completed) {
+              throw {
+                code: "P0001",
+                message: "Conclua todos os objetivos desta missão antes de resgatar.",
+              };
+            }
+
+            mutatePlayerMissions(p, (m, day) => {
+              if (mission.category === "now") {
+                if (!m.oneTimeClaimed.includes(mission.id)) {
+                  m.oneTimeClaimed.push(mission.id);
+                }
+              } else {
+                const list = m.dailyClaimed[day] ?? [];
+                if (!list.includes(mission.id)) {
+                  m.dailyClaimed[day] = [...list, mission.id];
+                }
+              }
+            });
+
+            p.coins += mission.rewardCoins;
+            writeAuditLog(
+              store,
+              p.id,
+              "Missão Resgatada",
+              mission.title,
+              `+${mission.rewardCoins} Emperor Coins (${mission.category === "daily" ? `Diária ${todayKey}` : "Missão de Agora"})`,
+            );
+            saveStore(store);
+            return {
+              data: {
+                missionId: mission.id,
+                rewardCoins: mission.rewardCoins,
+                totalCoins: p.coins,
+              },
+              error: null,
+            };
           }
           default:
             return { data: null, error: null };

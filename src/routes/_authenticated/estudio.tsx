@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import {
@@ -6,8 +6,11 @@ import {
   CheckSquare,
   Coins,
   Crown,
+  ExternalLink,
+  Eye,
   Flame,
   ImagePlus,
+  LayoutGrid,
   Lock,
   Palette,
   Pencil,
@@ -24,8 +27,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { adminQuery, meQuery, rpcCall, studioQuery } from "@/lib/queries";
-import { parseExtraData } from "@/lib/app-types";
+import { adminQuery, customSystemsQuery, meQuery, rpcCall, studioQuery } from "@/lib/queries";
+import {
+  parseExtraData,
+  type CustomSystemDefinition,
+  type PlayerSystemProgress,
+} from "@/lib/app-types";
+import {
+  emptySystemProgress,
+  parseCustomSystemPrompt,
+  type CustomSystemBlueprint,
+} from "@/lib/custom-systems";
 import { formatCompactCoins } from "@/lib/format";
 import { CREATOR_ROBLOX_ID } from "@/lib/ranks";
 import { formatBRL, parseBRL, PIX_KEY } from "@/lib/shop";
@@ -55,24 +67,33 @@ import {
 } from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
+import { CustomSystemIcon, CustomSystemInteractiveView } from "@/components/custom-system-view";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { StudioIconGlyph } from "@/components/studio-glyph";
 import { RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/estudio")({
   head: () => ({
     meta: [
-      { title: "Estúdio Gerador — EB Perfil" },
+      { title: "Construtor de Novas Opções e Sistemas — EB Perfil" },
       {
         name: "description",
         content:
-          "Estúdio Gerador instantâneo sem API externa + Editor manual de patentes, divisões, molduras, banners, tags e nicks.",
+          "Construtor interno 100% TypeScript: crie novas abas e sistemas funcionais ou itens visuais com prévia ao vivo.",
       },
     ],
   }),
@@ -80,6 +101,7 @@ export const Route = createFileRoute("/_authenticated/estudio")({
     Promise.all([
       context.queryClient.ensureQueryData(meQuery),
       context.queryClient.ensureQueryData(studioQuery),
+      context.queryClient.ensureQueryData(customSystemsQuery),
     ]),
   component: EstudioPage,
   errorComponent: RouteError,
@@ -257,13 +279,25 @@ function StudioItemPreviewCard({
 function EstudioPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: studio } = useSuspenseQuery(studioQuery);
+  const { data: customSystems } = useSuspenseQuery(customSystemsQuery);
   const { data: adminData } = useQuery({ ...adminQuery, enabled: me.isCreator });
 
   const [tab, setTab] = useState<StudioTab>("criar");
+  const [creationType, setCreationType] = useState<"system" | "visual">("system");
+
+  // Construtor Inteligente de Sistemas Completos (Opção A — 100% TypeScript interno)
+  const [systemPrompt, setSystemPrompt] = useState("");
+  const [systemDraft, setSystemDraft] = useState<CustomSystemBlueprint | null>(null);
+  const [editingSystemId, setEditingSystemId] = useState<string | null>(null);
+  const [systemPreviewOpen, setSystemPreviewOpen] = useState(false);
+  const [systemSimProgress, setSystemSimProgress] = useState<PlayerSystemProgress>(() =>
+    emptySystemProgress(),
+  );
 
   // Auto-generator bar (0s, zero external API)
   const [commandPrompt, setCommandPrompt] = useState("");
   const [generatedPreview, setGeneratedPreview] = useState<ProceduralCommandResult | null>(null);
+  const [visualPreviewOpen, setVisualPreviewOpen] = useState(false);
 
   // Manual Creation / Edit form state
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
@@ -348,10 +382,15 @@ function EstudioPage() {
       const parsedStock = Math.max(1, Math.floor(Number(maxStock || 1)));
       const parsedCents = parseBRL(priceBRL) ?? 0;
 
-      if ((destination === "coin_shop" || destination === "limited_shop") && parsedCoins <= 0) {
+      if (
+        (destination === "coin_shop" ||
+          destination === "limited_shop" ||
+          destination === "all_shops") &&
+        parsedCoins <= 0
+      ) {
         throw new Error("Defina um preço válido em moedas.");
       }
-      if (destination === "real_money" && parsedCents < 100) {
+      if ((destination === "real_money" || destination === "all_shops") && parsedCents < 100) {
         throw new Error("Defina um preço em reais (mínimo R$ 1,00).");
       }
 
@@ -374,7 +413,10 @@ function EstudioPage() {
         _price_coins: parsedCoins,
         _max_stock: parsedStock,
         _price_cents: parsedCents,
-        _payment_url: destination === "real_money" ? paymentUrl.trim() || null : null,
+        _payment_url:
+          destination === "real_money" || destination === "all_shops"
+            ? paymentUrl.trim() || null
+            : null,
       };
 
       if (editingItemId) {
@@ -396,6 +438,7 @@ function EstudioPage() {
     {
       refresh: ["studio", "shop", "me", "admin"],
       success: (res) => {
+        setVisualPreviewOpen(false);
         resetManualForm();
         if (res.mode === "updated") {
           return "Item atualizado e sincronizado com todas as lojas!";
@@ -403,8 +446,65 @@ function EstudioPage() {
         if (res.status === "pending_approval") {
           return `Nome protegido detectado (${res.matchedTerms?.join(", ") ?? ""}). Solicitação enviada para aprovação do Creator!`;
         }
-        return "Item criado no Estúdio Gerador e sincronizado globalmente!";
+        return "Item criado no Construtor e sincronizado globalmente!";
       },
+    },
+  );
+
+  const saveCustomSystem = useAction(
+    async () => {
+      if (!systemDraft) throw new Error("Gere a prévia do sistema antes de publicar.");
+      if (editingSystemId) {
+        return await rpcCall<CustomSystemDefinition>(
+          "studio_update_system",
+          {
+            _id: editingSystemId,
+            _title: systemDraft.title,
+            _short_title: systemDraft.shortTitle,
+            _description: systemDraft.description,
+            _counter_label: systemDraft.counterLabel,
+            _action_label: systemDraft.actionLabel,
+            _badge_name: systemDraft.badgeName,
+            _accent_hex: systemDraft.accentHex,
+            _icon_name: systemDraft.iconName,
+          },
+          "Não foi possível atualizar o sistema.",
+        );
+      }
+      return await rpcCall<CustomSystemDefinition>(
+        "studio_create_system",
+        {
+          _prompt: systemPrompt.trim() || systemDraft.sourcePrompt,
+          _title: systemDraft.title,
+          _short_title: systemDraft.shortTitle,
+          _description: systemDraft.description,
+          _counter_label: systemDraft.counterLabel,
+          _action_label: systemDraft.actionLabel,
+          _badge_name: systemDraft.badgeName,
+          _accent_hex: systemDraft.accentHex,
+          _icon_name: systemDraft.iconName,
+        },
+        "Não foi possível publicar a nova aba no app.",
+      );
+    },
+    {
+      refresh: ["custom-systems", "admin", "me"],
+      success: (sys) => {
+        setSystemPreviewOpen(false);
+        setSystemDraft(null);
+        setEditingSystemId(null);
+        setSystemPrompt("");
+        return `🚀 Aba "${sys.shortTitle}" publicada e sincronizada no app para todos os militares!`;
+      },
+    },
+  );
+
+  const deleteCustomSystem = useAction(
+    (id: string) =>
+      rpcCall("studio_delete_system", { _id: id }, "Não foi possível remover este sistema."),
+    {
+      refresh: ["custom-systems", "admin"],
+      success: () => "Sistema removido do aplicativo.",
     },
   );
 
@@ -585,9 +685,58 @@ function EstudioPage() {
     );
   }
 
+  function handleBuildSystemPreview(promptOverride?: string) {
+    const text = (promptOverride ?? systemPrompt).trim();
+    if (text.length < 3) {
+      toast.error("Descreva como você quer que essa nova opção seja e como ela deve funcionar.");
+      return;
+    }
+    if (promptOverride) setSystemPrompt(promptOverride);
+    const blueprint = parseCustomSystemPrompt(text);
+    setEditingSystemId(null);
+    setSystemDraft(blueprint);
+    setSystemSimProgress(emptySystemProgress());
+    setSystemPreviewOpen(true);
+  }
+
+  function handleOpenSystemEditPreview(sys: CustomSystemDefinition) {
+    setEditingSystemId(sys.id);
+    setSystemPrompt(sys.sourcePrompt);
+    setSystemDraft({
+      slug: sys.slug,
+      title: sys.title,
+      shortTitle: sys.shortTitle,
+      themeKey: sys.themeKey,
+      description: sys.description,
+      sourcePrompt: sys.sourcePrompt,
+      iconName: sys.iconName,
+      accentHex: sys.accentHex,
+      counterLabel: sys.counterLabel,
+      counterUnit: sys.counterUnit,
+      actionLabel: sys.actionLabel,
+      secondaryActionLabel: sys.secondaryActionLabel,
+      badgeName: sys.badgeName,
+      badgeAwardAtCount: sys.badgeAwardAtCount,
+      levels: sys.levels,
+      missions: sys.missions,
+      rules: sys.rules,
+    });
+    setSystemSimProgress(emptySystemProgress());
+    setSystemPreviewOpen(true);
+  }
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    saveManualItem.mutate(undefined);
+    const cleanName = name.trim();
+    if (cleanName.length < 2) {
+      toast.error("Informe o nome ou título do item antes de publicar.");
+      return;
+    }
+    if (editingItemId) {
+      saveManualItem.mutate(undefined);
+      return;
+    }
+    setVisualPreviewOpen(true);
   }
 
   const eligibleAdmins = (adminData?.members ?? []).filter(
@@ -641,8 +790,8 @@ function EstudioPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageHeader
-          title="Estúdio Gerador"
-          subtitle="Motor automático em 0s sem API externa + Editor manual com ícones, efeitos e exclusão em lote."
+          title="Construtor de Novas Opções e Sistemas"
+          subtitle="Crie novas abas e sistemas funcionais em TypeScript ou itens visuais exclusivos sem gastar créditos de IA."
         />
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/15 px-2.5 py-1.5 text-xs font-bold text-primary">
           <Wand2 className="size-3.5" />
@@ -698,691 +847,890 @@ function EstudioPage() {
 
       {tab === "criar" ? (
         <div className="space-y-4">
-          {/* Barra de Comando Automática Sem IA (0 segundos / zero 503) */}
+          {/* Seletor Principal de Tipo de Criação */}
           {!editingItemId ? (
-            <section className="space-y-3 rounded-xl border border-amber-400/50 bg-card p-4 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-amber-300">
-                    <Zap className="size-4 text-amber-400" /> Barra de Comando Automática (Sem IA ·
-                    0s)
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Digite o pedido em português e gere pacotes, itens limitados ou uma Nova Loja
-                    Temática na hora sem gastar cota nem depender de API externa.
-                  </p>
-                </div>
-                <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase text-emerald-300">
-                  Engine Local Instantânea
-                </span>
-              </div>
+            <section className="rounded-xl border border-primary/45 bg-card p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-primary">
+                Seletor Principal de Tipo de Criação
+              </p>
+              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setCreationType("system")}
+                  aria-pressed={creationType === "system"}
+                  className={cn(
+                    "flex min-h-14 items-start gap-3 rounded-xl border p-3.5 text-left transition-all",
+                    creationType === "system"
+                      ? "border-primary bg-primary/15 text-foreground ring-1 ring-primary/60"
+                      : "border-border bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                  )}
+                >
+                  <LayoutGrid className="mt-0.5 size-5 shrink-0 text-primary" />
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wide text-foreground">
+                      (A) Criar Nova Aba / Sistema Completo
+                    </p>
+                    <p className="mt-0.5 text-[0.7rem] text-muted-foreground">
+                      Monta uma aba real na barra lateral/menu com botões, níveis, metas e brevê.
+                    </p>
+                  </div>
+                </button>
 
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Input
-                  value={commandPrompt}
-                  onChange={(e) => setCommandPrompt(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleRunGenerator();
-                    }
-                  }}
-                  placeholder="Ex.: criar pacote de Esportes, criar 5 banners limitados de Fogo, criar loja temática Galáxia..."
-                  className="min-h-11 flex-1 text-sm"
-                />
+                <button
+                  type="button"
+                  onClick={() => setCreationType("visual")}
+                  aria-pressed={creationType === "visual"}
+                  className={cn(
+                    "flex min-h-14 items-start gap-3 rounded-xl border p-3.5 text-left transition-all",
+                    creationType === "visual"
+                      ? "border-primary bg-primary/15 text-foreground ring-1 ring-primary/60"
+                      : "border-border bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                  )}
+                >
+                  <Palette className="mt-0.5 size-5 shrink-0 text-primary" />
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wide text-foreground">
+                      (B) Criar Itens Visuais &amp; Lojas
+                    </p>
+                    <p className="mt-0.5 text-[0.7rem] text-muted-foreground">
+                      Banners, Molduras, Tags, Patentes, Divisões ou Estilos de Nick para as lojas.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {creationType === "system" && !editingItemId ? (
+            <div className="space-y-4">
+              {/* Construtor Inteligente de Sistemas Completos (Sem API Externa) */}
+              <section className="space-y-3 rounded-xl border border-primary/45 bg-card p-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-primary">
+                      <LayoutGrid className="size-4" /> Construtor de Nova Aba / Sistema Completo
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      Motor 100% interno em TypeScript (0s · sem API externa): interpreta palavras
+                      militares e gera a nova aba real com botões, contadores e condecoração.
+                    </p>
+                  </div>
+                  <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase text-emerald-300">
+                    TypeScript Local
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="system-prompt-input" className="text-sm font-semibold">
+                    Descreva como você quer que essa nova opção seja e como ela deve funcionar
+                  </Label>
+                  <Textarea
+                    id="system-prompt-input"
+                    value={systemPrompt}
+                    onChange={(e) => setSystemPrompt(e.target.value)}
+                    rows={3}
+                    maxLength={300}
+                    placeholder="Ex.: quero um sistema de paraquedistas com registro de saltos, níveis aeroterrestres e brevê no perfil"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Quero um sistema de paraquedistas",
+                    "Sistema de Guerra na Selva (CIGS)",
+                    "Sistema de Operações Comandos",
+                    "Sistema de Blindados & Cavalaria",
+                    "Sistema de Aviação Militar",
+                    "Sistema Polícia do Exército (PE)",
+                    "Sistema de Cursos & Formação",
+                    "Sistema de Esportes & Competições",
+                  ].map((example) => (
+                    <button
+                      key={example}
+                      type="button"
+                      onClick={() => handleBuildSystemPreview(example)}
+                      className="min-h-9 rounded-lg border border-border bg-background/70 px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary/60 hover:text-foreground"
+                    >
+                      ⚡ {example}
+                    </button>
+                  ))}
+                </div>
+
                 <Button
                   type="button"
-                  onClick={() => handleRunGenerator()}
-                  className="btn-glow min-h-11 shrink-0 gap-1.5 font-bold"
+                  onClick={() => handleBuildSystemPreview()}
+                  className="btn-glow min-h-11 w-full font-bold uppercase tracking-wide"
                 >
-                  <Zap className="size-4" /> Gerar Agora
+                  <Eye className="size-4" /> Gerar Prévia Real Ao Vivo
                 </Button>
-              </div>
+              </section>
 
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  "Criar pacote de Esportes",
-                  "Criar 5 banners limitados de Fogo",
-                  "Criar loja temática Galáxia",
-                  "Criar patentes de Ouro Imperial",
-                  "Criar pacote Cyber Neon",
-                  "Criar loja temática Sombra",
-                ].map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    onClick={() => handleRunGenerator(sample)}
-                    className="min-h-9 rounded-lg border border-border bg-background/70 px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-amber-400/60 hover:text-foreground"
-                  >
-                    ⚡ {sample}
-                  </button>
-                ))}
-              </div>
+              {/* Sistemas / Abas já publicados no App */}
+              <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
+                    Abas e Sistemas Publicados no App ({customSystems.length})
+                  </h3>
+                  <span className="text-xs text-muted-foreground">
+                    Visíveis no menu para todos os militares
+                  </span>
+                </div>
 
-              {generatedPreview ? (
-                <div className="space-y-3 rounded-xl border border-primary/40 bg-background/80 p-3.5">
+                {customSystems.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border bg-background/50 p-4 text-xs text-muted-foreground">
+                    Nenhum sistema customizado publicado ainda. Descreva um acima (ex.: &quot;quero
+                    um sistema de paraquedistas&quot;) e teste a Prévia Real Ao Vivo!
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {customSystems.map((sys) => {
+                      const canModifySys = me.isCreator || sys.createdById === me.id;
+                      return (
+                        <li
+                          key={sys.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/60 p-3.5"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div
+                              className="grid size-10 shrink-0 place-items-center rounded-lg border bg-card"
+                              style={{ borderColor: `${sys.accentHex}70`, color: sys.accentHex }}
+                            >
+                              <CustomSystemIcon name={sys.iconName} className="size-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate font-display text-base font-bold uppercase tracking-wide text-foreground">
+                                {sys.title}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                Aba: {sys.shortTitle} · {sys.counterLabel} · {sys.badgeName} · por @
+                                {sys.createdByNick}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button asChild size="sm" variant="secondary" className="min-h-10">
+                              <Link to="/sistema/$slug" params={{ slug: sys.slug }}>
+                                Abrir Aba <ExternalLink className="size-3.5" />
+                              </Link>
+                            </Button>
+                            {canModifySys ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="min-h-10"
+                                  onClick={() => handleOpenSystemEditPreview(sys)}
+                                >
+                                  <Pencil className="size-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="min-h-10 text-destructive hover:bg-destructive/15"
+                                  disabled={deleteCustomSystem.isPending}
+                                  onClick={() => deleteCustomSystem.mutate(sys.id)}
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Barra de Comando Automática Sem IA (0 segundos / zero 503) */}
+              {!editingItemId ? (
+                <section className="space-y-3 rounded-xl border border-amber-400/50 bg-card p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="font-display text-base font-bold uppercase tracking-wide text-primary">
-                        {generatedPreview.isThemedStore
-                          ? `🎨 Nova Loja Temática: ${generatedPreview.themeName}`
-                          : `📦 Prévia Gerada: ${generatedPreview.themeLabel}`}
-                      </p>
+                      <h2 className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-amber-300">
+                        <Zap className="size-4 text-amber-400" /> Barra de Comando Automática (Sem
+                        IA · 0s)
+                      </h2>
                       <p className="text-xs text-muted-foreground">
-                        {generatedPreview.summary} · {generatedPreview.drafts.length} item(ns)
-                        prontos em 0ms
+                        Digite o pedido em português e gere pacotes, itens limitados ou uma Nova
+                        Loja Temática na hora sem gastar cota nem depender de API externa.
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
+                    <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase text-emerald-300">
+                      Engine Local Instantânea
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input
+                      value={commandPrompt}
+                      onChange={(e) => setCommandPrompt(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleRunGenerator();
+                        }
+                      }}
+                      placeholder="Ex.: criar pacote de Esportes, criar 5 banners limitados de Fogo, criar loja temática Galáxia..."
+                      className="min-h-11 flex-1 text-sm"
+                    />
+                    <Button
+                      type="button"
+                      onClick={() => handleRunGenerator()}
+                      className="btn-glow min-h-11 shrink-0 gap-1.5 font-bold"
+                    >
+                      <Zap className="size-4" /> Gerar Agora
+                    </Button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      "Criar pacote de Esportes",
+                      "Criar 5 banners limitados de Fogo",
+                      "Criar loja temática Galáxia",
+                      "Criar patentes de Ouro Imperial",
+                      "Criar pacote Cyber Neon",
+                      "Criar loja temática Sombra",
+                    ].map((sample) => (
+                      <button
+                        key={sample}
                         type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setGeneratedPreview(null)}
+                        onClick={() => handleRunGenerator(sample)}
+                        className="min-h-9 rounded-lg border border-border bg-background/70 px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-amber-400/60 hover:text-foreground"
                       >
-                        <X className="size-3.5" /> Limpar
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={publishGeneratedBatch.isPending}
-                        onClick={() => publishGeneratedBatch.mutate(generatedPreview.drafts)}
-                        className="btn-glow font-bold"
-                      >
-                        <Sparkles className="size-3.5" />
-                        {publishGeneratedBatch.isPending
-                          ? "Publicando Lote..."
-                          : `Publicar Tudo Agora (${generatedPreview.drafts.length})`}
-                      </Button>
+                        ⚡ {sample}
+                      </button>
+                    ))}
+                  </div>
+
+                  {generatedPreview ? (
+                    <div className="space-y-3 rounded-xl border border-primary/40 bg-background/80 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-display text-base font-bold uppercase tracking-wide text-primary">
+                            {generatedPreview.isThemedStore
+                              ? `🎨 Nova Loja Temática: ${generatedPreview.themeName}`
+                              : `📦 Prévia Gerada: ${generatedPreview.themeLabel}`}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {generatedPreview.summary} · {generatedPreview.drafts.length} item(ns)
+                            prontos em 0ms
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setGeneratedPreview(null)}
+                          >
+                            <X className="size-3.5" /> Limpar
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={publishGeneratedBatch.isPending}
+                            onClick={() => publishGeneratedBatch.mutate(generatedPreview.drafts)}
+                            className="btn-glow font-bold"
+                          >
+                            <Sparkles className="size-3.5" />
+                            {publishGeneratedBatch.isPending
+                              ? "Publicando Lote..."
+                              : `Publicar Tudo Agora (${generatedPreview.drafts.length})`}
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {generatedPreview.drafts.map((draft, idx) => {
+                          const previewRow: StudioItem = {
+                            id: `gen_prev_${idx}`,
+                            ...draft,
+                            autoAnimations: deriveAutoAnimations({
+                              kind: draft.kind,
+                              innerColor: draft.innerColor,
+                              borderColor: draft.borderColor,
+                              hasImage: Boolean(draft.imageUrl),
+                              nickTextStyle: draft.nickTextStyle,
+                            }),
+                            vipProductId: null,
+                            rewardValue: draft.name,
+                            protectedApproved: me.isCreator,
+                            createdById: me.id,
+                            createdByNick: me.profile.nick,
+                            createdAt: new Date().toISOString(),
+                          };
+                          return (
+                            <div
+                              key={`${draft.name}-${idx}`}
+                              className="space-y-2 rounded-xl border border-border/80 bg-card/80 p-3"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-bold text-foreground">
+                                    {draft.name}
+                                  </p>
+                                  <p className="text-[0.7rem] text-muted-foreground">
+                                    {STUDIO_KIND_LABELS[draft.kind]} ·{" "}
+                                    {STUDIO_DESTINATION_LABELS[draft.destination]} ·{" "}
+                                    {draft.destination === "real_money"
+                                      ? formatBRL(draft.priceCents)
+                                      : draft.destination === "inventory_creator"
+                                        ? "Creator"
+                                        : `${formatCompactCoins(draft.priceCoins)} coins`}
+                                  </p>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => loadDraftIntoEditor(draft, null)}
+                                >
+                                  <Pencil className="size-3.5" /> Ajustar
+                                </Button>
+                              </div>
+                              <StudioItemPreviewCard
+                                item={previewRow}
+                                nickPreview={nickSample}
+                                robloxId={me.profile.roblox_id}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+                </section>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/60 bg-amber-500/12 px-4 py-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                      ✏️ Editando Item Existente
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Altere texto, cores, imagem, ícone ou efeito interno e salve para atualizar na
+                      loja imediatamente.
+                    </p>
+                  </div>
+                  <Button type="button" size="sm" variant="outline" onClick={resetManualForm}>
+                    <X className="size-3.5" /> Cancelar Edição
+                  </Button>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {/* Prévia Ao Vivo */}
+                <section className="rounded-xl border border-primary/40 bg-card p-4 shadow-sm">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-primary">
+                      <Sparkles className="size-4" /> Prévia Ao Vivo + Animações Automáticas
+                    </h2>
+                    <div className="flex flex-wrap gap-1">
+                      {autoAnimations.map((anim) => (
+                        <span
+                          key={anim}
+                          className="rounded border border-primary/35 bg-primary/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary"
+                        >
+                          ✦ {ANIM_LABELS[anim]}
+                        </span>
+                      ))}
                     </div>
                   </div>
 
-                  <div className="grid gap-3 md:grid-cols-2">
-                    {generatedPreview.drafts.map((draft, idx) => {
-                      const previewRow: StudioItem = {
-                        id: `gen_prev_${idx}`,
-                        ...draft,
-                        autoAnimations: deriveAutoAnimations({
-                          kind: draft.kind,
-                          innerColor: draft.innerColor,
-                          borderColor: draft.borderColor,
-                          hasImage: Boolean(draft.imageUrl),
-                          nickTextStyle: draft.nickTextStyle,
-                        }),
-                        vipProductId: null,
-                        rewardValue: draft.name,
-                        protectedApproved: me.isCreator,
-                        createdById: me.id,
-                        createdByNick: me.profile.nick,
-                        createdAt: new Date().toISOString(),
-                      };
+                  <StudioItemPreviewCard
+                    item={livePreviewItem}
+                    nickPreview={nickSample}
+                    robloxId={me.profile.roblox_id}
+                  />
+                </section>
+
+                {/* 1. O que criar */}
+                <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
+                      1. Categoria da Criação
+                    </h2>
+                    {editingItemId ? (
+                      <span className="text-xs text-muted-foreground">
+                        Categoria bloqueada durante edição
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {(Object.keys(STUDIO_KIND_LABELS) as StudioItemKind[]).map((k) => {
+                      const active = kind === k;
                       return (
-                        <div
-                          key={`${draft.name}-${idx}`}
-                          className="space-y-2 rounded-xl border border-border/80 bg-card/80 p-3"
+                        <button
+                          key={k}
+                          type="button"
+                          disabled={Boolean(editingItemId)}
+                          onClick={() => setKind(k)}
+                          className={cn(
+                            "min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-60",
+                            active
+                              ? "border-primary bg-primary/18 text-primary shadow-xs"
+                              : "border-border bg-background/60 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                          )}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-foreground">
-                                {draft.name}
-                              </p>
-                              <p className="text-[0.7rem] text-muted-foreground">
-                                {STUDIO_KIND_LABELS[draft.kind]} ·{" "}
-                                {STUDIO_DESTINATION_LABELS[draft.destination]} ·{" "}
-                                {draft.destination === "real_money"
-                                  ? formatBRL(draft.priceCents)
-                                  : draft.destination === "inventory_creator"
-                                    ? "Creator"
-                                    : `${formatCompactCoins(draft.priceCoins)} coins`}
-                              </p>
-                            </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => loadDraftIntoEditor(draft, null)}
-                            >
-                              <Pencil className="size-3.5" /> Ajustar
-                            </Button>
-                          </div>
-                          <StudioItemPreviewCard
-                            item={previewRow}
-                            nickPreview={nickSample}
-                            robloxId={me.profile.roblox_id}
-                          />
-                        </div>
+                          {STUDIO_KIND_LABELS[k]}
+                        </button>
                       );
                     })}
                   </div>
-                </div>
-              ) : null}
-            </section>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/60 bg-amber-500/12 px-4 py-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                  ✏️ Editando Item Existente
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Altere texto, cores, imagem, ícone ou efeito interno e salve para atualizar na
-                  loja imediatamente.
-                </p>
-              </div>
-              <Button type="button" size="sm" variant="outline" onClick={resetManualForm}>
-                <X className="size-3.5" /> Cancelar Edição
-              </Button>
-            </div>
-          )}
+                </section>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Prévia Ao Vivo */}
-            <section className="rounded-xl border border-primary/40 bg-card p-4 shadow-sm">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-primary">
-                  <Sparkles className="size-4" /> Prévia Ao Vivo + Animações Automáticas
-                </h2>
-                <div className="flex flex-wrap gap-1">
-                  {autoAnimations.map((anim) => (
-                    <span
-                      key={anim}
-                      className="rounded border border-primary/35 bg-primary/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary"
-                    >
-                      ✦ {ANIM_LABELS[anim]}
-                    </span>
-                  ))}
-                </div>
-              </div>
+                {/* 2. Editor de Texto Livre & Estilo */}
+                <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                  <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
+                    2. Texto Livre, Loja Temática e Estilo
+                  </h2>
 
-              <StudioItemPreviewCard
-                item={livePreviewItem}
-                nickPreview={nickSample}
-                robloxId={me.profile.roblox_id}
-              />
-            </section>
-
-            {/* 1. O que criar */}
-            <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
-                  1. Categoria da Criação
-                </h2>
-                {editingItemId ? (
-                  <span className="text-xs text-muted-foreground">
-                    Categoria bloqueada durante edição
-                  </span>
-                ) : null}
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {(Object.keys(STUDIO_KIND_LABELS) as StudioItemKind[]).map((k) => {
-                  const active = kind === k;
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      disabled={Boolean(editingItemId)}
-                      onClick={() => setKind(k)}
-                      className={cn(
-                        "min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-60",
-                        active
-                          ? "border-primary bg-primary/18 text-primary shadow-xs"
-                          : "border-border bg-background/60 text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                      )}
-                    >
-                      {STUDIO_KIND_LABELS[k]}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* 2. Editor de Texto Livre & Estilo */}
-            <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-              <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
-                2. Texto Livre, Loja Temática e Estilo
-              </h2>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="studio-name">
-                    {kind === "rank"
-                      ? "Nome da Patente"
-                      : kind === "division"
-                        ? "Nome da Divisão"
-                        : kind === "tag"
-                          ? "Texto da Tag"
-                          : kind === "nick_effect"
-                            ? "Nome do Estilo de Nick"
-                            : "Nome / Título"}
-                  </Label>
-                  <Input
-                    id="studio-name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    maxLength={48}
-                    placeholder={
-                      kind === "tag"
-                        ? "Ex.: ⚡ LENDA SUPREMA"
-                        : kind === "rank"
-                          ? "Ex.: General Estelar"
-                          : "Digite o nome desejado"
-                    }
-                    className="min-h-11"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="studio-short">
-                    {kind === "division"
-                      ? "Sigla / Código Curto (ex: FEF, TACT)"
-                      : "Texto Curto / Selo (opcional)"}
-                  </Label>
-                  <Input
-                    id="studio-short"
-                    value={shortText}
-                    onChange={(e) => setShortText(e.target.value)}
-                    maxLength={24}
-                    placeholder={
-                      kind === "division" ? "Ex.: ELITE-X" : "Texto curto exibido na tag"
-                    }
-                    className="min-h-11"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="studio-subtitle">Subtítulo / Descrição</Label>
-                  <Input
-                    id="studio-subtitle"
-                    value={subtitle}
-                    onChange={(e) => setSubtitle(e.target.value)}
-                    maxLength={90}
-                    placeholder="Descrição exibida na loja, inventário ou banner"
-                    className="min-h-11"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="studio-theme-name">Loja Temática / Pacote (opcional)</Label>
-                  <Input
-                    id="studio-theme-name"
-                    value={themeName}
-                    onChange={(e) => setThemeName(e.target.value)}
-                    maxLength={40}
-                    placeholder="Ex.: Esportes, Galáxia, Fogo Supremo"
-                    className="min-h-11"
-                  />
-                </div>
-              </div>
-
-              {/* Trava de Segurança de Nomes Protegidos */}
-              {protectedMatch.isProtected ? (
-                <div
-                  role="alert"
-                  className={cn(
-                    "rounded-xl border px-3.5 py-2.5 text-xs",
-                    me.isCreator
-                      ? "border-emerald-500/50 bg-emerald-500/12 text-emerald-200"
-                      : "border-amber-500/60 bg-amber-500/15 text-amber-200",
-                  )}
-                >
-                  <p className="flex items-center gap-1.5 font-bold uppercase tracking-wide">
-                    <ShieldAlert className="size-4 shrink-0" />
-                    Nome Protegido Detectado: {protectedMatch.matchedTerms.join(", ")}
-                  </p>
-                  <p className="mt-1">
-                    {me.isCreator
-                      ? "Você é o Creator (@rip_zio850). Publicação liberada diretamente."
-                      : "Trava de segurança ativa: admins autorizados não podem publicar itens usando 'Creator', 'Sub-Creator' ou 'Zio Company' sem aprovação. Ao enviar, o pedido irá para a fila do Creator aprovar ou recusar."}
-                  </p>
-                </div>
-              ) : null}
-
-              {/* Estilo de Texto (Nick e Tag) */}
-              {kind === "nick_effect" || kind === "tag" ? (
-                <div className="space-y-2.5 pt-1">
-                  <Label className="text-xs font-bold uppercase tracking-wider text-primary">
-                    Estilo Visual do Texto
-                  </Label>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {(Object.keys(STUDIO_NICK_STYLE_LABELS) as StudioNickTextStyle[]).map(
-                      (style) => (
-                        <button
-                          key={style}
-                          type="button"
-                          onClick={() => setNickTextStyle(style)}
-                          className={cn(
-                            "min-h-11 rounded-lg border px-3 py-2 text-left text-xs font-semibold",
-                            nickTextStyle === style
-                              ? "border-primary bg-primary/15 text-primary"
-                              : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {STUDIO_NICK_STYLE_LABELS[style]}
-                        </button>
-                      ),
-                    )}
-                  </div>
-
-                  {kind === "nick_effect" ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label htmlFor="studio-nick-sample">
-                        Texto para testar na prévia do Nick
+                      <Label htmlFor="studio-name">
+                        {kind === "rank"
+                          ? "Nome da Patente"
+                          : kind === "division"
+                            ? "Nome da Divisão"
+                            : kind === "tag"
+                              ? "Texto da Tag"
+                              : kind === "nick_effect"
+                                ? "Nome do Estilo de Nick"
+                                : "Nome / Título"}
                       </Label>
                       <Input
-                        id="studio-nick-sample"
-                        value={nickSample}
-                        onChange={(e) => setNickSample(e.target.value)}
-                        maxLength={32}
-                        placeholder="Escreva qualquer texto ou nick para visualizar"
+                        id="studio-name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        maxLength={48}
+                        placeholder={
+                          kind === "tag"
+                            ? "Ex.: ⚡ LENDA SUPREMA"
+                            : kind === "rank"
+                              ? "Ex.: General Estelar"
+                              : "Digite o nome desejado"
+                        }
                         className="min-h-11"
                       />
                     </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="studio-short">
+                        {kind === "division"
+                          ? "Sigla / Código Curto (ex: FEF, TACT)"
+                          : "Texto Curto / Selo (opcional)"}
+                      </Label>
+                      <Input
+                        id="studio-short"
+                        value={shortText}
+                        onChange={(e) => setShortText(e.target.value)}
+                        maxLength={24}
+                        placeholder={
+                          kind === "division" ? "Ex.: ELITE-X" : "Texto curto exibido na tag"
+                        }
+                        className="min-h-11"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="studio-subtitle">Subtítulo / Descrição</Label>
+                      <Input
+                        id="studio-subtitle"
+                        value={subtitle}
+                        onChange={(e) => setSubtitle(e.target.value)}
+                        maxLength={90}
+                        placeholder="Descrição exibida na loja, inventário ou banner"
+                        className="min-h-11"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="studio-theme-name">Loja Temática / Pacote (opcional)</Label>
+                      <Input
+                        id="studio-theme-name"
+                        value={themeName}
+                        onChange={(e) => setThemeName(e.target.value)}
+                        maxLength={40}
+                        placeholder="Ex.: Esportes, Galáxia, Fogo Supremo"
+                        className="min-h-11"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Trava de Segurança de Nomes Protegidos */}
+                  {protectedMatch.isProtected ? (
+                    <div
+                      role="alert"
+                      className={cn(
+                        "rounded-xl border px-3.5 py-2.5 text-xs",
+                        me.isCreator
+                          ? "border-emerald-500/50 bg-emerald-500/12 text-emerald-200"
+                          : "border-amber-500/60 bg-amber-500/15 text-amber-200",
+                      )}
+                    >
+                      <p className="flex items-center gap-1.5 font-bold uppercase tracking-wide">
+                        <ShieldAlert className="size-4 shrink-0" />
+                        Nome Protegido Detectado: {protectedMatch.matchedTerms.join(", ")}
+                      </p>
+                      <p className="mt-1">
+                        {me.isCreator
+                          ? "Você é o Creator (@rip_zio850). Publicação liberada diretamente."
+                          : "Trava de segurança ativa: admins autorizados não podem publicar itens usando 'Creator', 'Sub-Creator' ou 'Zio Company' sem aprovação. Ao enviar, o pedido irá para a fila do Creator aprovar ou recusar."}
+                      </p>
+                    </div>
                   ) : null}
 
-                  {nickTextStyle === "split_letters" ? (
-                    <div className="space-y-1.5 rounded-lg border border-border/80 bg-background/50 p-3">
-                      <div className="flex items-center justify-between">
-                        <Label className="text-xs font-semibold">
-                          Cores Separadas por Letra (ciclo automático)
-                        </Label>
-                        <button
-                          type="button"
-                          onClick={() => setSplitPalette([...PRISM_PALETTE])}
-                          className="text-[0.7rem] font-semibold text-primary underline"
-                        >
-                          Resetar Arco-Íris
-                        </button>
+                  {/* Estilo de Texto (Nick e Tag) */}
+                  {kind === "nick_effect" || kind === "tag" ? (
+                    <div className="space-y-2.5 pt-1">
+                      <Label className="text-xs font-bold uppercase tracking-wider text-primary">
+                        Estilo Visual do Texto
+                      </Label>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {(Object.keys(STUDIO_NICK_STYLE_LABELS) as StudioNickTextStyle[]).map(
+                          (style) => (
+                            <button
+                              key={style}
+                              type="button"
+                              onClick={() => setNickTextStyle(style)}
+                              className={cn(
+                                "min-h-11 rounded-lg border px-3 py-2 text-left text-xs font-semibold",
+                                nickTextStyle === style
+                                  ? "border-primary bg-primary/15 text-primary"
+                                  : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              {STUDIO_NICK_STYLE_LABELS[style]}
+                            </button>
+                          ),
+                        )}
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        {splitPalette.map((hex, i) => (
-                          <input
-                            key={i}
-                            type="color"
-                            aria-label={`Cor letra ${i + 1}`}
-                            value={hex}
-                            onChange={(e) => {
-                              const next = [...splitPalette];
-                              next[i] = e.target.value;
-                              setSplitPalette(next);
-                            }}
-                            className="h-10 w-12 cursor-pointer rounded border border-border bg-background p-0.5"
+
+                      {kind === "nick_effect" ? (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="studio-nick-sample">
+                            Texto para testar na prévia do Nick
+                          </Label>
+                          <Input
+                            id="studio-nick-sample"
+                            value={nickSample}
+                            onChange={(e) => setNickSample(e.target.value)}
+                            maxLength={32}
+                            placeholder="Escreva qualquer texto ou nick para visualizar"
+                            className="min-h-11"
                           />
+                        </div>
+                      ) : null}
+
+                      {nickTextStyle === "split_letters" ? (
+                        <div className="space-y-1.5 rounded-lg border border-border/80 bg-background/50 p-3">
+                          <div className="flex items-center justify-between">
+                            <Label className="text-xs font-semibold">
+                              Cores Separadas por Letra (ciclo automático)
+                            </Label>
+                            <button
+                              type="button"
+                              onClick={() => setSplitPalette([...PRISM_PALETTE])}
+                              className="text-[0.7rem] font-semibold text-primary underline"
+                            >
+                              Resetar Arco-Íris
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {splitPalette.map((hex, i) => (
+                              <input
+                                key={i}
+                                type="color"
+                                aria-label={`Cor letra ${i + 1}`}
+                                value={hex}
+                                onChange={(e) => {
+                                  const next = [...splitPalette];
+                                  next[i] = e.target.value;
+                                  setSplitPalette(next);
+                                }}
+                                className="h-10 w-12 cursor-pointer rounded border border-border bg-background p-0.5"
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </section>
+
+                {/* 3. Paleta de Cores Completa (Interna e Borda Separadas) */}
+                <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                  <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
+                    3. Paleta de Cores (Interior e Borda Separados)
+                  </h2>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <ColorSwatchPicker
+                      label="Cor Interna / Fundo"
+                      value={innerColor}
+                      customHex={innerCustomHex}
+                      onChange={setInnerColor}
+                      onCustomHexChange={setInnerCustomHex}
+                    />
+                    <ColorSwatchPicker
+                      label="Cor da Borda"
+                      value={borderColor}
+                      customHex={borderCustomHex}
+                      onChange={setBorderColor}
+                      onCustomHexChange={setBorderCustomHex}
+                    />
+                  </div>
+                </section>
+
+                {/* 4. Upload/Link de Imagem + Ícone & Efeito Visual Interno */}
+                <section className="space-y-4 rounded-xl border border-border bg-card p-4">
+                  <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
+                    4. Imagem, Ícone Vetorial e Efeito Interno
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Envie uma foto do celular/PC ou cole um link https://, e escolha um ícone SVG +
+                    efeito visual animado para rodar dentro do item.
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
+                    <label className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/15 px-4 py-2 text-xs font-bold text-primary hover:bg-primary/25">
+                      <ImagePlus className="size-4" />
+                      {uploadingImage ? "Processando…" : "Enviar do Dispositivo"}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        onChange={(e) => void handleFileUpload(e)}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <div className="flex items-center gap-2">
+                      <Input
+                        value={imageUrl}
+                        onChange={(e) => setImageUrl(e.target.value)}
+                        placeholder="https://... ou envio automático acima"
+                        className="min-h-11 text-xs"
+                      />
+                      {imageUrl ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          aria-label="Remover imagem"
+                          onClick={() => setImageUrl("")}
+                          className="min-h-11 min-w-11 shrink-0"
+                        >
+                          <X className="size-4" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold uppercase tracking-wider text-primary">
+                      Ícone Vetorial Interno
+                    </Label>
+                    <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+                      {STUDIO_INTERNAL_ICONS.map((ic) => {
+                        const active = internalIcon === ic.id;
+                        return (
+                          <button
+                            key={ic.id}
+                            type="button"
+                            onClick={() => setInternalIcon(ic.id)}
+                            className={cn(
+                              "flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 text-[0.65rem] font-semibold transition",
+                              active
+                                ? "border-primary bg-primary/18 text-primary"
+                                : "border-border bg-background/60 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                            )}
+                          >
+                            {ic.id === "none" ? (
+                              <span className="text-xs">—</span>
+                            ) : (
+                              <StudioIconGlyph icon={ic.id} className="size-4" />
+                            )}
+                            <span className="max-w-full truncate">{ic.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold uppercase tracking-wider text-primary">
+                      Efeito Visual Animado Interno
+                    </Label>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {STUDIO_INTERNAL_EFFECTS.map((fx) => {
+                        const active = internalEffect === fx.id;
+                        return (
+                          <button
+                            key={fx.id}
+                            type="button"
+                            onClick={() => setInternalEffect(fx.id)}
+                            className={cn(
+                              "min-h-11 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition",
+                              active
+                                ? "border-primary bg-primary/18 text-primary"
+                                : "border-border bg-background/60 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                            )}
+                          >
+                            {fx.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </section>
+
+                {/* 5. Seletor de Loja de Destino */}
+                <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                  <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
+                    5. Em qual loja você quer colocar?
+                  </h2>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {(Object.keys(STUDIO_DESTINATION_LABELS) as StudioDestination[]).map((dest) => {
+                      const active = destination === dest;
+                      return (
+                        <button
+                          key={dest}
+                          type="button"
+                          onClick={() => setDestination(dest)}
+                          className={cn(
+                            "min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all",
+                            active
+                              ? "border-primary bg-primary/18 text-primary"
+                              : "border-border bg-background/60 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                          )}
+                        >
+                          {STUDIO_DESTINATION_LABELS[dest]}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {destination === "coin_shop" || destination === "all_shops" ? (
+                    <div className="space-y-2 rounded-xl border border-border/80 bg-background/50 p-3">
+                      <Label htmlFor="studio-price-coins">
+                        Preço na Loja de Moedas (Emperor Coins)
+                      </Label>
+                      <div className="flex flex-wrap gap-2">
+                        <Input
+                          id="studio-price-coins"
+                          type="number"
+                          min={1}
+                          value={priceCoins}
+                          onChange={(e) => setPriceCoins(e.target.value)}
+                          className="min-h-11 flex-1"
+                        />
+                        {[5000, 25000, 100000, 1000000].map((v) => (
+                          <Button
+                            key={v}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setPriceCoins(String(v))}
+                          >
+                            {formatCompactCoins(v)}
+                          </Button>
                         ))}
                       </div>
                     </div>
                   ) : null}
-                </div>
-              ) : null}
-            </section>
 
-            {/* 3. Paleta de Cores Completa (Interna e Borda Separadas) */}
-            <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-              <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
-                3. Paleta de Cores (Interior e Borda Separados)
-              </h2>
-              <div className="grid gap-3 md:grid-cols-2">
-                <ColorSwatchPicker
-                  label="Cor Interna / Fundo"
-                  value={innerColor}
-                  customHex={innerCustomHex}
-                  onChange={setInnerColor}
-                  onCustomHexChange={setInnerCustomHex}
-                />
-                <ColorSwatchPicker
-                  label="Cor da Borda"
-                  value={borderColor}
-                  customHex={borderCustomHex}
-                  onChange={setBorderColor}
-                  onCustomHexChange={setBorderCustomHex}
-                />
-              </div>
-            </section>
-
-            {/* 4. Upload/Link de Imagem + Ícone & Efeito Visual Interno */}
-            <section className="space-y-4 rounded-xl border border-border bg-card p-4">
-              <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
-                4. Imagem, Ícone Vetorial e Efeito Interno
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Envie uma foto do celular/PC ou cole um link https://, e escolha um ícone SVG +
-                efeito visual animado para rodar dentro do item.
-              </p>
-              <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
-                <label className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/15 px-4 py-2 text-xs font-bold text-primary hover:bg-primary/25">
-                  <ImagePlus className="size-4" />
-                  {uploadingImage ? "Processando…" : "Enviar do Dispositivo"}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    onChange={(e) => void handleFileUpload(e)}
-                    className="hidden"
-                  />
-                </label>
-
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
-                    placeholder="https://... ou envio automático acima"
-                    className="min-h-11 text-xs"
-                  />
-                  {imageUrl ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      aria-label="Remover imagem"
-                      onClick={() => setImageUrl("")}
-                      className="min-h-11 min-w-11 shrink-0"
-                    >
-                      <X className="size-4" />
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-bold uppercase tracking-wider text-primary">
-                  Ícone Vetorial Interno
-                </Label>
-                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
-                  {STUDIO_INTERNAL_ICONS.map((ic) => {
-                    const active = internalIcon === ic.id;
-                    return (
-                      <button
-                        key={ic.id}
-                        type="button"
-                        onClick={() => setInternalIcon(ic.id)}
-                        className={cn(
-                          "flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 text-[0.65rem] font-semibold transition",
-                          active
-                            ? "border-primary bg-primary/18 text-primary"
-                            : "border-border bg-background/60 text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                        )}
-                      >
-                        {ic.id === "none" ? (
-                          <span className="text-xs">—</span>
-                        ) : (
-                          <StudioIconGlyph icon={ic.id} className="size-4" />
-                        )}
-                        <span className="max-w-full truncate">{ic.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-bold uppercase tracking-wider text-primary">
-                  Efeito Visual Animado Interno
-                </Label>
-                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                  {STUDIO_INTERNAL_EFFECTS.map((fx) => {
-                    const active = internalEffect === fx.id;
-                    return (
-                      <button
-                        key={fx.id}
-                        type="button"
-                        onClick={() => setInternalEffect(fx.id)}
-                        className={cn(
-                          "min-h-11 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition",
-                          active
-                            ? "border-primary bg-primary/18 text-primary"
-                            : "border-border bg-background/60 text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                        )}
-                      >
-                        {fx.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-
-            {/* 5. Destino de Publicação */}
-            <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-              <h2 className="font-display text-base font-bold uppercase tracking-wide text-foreground">
-                5. Onde Publicar esta Criação
-              </h2>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {(Object.keys(STUDIO_DESTINATION_LABELS) as StudioDestination[]).map((dest) => {
-                  const active = destination === dest;
-                  return (
-                    <button
-                      key={dest}
-                      type="button"
-                      onClick={() => setDestination(dest)}
-                      className={cn(
-                        "min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all",
-                        active
-                          ? "border-primary bg-primary/18 text-primary"
-                          : "border-border bg-background/60 text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                      )}
-                    >
-                      {STUDIO_DESTINATION_LABELS[dest]}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {destination === "coin_shop" ? (
-                <div className="space-y-2 rounded-xl border border-border/80 bg-background/50 p-3">
-                  <Label htmlFor="studio-price-coins">
-                    Preço na Loja de Moedas (Emperor Coins)
-                  </Label>
-                  <div className="flex flex-wrap gap-2">
-                    <Input
-                      id="studio-price-coins"
-                      type="number"
-                      min={1}
-                      value={priceCoins}
-                      onChange={(e) => setPriceCoins(e.target.value)}
-                      className="min-h-11 flex-1"
-                    />
-                    {[5000, 25000, 100000, 1000000].map((v) => (
-                      <Button
-                        key={v}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setPriceCoins(String(v))}
-                      >
-                        {formatCompactCoins(v)}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {destination === "limited_shop" ? (
-                <div className="grid gap-3 rounded-xl border border-amber-500/40 bg-amber-500/8 p-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="studio-lim-coins">Preço em Moedas (Loja Limitada)</Label>
-                    <Input
-                      id="studio-lim-coins"
-                      type="number"
-                      min={1}
-                      value={priceCoins}
-                      onChange={(e) => setPriceCoins(e.target.value)}
-                      className="min-h-11"
-                    />
-                    <div className="flex flex-wrap gap-1 pt-1">
-                      {[
-                        { label: "500B", v: 500_000_000_000 },
-                        { label: "1T", v: 1_000_000_000_000 },
-                        { label: "5T", v: 5_000_000_000_000 },
-                      ].map((preset) => (
-                        <Button
-                          key={preset.label}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setPriceCoins(String(preset.v))}
-                        >
-                          {preset.label}
-                        </Button>
-                      ))}
+                  {destination === "limited_shop" || destination === "all_shops" ? (
+                    <div className="grid gap-3 rounded-xl border border-amber-500/40 bg-amber-500/8 p-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="studio-lim-coins">Preço em Moedas (Loja Limitada)</Label>
+                        <Input
+                          id="studio-lim-coins"
+                          type="number"
+                          min={1}
+                          value={priceCoins}
+                          onChange={(e) => setPriceCoins(e.target.value)}
+                          className="min-h-11"
+                        />
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {[
+                            { label: "500B", v: 500_000_000_000 },
+                            { label: "1T", v: 1_000_000_000_000 },
+                            { label: "5T", v: 5_000_000_000_000 },
+                          ].map((preset) => (
+                            <Button
+                              key={preset.label}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setPriceCoins(String(preset.v))}
+                            >
+                              {preset.label}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="studio-max-stock">Quantidade Máxima (Estoque)</Label>
+                        <Input
+                          id="studio-max-stock"
+                          type="number"
+                          min={1}
+                          max={10000}
+                          value={maxStock}
+                          onChange={(e) => setMaxStock(e.target.value)}
+                          className="min-h-11"
+                        />
+                      </div>
                     </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="studio-max-stock">Quantidade Máxima (Estoque)</Label>
-                    <Input
-                      id="studio-max-stock"
-                      type="number"
-                      min={1}
-                      max={10000}
-                      value={maxStock}
-                      onChange={(e) => setMaxStock(e.target.value)}
-                      className="min-h-11"
-                    />
-                  </div>
-                </div>
-              ) : null}
+                  ) : null}
 
-              {destination === "real_money" ? (
-                <div className="grid gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/8 p-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="studio-price-brl">Valor em Dinheiro Real (R$)</Label>
-                    <Input
-                      id="studio-price-brl"
-                      value={priceBRL}
-                      onChange={(e) => setPriceBRL(e.target.value)}
-                      placeholder="Ex.: 19,90"
-                      className="min-h-11"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="studio-pay-url">
-                      Link de Pagamento (opcional — vazio usa Pix {PIX_KEY})
-                    </Label>
-                    <Input
-                      id="studio-pay-url"
-                      value={paymentUrl}
-                      onChange={(e) => setPaymentUrl(e.target.value)}
-                      placeholder="https://... (deixe vazio para Pix oficial)"
-                      className="min-h-11 text-xs"
-                    />
-                  </div>
-                </div>
-              ) : null}
+                  {destination === "real_money" || destination === "all_shops" ? (
+                    <div className="grid gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/8 p-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="studio-price-brl">Valor em Dinheiro Real (R$)</Label>
+                        <Input
+                          id="studio-price-brl"
+                          value={priceBRL}
+                          onChange={(e) => setPriceBRL(e.target.value)}
+                          placeholder="Ex.: 19,90"
+                          className="min-h-11"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="studio-pay-url">
+                          Link de Pagamento (opcional — vazio usa Pix {PIX_KEY})
+                        </Label>
+                        <Input
+                          id="studio-pay-url"
+                          value={paymentUrl}
+                          onChange={(e) => setPaymentUrl(e.target.value)}
+                          placeholder="https://... (deixe vazio para Pix oficial)"
+                          className="min-h-11 text-xs"
+                        />
+                      </div>
+                    </div>
+                  ) : null}
 
-              <Button
-                type="submit"
-                className="btn-glow min-h-12 w-full text-sm font-bold uppercase tracking-wider"
-                disabled={saveManualItem.isPending}
-              >
-                <Wand2 className="size-4" />
-                {saveManualItem.isPending
-                  ? "Salvando no Estúdio…"
-                  : editingItemId
-                    ? "Salvar Alterações no Item"
-                    : protectedMatch.isProtected && !me.isCreator
-                      ? "Enviar Nome Protegido para Aprovação do Creator"
-                      : `Criar e Enviar para ${STUDIO_DESTINATION_LABELS[destination]}`}
-              </Button>
-            </section>
-          </form>
+                  <Button
+                    type="submit"
+                    className="btn-glow min-h-12 w-full text-sm font-bold uppercase tracking-wider"
+                    disabled={saveManualItem.isPending}
+                  >
+                    <Eye className="size-4" />
+                    {saveManualItem.isPending
+                      ? "Salvando no Construtor…"
+                      : editingItemId
+                        ? "Salvar Alterações no Item"
+                        : "Visualizar Prévia Real Ao Vivo"}
+                  </Button>
+                </section>
+              </form>
+            </div>
+          )}
         </div>
       ) : null}
 
@@ -1756,6 +2104,207 @@ function EstudioPage() {
           )}
         </section>
       ) : null}
+
+      {/* Modal: Prévia Real Ao Vivo para Sistema / Nova Aba (Opção A) */}
+      <Dialog open={systemPreviewOpen && systemDraft !== null} onOpenChange={setSystemPreviewOpen}>
+        <DialogContent className="max-h-[90dvh] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl uppercase tracking-wide text-primary">
+              Prévia Real Ao Vivo · {systemDraft?.title}
+            </DialogTitle>
+            <DialogDescription>
+              Teste os botões reais, contador e níveis da nova aba antes de publicar no aplicativo.
+            </DialogDescription>
+          </DialogHeader>
+
+          {systemDraft ? (
+            <div className="space-y-4">
+              <div className="grid gap-2.5 rounded-xl border border-border bg-background/60 p-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="sys-prev-title" className="text-xs">
+                    Título da Aba / Sistema
+                  </Label>
+                  <Input
+                    id="sys-prev-title"
+                    value={systemDraft.title}
+                    onChange={(e) =>
+                      setSystemDraft((prev) => (prev ? { ...prev, title: e.target.value } : prev))
+                    }
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="sys-prev-short" className="text-xs">
+                    Nome Curto no Menu
+                  </Label>
+                  <Input
+                    id="sys-prev-short"
+                    value={systemDraft.shortTitle}
+                    onChange={(e) =>
+                      setSystemDraft((prev) =>
+                        prev ? { ...prev, shortTitle: e.target.value } : prev,
+                      )
+                    }
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="sys-prev-action" className="text-xs">
+                    Texto do Botão Principal
+                  </Label>
+                  <Input
+                    id="sys-prev-action"
+                    value={systemDraft.actionLabel}
+                    onChange={(e) =>
+                      setSystemDraft((prev) =>
+                        prev ? { ...prev, actionLabel: e.target.value } : prev,
+                      )
+                    }
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="sys-prev-badge" className="text-xs">
+                    Nome do Brevê / Condecoração
+                  </Label>
+                  <Input
+                    id="sys-prev-badge"
+                    value={systemDraft.badgeName}
+                    onChange={(e) =>
+                      setSystemDraft((prev) =>
+                        prev ? { ...prev, badgeName: e.target.value } : prev,
+                      )
+                    }
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+
+              <CustomSystemInteractiveView
+                system={systemDraft}
+                progress={systemSimProgress}
+                isPreview
+                onPrimaryAction={() =>
+                  setSystemSimProgress((prev) => {
+                    const count = prev.count + 1;
+                    return {
+                      ...prev,
+                      count,
+                      unlockedBadge: prev.unlockedBadge || count >= systemDraft.badgeAwardAtCount,
+                    };
+                  })
+                }
+                onSecondaryAction={() =>
+                  setSystemSimProgress((prev) => ({
+                    ...prev,
+                    secondaryCount: prev.secondaryCount + 1,
+                  }))
+                }
+              />
+
+              <div className="grid gap-2 border-t border-border pt-3 sm:grid-cols-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSystemPreviewOpen(false)}
+                  className="min-h-11 font-semibold"
+                >
+                  Ajustar Descrição
+                </Button>
+                <Button
+                  type="button"
+                  disabled={saveCustomSystem.isPending}
+                  onClick={() => saveCustomSystem.mutate(undefined)}
+                  className="btn-glow min-h-11 font-bold"
+                >
+                  <CheckCircle2 className="size-4" />
+                  {saveCustomSystem.isPending
+                    ? "Publicando no App..."
+                    : editingSystemId
+                      ? "Salvar Alterações na Aba"
+                      : "Confirmar e Publicar no App"}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Prévia Real Ao Vivo para Item Visual (Opção B) */}
+      <Dialog open={visualPreviewOpen} onOpenChange={setVisualPreviewOpen}>
+        <DialogContent className="max-h-[90dvh] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl uppercase tracking-wide text-primary">
+              Prévia Real Ao Vivo do Item
+            </DialogTitle>
+            <DialogDescription>
+              Confira o visual final e a loja selecionada antes de publicar no EB Perfil.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <StudioItemPreviewCard
+              item={livePreviewItem}
+              nickPreview={nickSample}
+              robloxId={me.profile.roblox_id}
+            />
+
+            <div className="rounded-lg border border-border bg-background/60 p-3 text-xs space-y-1">
+              <p>
+                <strong>Categoria:</strong> {STUDIO_KIND_LABELS[kind]}
+              </p>
+              <p>
+                <strong>Loja de Destino:</strong> {STUDIO_DESTINATION_LABELS[destination]}
+              </p>
+              {destination === "coin_shop" ||
+              destination === "limited_shop" ||
+              destination === "all_shops" ? (
+                <p>
+                  <strong>Preço em Moedas:</strong> {formatCompactCoins(Number(priceCoins || 0))}{" "}
+                  coins
+                  {destination === "limited_shop" || destination === "all_shops"
+                    ? ` · Estoque: ${maxStock} un.`
+                    : ""}
+                </p>
+              ) : null}
+              {destination === "real_money" || destination === "all_shops" ? (
+                <p>
+                  <strong>Valor em R$:</strong> R$ {priceBRL}
+                </p>
+              ) : null}
+              {protectedMatch.isProtected && !me.isCreator ? (
+                <p className="font-semibold text-amber-300">
+                  ⚠️ Nome protegido detectado: será enviado para aprovação do Creator.
+                </p>
+              ) : null}
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setVisualPreviewOpen(false)}
+                className="min-h-11 font-semibold"
+              >
+                Ajustar Item
+              </Button>
+              <Button
+                type="button"
+                disabled={saveManualItem.isPending}
+                onClick={() => saveManualItem.mutate(undefined)}
+                className="btn-glow min-h-11 font-bold"
+              >
+                <CheckCircle2 className="size-4" />
+                {saveManualItem.isPending
+                  ? "Publicando..."
+                  : protectedMatch.isProtected && !me.isCreator
+                    ? "Enviar para Aprovação"
+                    : "Confirmar e Publicar no App"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -791,7 +791,7 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
   };
 
   const studioLimited: LimitedDisplayItem[] = shop.studioItems
-    .filter((st) => st.destination === "limited_shop")
+    .filter((st) => st.destination === "limited_shop" || st.destination === "all_shops")
     .map((st) => ({
       id: st.id,
       kind: st.kind,
@@ -1100,9 +1100,12 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
               const cost = discounted(st.priceCoins, pct);
               const stockUsed = shop.limitedClaims[st.id] ?? 0;
               const stockRemaining = Math.max(0, st.maxStock - stockUsed);
-              const soldOut = st.destination === "limited_shop" && stockRemaining <= 0;
+              const soldOut =
+                (st.destination === "limited_shop" || st.destination === "all_shops") &&
+                stockRemaining <= 0;
               const vipProd =
-                st.destination === "real_money" && st.vipProductId
+                (st.destination === "real_money" || st.destination === "all_shops") &&
+                st.vipProductId
                   ? (shop.products.find((p) => p.id === st.vipProductId) ?? null)
                   : null;
 
@@ -1119,7 +1122,9 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
                           ? `🔥 ${stockRemaining}/${st.maxStock} un.`
                           : st.destination === "real_money"
                             ? formatBRL(discounted(st.priceCents, vipPct))
-                            : `${formatCompactCoins(cost)} coins`}
+                            : st.destination === "all_shops"
+                              ? `${formatCompactCoins(cost)} coins · ${formatBRL(discounted(st.priceCents, vipPct))}`
+                              : `${formatCompactCoins(cost)} coins`}
                       </span>
                     </div>
 
@@ -1180,6 +1185,22 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
                     <Button size="sm" onClick={() => setBuyingPix(vipProd)}>
                       Comprar via Pix ({formatBRL(discounted(st.priceCents, vipPct))})
                     </Button>
+                  ) : st.destination === "all_shops" ? (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        className="flex-1"
+                        disabled={busy || me.profile.coins < cost}
+                        onClick={() => buyCoin.mutate(st.id)}
+                      >
+                        Comprar ({formatCompactCoins(cost)} coins)
+                      </Button>
+                      {vipProd ? (
+                        <Button size="sm" variant="outline" onClick={() => setBuyingPix(vipProd)}>
+                          Pix ({formatBRL(discounted(st.priceCents, vipPct))})
+                        </Button>
+                      ) : null}
+                    </div>
                   ) : (
                     <Button
                       size="sm"

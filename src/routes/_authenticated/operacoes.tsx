@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   Award,
   CalendarClock,
@@ -30,7 +30,7 @@ import {
   trainingsQuery,
 } from "@/lib/queries";
 import { avisoPhoto, canPostAvisos, compressPhoto, TAF_DEFAULT_SCHEDULE } from "@/lib/avisos";
-import type { TafEvaluationResult } from "@/lib/app-types";
+import { parseExtraData, type TafEvaluationResult } from "@/lib/app-types";
 import { formatDateTime } from "@/lib/format";
 import { useAction } from "@/hooks/use-action";
 import { useToggleAttendance } from "@/hooks/use-attendance";
@@ -111,6 +111,14 @@ function TreinosTafPage() {
   const toggle = useToggleAttendance(me.id);
   const canManage = me.isInstructor || me.isAdmin || me.canRegister;
   const canPostTaf = canPostAvisos({ isAdmin: me.isAdmin, robloxId: me.profile.roblox_id });
+
+  const visitedTafAlready = Boolean(parseExtraData(me.profile.extra_data).missions?.visitedTaf);
+  useEffect(() => {
+    if (visitedTafAlready) return;
+    void rpcCall("track_mission_event", { _event: "visit_taf" }).then(() =>
+      queryClient.invalidateQueries({ queryKey: ["me"] }),
+    );
+  }, [visitedTafAlready, queryClient]);
 
   const removeTraining = useMutation({
     mutationFn: async (id: string) => {

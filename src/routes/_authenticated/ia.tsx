@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
 import { Bot, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { askMemberAi } from "@/lib/ai.functions";
-import { meQuery } from "@/lib/queries";
+import { meQuery, rpcCall } from "@/lib/queries";
 import { PageHeader } from "@/components/brand";
 import { RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,7 @@ const QUICK_PROMPTS = [
 
 function MemberAiPage() {
   const { data: me } = useSuspenseQuery(meQuery);
+  const queryClient = useQueryClient();
   const ask = useServerFn(askMemberAi);
   const [messages, setMessages] = useState<Msg[]>([
     {
@@ -71,6 +72,9 @@ function MemberAiPage() {
     try {
       const res = await ask({ data: { message: text, history } });
       setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "model", text: res.reply }]);
+      void rpcCall("track_mission_event", { _event: "consult_ai" }).then(() =>
+        queryClient.invalidateQueries({ queryKey: ["me"] }),
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Erro ao consultar a IA.";
       toast.error(msg);
