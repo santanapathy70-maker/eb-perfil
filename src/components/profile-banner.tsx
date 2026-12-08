@@ -216,6 +216,27 @@ export function ProfileBanner({
   compact?: boolean;
   className?: string;
 }) {
+  function parseVideoEmbedUrl(
+    rawUrl: string | null | undefined,
+  ): { type: "youtube" | "mp4" | "image"; src: string } | null {
+    if (!rawUrl) return null;
+    const trimmed = rawUrl.trim();
+    if (trimmed.match(/\.(mp4|webm|mov)(\?.*)?$/i)) {
+      return { type: "mp4", src: trimmed };
+    }
+    const ytMatch = trimmed.match(
+      /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/i,
+    );
+    if (ytMatch && ytMatch[1]) {
+      const videoId = ytMatch[1];
+      return {
+        type: "youtube",
+        src: `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&loop=1&playlist=${videoId}&controls=0&modestbranding=1&playsinline=1&rel=0`,
+      };
+    }
+    return { type: "image", src: trimmed };
+  }
+
   const resolvedMeta: BannerMeta | null = studioOverride
     ? {
         id: studioOverride.id,
@@ -244,6 +265,7 @@ export function ProfileBanner({
   const isSupreme = meta.id === SUPREME_CREATOR_BANNER_ID;
   const showParticles = Boolean(meta.particles || isSupreme || meta.limited || meta.secret || st);
   const safeImageUrl = st ? sanitizeStudioImageUrl(st.imageUrl) : null;
+  const mediaEmbed = parseVideoEmbedUrl(safeImageUrl);
   const borderColor = st ? resolveStudioColor(st.borderColor, st.borderCustomHex) : null;
 
   return (
@@ -265,14 +287,36 @@ export function ProfileBanner({
         className,
       )}
     >
-      {safeImageUrl ? (
+      {mediaEmbed ? (
         <>
-          <img
-            src={safeImageUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-75"
-          />
+          {mediaEmbed.type === "youtube" ? (
+            <div className="pointer-events-none absolute inset-0 z-[1] size-full overflow-hidden opacity-85">
+              <iframe
+                src={mediaEmbed.src}
+                className="absolute -inset-[25%] size-[150%] object-cover pointer-events-none"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              />
+            </div>
+          ) : mediaEmbed.type === "mp4" ? (
+            <video
+              src={mediaEmbed.src}
+              autoPlay
+              muted
+              loop
+              playsInline
+              className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-85"
+            />
+          ) : (
+            <img
+              src={mediaEmbed.src}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = "none";
+              }}
+              className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-75"
+            />
+          )}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/75 via-black/35 to-black/20"
