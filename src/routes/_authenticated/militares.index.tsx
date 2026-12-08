@@ -7,6 +7,7 @@ import { matchesMember } from "@/lib/discord";
 import {
   TRAINING_STATUS_LABEL,
   isHighOrSpecialRank,
+  rankInfo,
   readMedalsFromExtra,
   readSlotsFromExtra,
   syncTrainingStatusForRank,
@@ -19,7 +20,7 @@ import {
   isCreatorExclusiveCosmetic,
 } from "@/lib/shop";
 import { parseExtraData } from "@/lib/app-types";
-import { DivisionBadge } from "@/components/division-badge";
+import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { GROUP_ID, GROUP_NAME, PageHeader } from "@/components/brand";
@@ -157,9 +158,13 @@ function MilitaresPage() {
                       </div>
                       <p className="truncate text-xs text-muted-foreground">@{m.nick}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold text-primary">
-                          🎖️ <span className={highRank ? "rank-shimmer" : ""}>{rankLabel}</span>
-                        </span>
+                        {rankInfo(m.rank).studioItem ? (
+                          <StudioRankChip rank={m.rank} />
+                        ) : (
+                          <span className="truncate text-xs font-semibold text-primary">
+                            🎖️ <span className={highRank ? "rank-shimmer" : ""}>{rankLabel}</span>
+                          </span>
+                        )}
                         <DivisionBadge code={m.division} />
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[0.7rem] text-muted-foreground">

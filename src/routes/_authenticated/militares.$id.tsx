@@ -8,6 +8,7 @@ import { syncedDiscordRole } from "@/lib/discord";
 import {
   TRAINING_STATUS_LABEL,
   isHighOrSpecialRank,
+  rankInfo,
   readMedalsFromExtra,
   readSlotCosmetics,
   readSlotsFromExtra,
@@ -25,7 +26,7 @@ import {
 import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { PageHeader } from "@/components/brand";
-import { DivisionBadge } from "@/components/division-badge";
+import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { EmptyState, RouteError } from "@/components/states";
 
 export const Route = createFileRoute("/_authenticated/militares/$id")({
@@ -173,7 +174,11 @@ function FichaPage() {
                     : ""
                 }`}
               >
-                {value}
+                {label.startsWith("Patente Ativa") && rankInfo(member.rank).studioItem ? (
+                  <StudioRankChip rank={member.rank} />
+                ) : (
+                  value
+                )}
               </dd>
             </div>
           ))}

@@ -10,6 +10,7 @@ import {
   MAX_SLOTS,
   isHighOrSpecialRank,
   isLimitedRank,
+  rankInfo,
   readSlotCosmetics,
   readSlotsFromExtra,
   visibleRankLabel,
@@ -26,14 +27,17 @@ import {
   NICK_EFFECTS,
   SECRET_BANNER_ID,
   SUPREME_CREATOR_BANNER_ID,
+  bannerInfo,
   frameInfo,
   hasCreatorPrismaticAccess,
   hasZioSecretBannerAccess,
   isCreatorExclusiveCosmetic,
+  nickEffectInfo,
+  tagInfo,
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
-import { DivisionBadge } from "@/components/division-badge";
+import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { RouteError, RouteNotFound } from "@/components/states";
@@ -205,14 +209,31 @@ function InventarioPage() {
     shop.owned,
   );
 
-  // 1. Banners possuídos ou desbloqueados
-  const ownedBanners = ALL_BANNERS_LIST.filter((b) => {
-    if (b.id === SUPREME_CREATOR_BANNER_ID) return isCreator;
-    if (b.id === SECRET_BANNER_ID) return canSeeZioSecret;
-    return shop.owned.includes(b.id);
-  });
+  const ownsStudio = (st: { id: string; rewardValue: string; destination: string }) =>
+    (st.destination === "inventory_creator" && isCreator) ||
+    shop.owned.includes(st.id) ||
+    (st.rewardValue ? shop.owned.includes(st.rewardValue) : false);
 
-  // 2. Molduras possuídas ou desbloqueadas
+  // 1. Banners possuídos ou desbloqueados (+ Estúdio)
+  const studioBanners = shop.studioItems
+    .filter((s) => s.kind === "banner" && ownsStudio(s))
+    .map((s) => bannerInfo(s.id))
+    .filter((b): b is NonNullable<typeof b> => Boolean(b));
+
+  const ownedBanners = [
+    ...ALL_BANNERS_LIST.filter((b) => {
+      if (b.id === SUPREME_CREATOR_BANNER_ID) return isCreator;
+      if (b.id === SECRET_BANNER_ID) return canSeeZioSecret;
+      return shop.owned.includes(b.id);
+    }),
+    ...studioBanners,
+  ];
+
+  // 2. Molduras possuídas ou desbloqueadas (+ Estúdio)
+  const studioFrameIds = shop.studioItems
+    .filter((s) => s.kind === "frame" && ownsStudio(s))
+    .map((s) => s.id);
+
   const knownFrameIds = Array.from(
     new Set([
       ...(isCreator ? [CREATOR_PRISMATIC_FRAME_ID] : []),
@@ -220,6 +241,7 @@ function InventarioPage() {
       ...(vipActive ? ["frame_vip_dourada"] : []),
       ...(canSeeZioSecret ? ["frame_zio_secreta"] : []),
       ...COIN_SHOP_FRAME_ITEMS.filter((f) => shop.owned.includes(f.id)).map((f) => f.id),
+      ...studioFrameIds,
     ]),
   ).filter((id) => !isCreatorExclusiveCosmetic(id) || isCreator);
 
@@ -227,42 +249,57 @@ function InventarioPage() {
     .map((id) => frameInfo(id))
     .filter((f): f is NonNullable<typeof f> => Boolean(f));
 
-  // 3. Tags possuídas ou desbloqueadas por patente/função
-  const ownedTags = ALL_TAGS_LIST.filter((t) => {
-    if (isCreatorExclusiveCosmetic(t.id)) return isCreator;
-    if (shop.owned.includes(t.id)) return true;
-    if (t.id === "tag_creator" && isCreator) return true;
-    if (
-      t.id === "tag_subcreator" &&
-      (me.profile.rank === "Sub-Creator" || slots.some((s) => s.rank === "Sub-Creator"))
-    ) {
-      return true;
-    }
-    if (
-      t.id === "tag_ziocompany" &&
-      (me.profile.rank === "Zio Company" || slots.some((s) => s.rank === "Zio Company"))
-    ) {
-      return true;
-    }
-    if (t.id === "tag_headadmin" && me.profile.rank === "HeadAdmin") return true;
-    if (t.id === "tag_vip" && vipActive) return true;
-    if (t.id === "tag_instrutor" && me.isInstructor) return true;
-    return false;
-  });
+  // 3. Tags possuídas ou desbloqueadas (+ Estúdio)
+  const studioTags = shop.studioItems
+    .filter((s) => s.kind === "tag" && ownsStudio(s))
+    .map((s) => tagInfo(s.id))
+    .filter((t): t is NonNullable<typeof t> => Boolean(t));
 
-  // 4. Estilos de Nick possuídos + Exclusivo Creator
+  const ownedTags = [
+    ...ALL_TAGS_LIST.filter((t) => {
+      if (isCreatorExclusiveCosmetic(t.id)) return isCreator;
+      if (shop.owned.includes(t.id)) return true;
+      if (t.id === "tag_creator" && isCreator) return true;
+      if (
+        t.id === "tag_subcreator" &&
+        (me.profile.rank === "Sub-Creator" || slots.some((s) => s.rank === "Sub-Creator"))
+      ) {
+        return true;
+      }
+      if (
+        t.id === "tag_ziocompany" &&
+        (me.profile.rank === "Zio Company" || slots.some((s) => s.rank === "Zio Company"))
+      ) {
+        return true;
+      }
+      if (t.id === "tag_headadmin" && me.profile.rank === "HeadAdmin") return true;
+      if (t.id === "tag_vip" && vipActive) return true;
+      if (t.id === "tag_instrutor" && me.isInstructor) return true;
+      return false;
+    }),
+    ...studioTags,
+  ];
+
+  // 4. Estilos de Nick possuídos + Exclusivo Creator + Estúdio
+  const studioNickEffects = shop.studioItems
+    .filter((s) => s.kind === "nick_effect" && ownsStudio(s))
+    .map((s) => nickEffectInfo(s.id))
+    .filter((n): n is NonNullable<typeof n> => Boolean(n));
+
   const ownedNickEffects = [
     ...(isCreator ? [CREATOR_PRISMATIC_NICK] : []),
     ...NICK_EFFECTS.filter((n) => shop.owned.includes(n.id)),
+    ...studioNickEffects,
   ];
 
-  // 5. Patentes Limitadas compradas + Patentes nos Slots
+  // 5. Patentes Limitadas + Patentes do Estúdio + Patentes nos Slots
   const ownedLimitedRanks = LIMITED_SHOP_ITEMS.filter(
     (li) =>
       li.kind === "rank" && (shop.owned.includes(li.id) || shop.owned.includes(li.rewardValue)),
   );
+  const ownedStudioRanks = shop.studioItems.filter((s) => s.kind === "rank" && ownsStudio(s));
 
-  // 6. Divisões Especiais + Divisões Limitadas compradas
+  // 6. Divisões Especiais + Divisões Limitadas + Divisões do Estúdio
   const ownedSpecialDivisions = SPECIAL_SHOP_DIVISIONS.filter(
     (d) => d.specialItemId && shop.owned.includes(d.specialItemId),
   );
@@ -272,6 +309,9 @@ function InventarioPage() {
     );
     return shop.owned.includes(d.code) || (limItem ? shop.owned.includes(limItem.id) : false);
   });
+  const ownedStudioDivisions = shop.studioItems.filter(
+    (s) => s.kind === "division" && ownsStudio(s),
+  );
 
   const totalOwnedCount =
     ownedBanners.length +
@@ -279,9 +319,11 @@ function InventarioPage() {
     ownedTags.length +
     ownedNickEffects.length +
     ownedLimitedRanks.length +
+    ownedStudioRanks.length +
     slots.length +
     ownedSpecialDivisions.length +
-    ownedLimitedDivisions.length;
+    ownedLimitedDivisions.length +
+    ownedStudioDivisions.length;
 
   const categories: ReadonlyArray<{
     id: InventoryCategory;
@@ -296,12 +338,13 @@ function InventarioPage() {
     {
       id: "rank",
       label: "🎖️ Patentes",
-      count: ownedLimitedRanks.length + slots.length,
+      count: ownedLimitedRanks.length + ownedStudioRanks.length + slots.length,
     },
     {
       id: "division",
       label: "🛡️ Divisões",
-      count: ownedSpecialDivisions.length + ownedLimitedDivisions.length,
+      count:
+        ownedSpecialDivisions.length + ownedLimitedDivisions.length + ownedStudioDivisions.length,
     },
   ];
 
@@ -386,14 +429,18 @@ function InventarioPage() {
             </p>
             <p className="mt-1 truncate text-xs text-muted-foreground">@{me.profile.nick}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <span
-                className={cn(
-                  "text-xs font-semibold text-primary",
-                  isHighOrSpecialRank(currentRank) && "rank-shimmer font-bold",
-                )}
-              >
-                🎖️ {visibleRankLabel(currentRank, me.profile.roblox_id, true)}
-              </span>
+              {rankInfo(currentRank).studioItem ? (
+                <StudioRankChip rank={currentRank} />
+              ) : (
+                <span
+                  className={cn(
+                    "text-xs font-semibold text-primary",
+                    isHighOrSpecialRank(currentRank) && "rank-shimmer font-bold",
+                  )}
+                >
+                  🎖️ {visibleRankLabel(currentRank, me.profile.roblox_id, true)}
+                </span>
+              )}
               <DivisionBadge code={currentDivision} />
               <TagBadge tag={safeTag} />
             </div>
@@ -846,12 +893,13 @@ function InventarioPage() {
         </section>
       ) : null}
 
-      {/* Patentes Limitadas e Patentes nos Slots */}
+      {/* Patentes Limitadas, do Estúdio e Patentes nos Slots */}
       {show("rank") ? (
         <section className="mt-6">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold uppercase tracking-wide">
-              🎖️ Patentes Limitadas &amp; Slots ({ownedLimitedRanks.length + slots.length})
+              🎖️ Patentes Limitadas, Estúdio &amp; Slots (
+              {ownedLimitedRanks.length + ownedStudioRanks.length + slots.length})
             </h2>
             <Link
               to="/loja"
@@ -863,6 +911,47 @@ function InventarioPage() {
           </div>
 
           <ul className="grid gap-3 md:grid-cols-2">
+            {ownedStudioRanks.map((st) => {
+              const equipped = currentRank === st.rewardValue;
+              return (
+                <li
+                  key={st.id}
+                  className={cn(
+                    "flex flex-col justify-between gap-3 rounded-xl border bg-card p-3.5",
+                    equipped ? "border-primary/70" : "border-amber-500/40",
+                  )}
+                >
+                  <div className="space-y-2">
+                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-amber-300">
+                      {st.destination === "inventory_creator"
+                        ? "Exclusivo Creator"
+                        : "Patente do Estúdio"}
+                    </span>
+                    <div>
+                      <StudioRankChip rank={st.rewardValue} studioOverride={st} />
+                    </div>
+                    {st.subtitle ? (
+                      <p className="text-xs text-muted-foreground">{st.subtitle}</p>
+                    ) : null}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={equipped ? "outline" : "default"}
+                    className="btn-glow w-full font-semibold"
+                    disabled={busy}
+                    onClick={() =>
+                      equipItem.mutate({
+                        kind: "rank",
+                        item: equipped ? null : st.rewardValue,
+                      })
+                    }
+                  >
+                    {equipped ? "Desequipar Patente" : `Equipar no Slot ${targetSlotNum}`}
+                  </Button>
+                </li>
+              );
+            })}
+
             {ownedLimitedRanks.map((item) => {
               const equipped = currentRank === item.rewardValue;
               return (
@@ -960,13 +1049,16 @@ function InventarioPage() {
         </section>
       ) : null}
 
-      {/* Divisões Especiais & Limitadas */}
+      {/* Divisões Especiais, Limitadas & do Estúdio */}
       {show("division") ? (
         <section className="mt-6">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold uppercase tracking-wide">
-              🛡️ Divisões Especiais &amp; Limitadas (
-              {ownedSpecialDivisions.length + ownedLimitedDivisions.length})
+              🛡️ Divisões Especiais, Limitadas &amp; Estúdio (
+              {ownedSpecialDivisions.length +
+                ownedLimitedDivisions.length +
+                ownedStudioDivisions.length}
+              )
             </h2>
             <Link
               to="/loja"
@@ -976,14 +1068,51 @@ function InventarioPage() {
               Ver Divisões →
             </Link>
           </div>
-          {ownedSpecialDivisions.length + ownedLimitedDivisions.length === 0 ? (
+          {ownedSpecialDivisions.length +
+            ownedLimitedDivisions.length +
+            ownedStudioDivisions.length ===
+          0 ? (
             <EmptyCategoryCard
-              message="Você ainda não comprou divisões especiais ou limitadas."
+              message="Você ainda não comprou divisões especiais, limitadas ou do Estúdio."
               to="/loja"
               actionLabel="Explorar Divisões"
             />
           ) : (
             <ul className="grid gap-3 md:grid-cols-2">
+              {ownedStudioDivisions.map((st) => {
+                const equipped = currentDivision === st.rewardValue;
+                return (
+                  <li
+                    key={st.id}
+                    className={cn(
+                      "flex flex-col justify-between gap-2.5 rounded-xl border bg-card p-3.5",
+                      equipped ? "border-primary/70" : "border-amber-500/40",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <DivisionBadge code={st.rewardValue} studioOverride={st} />
+                      <span className="text-xs font-semibold text-amber-300">
+                        {equipped ? "Equipada" : "Estúdio"}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold">{st.name}</p>
+                    <Button
+                      size="sm"
+                      variant={equipped ? "outline" : "default"}
+                      disabled={busy}
+                      onClick={() =>
+                        equipItem.mutate({
+                          kind: "division",
+                          item: equipped ? null : st.id,
+                        })
+                      }
+                    >
+                      {equipped ? "Desequipar" : "Equipar"}
+                    </Button>
+                  </li>
+                );
+              })}
+
               {ownedLimitedDivisions.map((d) => {
                 const equipped = currentDivision === d.code;
                 return (

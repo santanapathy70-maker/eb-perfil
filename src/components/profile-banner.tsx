@@ -1,6 +1,13 @@
 import { Cpu, Crown, Flame, Shield, Sparkles, Stars, Waves, Zap } from "lucide-react";
 
 import { bannerInfo, SUPREME_CREATOR_BANNER_ID, type BannerMeta } from "@/lib/shop";
+import {
+  buildStudioVisualVars,
+  resolveStudioColor,
+  sanitizeStudioImageUrl,
+  studioInnerBackground,
+  type StudioItem,
+} from "@/lib/studio";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/brand";
 
@@ -52,10 +59,8 @@ function CreatorCrownedSoldierSvg({ compact }: { compact: boolean }) {
           </linearGradient>
         </defs>
 
-        {/* Aura dourada */}
         <circle cx="60" cy="52" r="46" fill="url(#creatorHalo)" />
 
-        {/* Coroa Dourada Imperial */}
         <path
           d="M36 28 L41 11 L52 21 L60 7 L68 21 L79 11 L84 28 Z"
           fill="url(#crownGold)"
@@ -78,7 +83,6 @@ function CreatorCrownedSoldierSvg({ compact }: { compact: boolean }) {
         <circle cx="79" cy="11" r="2" fill="#fef08a" />
         <circle cx="60" cy="30" r="1.8" fill="#dc2626" />
 
-        {/* Cabeça quadrada estilo Roblox */}
         <rect
           x="42"
           y="33"
@@ -89,7 +93,6 @@ function CreatorCrownedSoldierSvg({ compact }: { compact: boolean }) {
           stroke="#b45309"
           strokeWidth="1.5"
         />
-        {/* Óculos táticos dourados */}
         <rect
           x="44"
           y="42"
@@ -118,7 +121,6 @@ function CreatorCrownedSoldierSvg({ compact }: { compact: boolean }) {
           strokeWidth="1.3"
           strokeLinecap="round"
         />
-        {/* Expressão firme */}
         <line
           x1="53"
           y1="57"
@@ -129,7 +131,6 @@ function CreatorCrownedSoldierSvg({ compact }: { compact: boolean }) {
           strokeLinecap="round"
         />
 
-        {/* Ombros e colete militar do soldado Roblox */}
         <rect
           x="22"
           y="67"
@@ -160,7 +161,6 @@ function CreatorCrownedSoldierSvg({ compact }: { compact: boolean }) {
           stroke="#facc15"
           strokeWidth="1.6"
         />
-        {/* Dragonas e emblema dourado no peito */}
         <rect x="24" y="67" width="13" height="4" rx="1.5" fill="#facc15" />
         <rect x="83" y="67" width="13" height="4" rx="1.5" fill="#facc15" />
         <polygon
@@ -185,6 +185,10 @@ const PARTICLE_SEEDS = [
 ] as const;
 
 function particleColor(meta: BannerMeta): string {
+  if (meta.studioItem) {
+    return resolveStudioColor(meta.studioItem.borderColor, meta.studioItem.borderCustomHex)
+      .brightHex;
+  }
   if (meta.id === SUPREME_CREATOR_BANNER_ID || meta.limited) return "oklch(0.95 0.14 88)";
   if (meta.emblem === "flame") return "oklch(0.8 0.2 48)";
   if (meta.emblem === "waves" || meta.emblem === "zap") return "oklch(0.85 0.18 198)";
@@ -194,28 +198,65 @@ function particleColor(meta: BannerMeta): string {
 }
 
 /**
- * Banner animado leve por CSS/GPU exibido na pré-visualização da loja, nos slots e no topo do perfil.
+ * Banner animado leve por CSS/GPU exibido na pré-visualização da loja, nos slots, no Estúdio e no topo do perfil.
  */
 export function ProfileBanner({
   bannerId,
+  studioOverride,
   previewLabel,
   slotTitle,
   compact = false,
   className,
 }: {
   bannerId: string | null | undefined;
+  studioOverride?: StudioItem | null;
   previewLabel?: string;
   slotTitle?: string | null;
   compact?: boolean;
   className?: string;
 }) {
-  const meta = bannerInfo(bannerId);
-  if (!meta) return null;
+  const resolvedMeta: BannerMeta | null = studioOverride
+    ? {
+        id: studioOverride.id,
+        name: studioOverride.name || "Novo Banner",
+        subtitle:
+          studioOverride.subtitle ||
+          `Interior ${resolveStudioColor(studioOverride.innerColor, studioOverride.innerCustomHex).label}`,
+        className: "studio-banner-anim",
+        tierLabel:
+          studioOverride.destination === "limited_shop"
+            ? "Limitado · Estúdio"
+            : studioOverride.destination === "inventory_creator"
+              ? "Exclusivo Creator"
+              : "Estúdio",
+        emblem: "sparkles",
+        creatorOnly: studioOverride.destination === "inventory_creator",
+        limited: studioOverride.destination === "limited_shop",
+        particles: studioOverride.autoAnimations.includes("floating_particles"),
+        studioItem: studioOverride,
+      }
+    : bannerInfo(bannerId);
+
+  if (!resolvedMeta) return null;
+  const meta = resolvedMeta;
+  const st = meta.studioItem ?? null;
   const isSupreme = meta.id === SUPREME_CREATOR_BANNER_ID;
-  const showParticles = Boolean(meta.particles || isSupreme || meta.limited || meta.secret);
+  const showParticles = Boolean(meta.particles || isSupreme || meta.limited || meta.secret || st);
+  const safeImageUrl = st ? sanitizeStudioImageUrl(st.imageUrl) : null;
+  const borderColor = st ? resolveStudioColor(st.borderColor, st.borderCustomHex) : null;
 
   return (
     <div
+      style={
+        st
+          ? {
+              ...buildStudioVisualVars(st),
+              background: studioInnerBackground(st),
+              borderColor: borderColor?.hex ?? undefined,
+              borderWidth: "2px",
+            }
+          : undefined
+      }
       className={cn(
         "profile-banner-base rounded-xl border border-primary/40 shadow-inner",
         meta.className,
@@ -223,17 +264,32 @@ export function ProfileBanner({
         className,
       )}
     >
+      {safeImageUrl ? (
+        <>
+          <img
+            src={safeImageUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-75"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/75 via-black/35 to-black/20"
+          />
+        </>
+      ) : null}
+
       {isSupreme ? (
         <>
           <div className="supreme-rays" aria-hidden="true" />
           <CreatorCrownedSoldierSvg compact={compact} />
         </>
-      ) : (
+      ) : !safeImageUrl ? (
         <BrandMark className="pointer-events-none absolute -right-4 -bottom-5 size-28 opacity-15" />
-      )}
+      ) : null}
 
       {showParticles ? (
-        <div className="banner-particles" aria-hidden="true">
+        <div className="banner-particles z-[3]" aria-hidden="true">
           {PARTICLE_SEEDS.map((p, idx) => (
             <span
               key={idx}
@@ -244,7 +300,8 @@ export function ProfileBanner({
                 height: `${isSupreme ? p.size + 1 : p.size}px`,
                 animationDelay: p.delay,
                 background: particleColor(meta),
-                boxShadow: isSupreme || meta.limited ? "0 0 10px oklch(0.92 0.16 86)" : undefined,
+                boxShadow:
+                  isSupreme || meta.limited || st ? `0 0 10px ${particleColor(meta)}` : undefined,
               }}
               className="banner-particle-dot"
             />
@@ -254,7 +311,14 @@ export function ProfileBanner({
 
       <div className="relative z-10 flex h-full flex-col justify-between">
         <div className="flex items-center justify-between gap-2">
-          <span className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-primary/50 bg-background/75 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-primary backdrop-blur-xs">
+          <span
+            style={
+              borderColor
+                ? { borderColor: borderColor.hex, color: borderColor.brightHex }
+                : undefined
+            }
+            className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-primary/50 bg-background/75 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-primary backdrop-blur-xs"
+          >
             <BannerEmblem emblem={meta.emblem} />
             {meta.creatorOnly
               ? "👑 Exclusivo Creator"

@@ -43,6 +43,7 @@ export type ExtraProfileData = {
   banned_until?: string | null;
   ban_reason?: string | null;
   warnings?: PlayerWarning[];
+  studio_access?: boolean;
 };
 
 export function parseExtraData(raw: unknown): ExtraProfileData {

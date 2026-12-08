@@ -1,6 +1,8 @@
 // Patentes em ordem crescente. cdpDays = dias de espera (CDP) nessa patente antes da próxima promoção.
 // `secret` = patente oculta da lista pública comum (aparece apenas para quem possui ou para o Creator).
 // `creatorOnly` = apenas o Creator (5858801016 / rip_zio850) pode atribuir ou remover.
+import { getStudioItem, type StudioItem } from "./studio";
+
 export type RankDef = {
   name: string;
   short: string;
@@ -9,6 +11,7 @@ export type RankDef = {
   staff?: boolean;
   creatorOnly?: boolean;
   secret?: boolean;
+  studioItem?: StudioItem;
 };
 
 export const RANKS: readonly RankDef[] = [
@@ -143,9 +146,14 @@ export const ALL_RANKS: readonly RankDef[] = [...RANKS, ...LIMITED_RANKS];
 export const RANK_NAMES: string[] = RANKS.map((r) => r.name);
 export const ALL_RANK_NAMES: string[] = ALL_RANKS.map((r) => r.name);
 
+export function isStudioRank(rank: string): boolean {
+  const st = getStudioItem(rank);
+  return Boolean(st && st.kind === "rank");
+}
+
 export function isLimitedRank(rank: string): boolean {
   const norm = normalizeRankName(rank);
-  return LIMITED_RANKS.some((r) => r.name === norm);
+  return LIMITED_RANKS.some((r) => r.name === norm) || isStudioRank(rank);
 }
 
 export const PUBLIC_RANKS = RANKS.filter((r) => !r.secret);
@@ -327,21 +335,31 @@ export function isOfficer(rank: string) {
 /** Patentes de alto escalão, administração ou exclusivas que recebem brilho metálico. */
 export function isHighOrSpecialRank(rank: string): boolean {
   const norm = normalizeRankName(rank);
-  if (isLimitedRank(norm)) return true;
+  if (isLimitedRank(norm) || isStudioRank(rank)) return true;
   const idx = RANK_NAMES.indexOf(norm);
   return idx >= RANK_NAMES.indexOf("General de Brigada");
 }
 
 export function rankInfo(rank: string): RankDef {
   const norm = normalizeRankName(rank);
-  return (
-    ALL_RANKS.find((r) => r.name === norm) ?? {
-      name: rank,
-      short: rank,
-      group: "Carreira",
+  const builtIn = ALL_RANKS.find((r) => r.name === norm);
+  if (builtIn) return builtIn;
+  const st = getStudioItem(rank);
+  if (st && st.kind === "rank") {
+    return {
+      name: st.name,
+      short: st.shortText || st.name,
+      group: "Estúdio de Criação",
       cdpDays: 0,
-    }
-  );
+      studioItem: st,
+    };
+  }
+  return {
+    name: rank,
+    short: rank,
+    group: "Carreira",
+    cdpDays: 0,
+  };
 }
 
 // Cargos do grupo do Roblox que valem sempre por uma patente.

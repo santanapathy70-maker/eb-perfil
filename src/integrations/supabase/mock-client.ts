@@ -56,6 +56,23 @@ import {
   type PlayerWarning,
   type SlotExtraConfig,
 } from "@/lib/app-types";
+import {
+  canUserAccessStudio,
+  deriveAutoAnimations,
+  detectProtectedStudioNames,
+  getStudioItem,
+  registerStudioItems,
+  removeStudioItemFromRegistry,
+  sanitizePaymentUrl,
+  sanitizeStudioImageUrl,
+  type StudioApprovalRequest,
+  type StudioColorId,
+  type StudioDestination,
+  type StudioItem,
+  type StudioItemKind,
+  type StudioNickTextStyle,
+  upsertStudioItem,
+} from "@/lib/studio";
 import { clearVerifiedSession, readVerifiedSession, saveVerifiedSession } from "@/lib/auth-storage";
 import { pullGlobalDatabase, pushGlobalDatabase } from "@/lib/global-db.functions";
 import type { GlobalRecord, GlobalStoreSnapshot } from "@/lib/global-db.server";
@@ -658,6 +675,17 @@ let lastSyncedCloudBlobId: string | null = null;
 let pendingPushTimer: ReturnType<typeof setTimeout> | null = null;
 let syncInFlight = false;
 
+function extractStudioItemsFromStore(store: MockStore): StudioItem[] {
+  const items: StudioItem[] = [];
+  for (const row of store.avisos_eb) {
+    if (row.tipo !== "studio_item") continue;
+    const d = (row.dados ?? {}) as Record<string, unknown>;
+    if (typeof d["id"] !== "string" || typeof d["kind"] !== "string") continue;
+    items.push(d as unknown as StudioItem);
+  }
+  return items;
+}
+
 function hydrateStoreDefaults(store: MockStore): MockStore {
   if (typeof store.revision !== "number" || !Number.isFinite(store.revision)) store.revision = 1;
   if (typeof store.updatedAt !== "string") store.updatedAt = new Date().toISOString();
@@ -673,6 +701,7 @@ function hydrateStoreDefaults(store: MockStore): MockStore {
       });
     }
   }
+  registerStudioItems(extractStudioItemsFromStore(store));
   return store;
 }
 
@@ -925,6 +954,7 @@ function saveStore(store: MockStore, options?: { skipRemotePush?: boolean }): vo
     store.revision = (store.revision || 1) + 1;
     store.updatedAt = new Date().toISOString();
   }
+  registerStudioItems(extractStudioItemsFromStore(store));
   memoryStore = store;
   syncVerifiedSessionFromStore(store);
   if (typeof window === "undefined") return;
@@ -1152,6 +1182,126 @@ function canMemberRegisterActions(store: MockStore, userId: string): boolean {
   return profile ? isOfficer(profile.rank) : false;
 }
 
+function publishStudioItemToStore(
+  store: MockStore,
+  draft: StudioApprovalRequest["draft"],
+  creatorActor: ProfileRow,
+  protectedApproved: boolean,
+): StudioItem {
+  const id = `studio_${draft.kind}_${makeUuid().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  const autoAnimations = deriveAutoAnimations({
+    kind: draft.kind,
+    innerColor: draft.innerColor,
+    borderColor: draft.borderColor,
+    hasImage: Boolean(draft.imageUrl),
+    nickTextStyle: draft.nickTextStyle,
+  });
+
+  let rewardValue = id;
+  if (draft.kind === "rank") {
+    rewardValue = draft.name;
+  } else if (draft.kind === "division") {
+    const rawCode = (draft.shortText || draft.name)
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, "")
+      .slice(0, 14);
+    rewardValue =
+      rawCode && !ALL_DIVISION_CODES.includes(rawCode) && !getStudioItem(rawCode)
+        ? rawCode
+        : `STD-${id.slice(-4).toUpperCase()}`;
+  }
+
+  const vipProductId = draft.destination === "real_money" ? `vip_${id}` : null;
+
+  const studioItem: StudioItem = {
+    id,
+    kind: draft.kind,
+    name: draft.name,
+    shortText: draft.shortText || draft.name.slice(0, 16),
+    subtitle: draft.subtitle,
+    innerColor: draft.innerColor,
+    innerCustomHex: draft.innerCustomHex,
+    borderColor: draft.borderColor,
+    borderCustomHex: draft.borderCustomHex,
+    imageUrl: draft.imageUrl,
+    nickTextStyle: draft.nickTextStyle,
+    nickLetterColors: draft.nickLetterColors,
+    autoAnimations,
+    destination: draft.destination,
+    priceCoins: draft.priceCoins,
+    maxStock: draft.maxStock,
+    priceCents: draft.priceCents,
+    paymentUrl: draft.paymentUrl,
+    vipProductId,
+    rewardValue,
+    protectedApproved,
+    createdById: creatorActor.id,
+    createdByNick: creatorActor.nick,
+    createdAt: now,
+  };
+
+  store.avisos_eb.unshift({
+    id,
+    titulo: studioItem.name,
+    mensagem: studioItem.subtitle || `Criado no Estúdio (${studioItem.kind})`,
+    categoria: "studio",
+    autor_nick: creatorActor.nick,
+    criado_em: now,
+    tipo: "studio_item",
+    dados: studioItem as unknown as NonNullable<Json>,
+  });
+
+  if (draft.destination === "inventory_creator") {
+    const creatorProfile = store.profiles.find((p) => p.roblox_id === CREATOR_ROBLOX_ID);
+    if (creatorProfile) {
+      if (!store.user_items.some((u) => u.user_id === creatorProfile.id && u.item_id === id)) {
+        store.user_items.push({ user_id: creatorProfile.id, item_id: id, created_at: now });
+      }
+      if (
+        rewardValue !== id &&
+        !store.user_items.some((u) => u.user_id === creatorProfile.id && u.item_id === rewardValue)
+      ) {
+        store.user_items.push({
+          user_id: creatorProfile.id,
+          item_id: rewardValue,
+          created_at: now,
+        });
+      }
+    }
+  } else if (draft.destination === "coin_shop") {
+    const shopKind = draft.kind === "division" ? "division_special" : draft.kind;
+    store.shop_items.push({
+      id,
+      kind: shopKind,
+      name: draft.name,
+      price: draft.priceCoins,
+      sort: 950 + store.shop_items.length,
+    });
+  } else if (draft.destination === "real_money" && vipProductId) {
+    store.vip_products.push({
+      id: vipProductId,
+      kind: "studio_real_money",
+      name: draft.name,
+      description:
+        draft.subtitle || `Item exclusivo do Estúdio de Criação (${draft.kind.toUpperCase()}).`,
+      price_cents: draft.priceCents,
+      spins: 0,
+      sort: 100 + store.vip_products.length,
+    });
+  }
+
+  upsertStudioItem(studioItem);
+  writeAuditLog(
+    store,
+    creatorActor.id,
+    "Estúdio: Item Criado",
+    studioItem.name,
+    `Categoria: ${studioItem.kind} · Destino: ${studioItem.destination}`,
+  );
+  return studioItem;
+}
+
 function hasSpecialEntitlement(store: MockStore, p: ProfileRow, itemId: string): boolean {
   const { slots } = readSlotsFromExtra(p.extra_data, p.rank, p.division);
   if (isCreatorExclusiveCosmetic(itemId)) {
@@ -1212,7 +1362,9 @@ function applyPromotionRecord(
 
   if (row.kind === "division") {
     newRank = target ? target.rank : "";
-    if (newDivision && !ALL_DIVISION_CODES.includes(newDivision)) {
+    const studioDiv = newDivision ? getStudioItem(newDivision) : null;
+    const isValidStudioDiv = Boolean(studioDiv && studioDiv.kind === "division");
+    if (newDivision && !ALL_DIVISION_CODES.includes(newDivision) && !isValidStudioDiv) {
       throw { code: "P0001", message: "Divisão desconhecida." };
     }
     if (target) {
@@ -1240,7 +1392,9 @@ function applyPromotionRecord(
     }
   } else {
     newDivision = null;
-    if (!ALL_RANK_NAMES.includes(newRank)) {
+    const studioRank = getStudioItem(newRank);
+    const isValidStudioRank = Boolean(studioRank && studioRank.kind === "rank");
+    if (!ALL_RANK_NAMES.includes(newRank) && !isValidStudioRank) {
       throw { code: "P0001", message: "Patente desconhecida." };
     }
     // Trava absoluta do Creator: somente rip_zio850 (5858801016) pode conceder ou remover Creator, Sub-Creator e Zio Company.
@@ -1880,11 +2034,27 @@ export function createMockSupabaseClient() {
             const pct = store.app_settings[0]?.coin_discount ?? 0;
             const cost = discounted(item.price, pct);
             if (p.coins < cost) throw { code: "P0001", message: "Moedas insuficientes." };
+            const now = new Date().toISOString();
             store.user_items.push({
               user_id: p.id,
               item_id: item.id,
-              created_at: new Date().toISOString(),
+              created_at: now,
             });
+            const studioBought = getStudioItem(item.id);
+            if (
+              studioBought &&
+              studioBought.rewardValue &&
+              studioBought.rewardValue !== item.id &&
+              !store.user_items.some(
+                (u) => u.user_id === p.id && u.item_id === studioBought.rewardValue,
+              )
+            ) {
+              store.user_items.push({
+                user_id: p.id,
+                item_id: studioBought.rewardValue,
+                created_at: now,
+              });
+            }
             p.coins -= cost;
             saveStore(store);
             return { data: p.coins, error: null };
@@ -1892,83 +2062,103 @@ export function createMockSupabaseClient() {
           case "buy_limited_item": {
             const p = getCurrentProfile(store);
             const itemId = String(args["_id"] ?? "");
-            const item = limitedItemInfo(itemId);
-            if (!item) throw { code: "P0001", message: "Item limitado não encontrado." };
+            const builtInLim = limitedItemInfo(itemId);
+            const studioLim = !builtInLim ? getStudioItem(itemId) : null;
+            const limSource = builtInLim
+              ? builtInLim
+              : studioLim && studioLim.destination === "limited_shop"
+                ? {
+                    id: studioLim.id,
+                    kind: studioLim.kind,
+                    name: studioLim.name,
+                    priceCoins: studioLim.priceCoins,
+                    maxStock: studioLim.maxStock,
+                    rewardValue: studioLim.rewardValue || studioLim.id,
+                  }
+                : null;
+            if (!limSource) throw { code: "P0001", message: "Item limitado não encontrado." };
             const claims = store.avisos_eb.filter((a) => {
               if (a.tipo !== "limited_claim") return false;
               const d = (a.dados ?? {}) as Record<string, unknown>;
-              return d["itemId"] === item.id;
+              return d["itemId"] === limSource.id;
             });
             if (
               claims.some((a) => ((a.dados ?? {}) as Record<string, unknown>)["userId"] === p.id) ||
-              store.user_items.some((u) => u.user_id === p.id && u.item_id === item.id)
+              store.user_items.some((u) => u.user_id === p.id && u.item_id === limSource.id)
             ) {
               throw { code: "P0001", message: "Você já adquiriu este item limitado." };
             }
-            if (claims.length >= item.maxStock) {
+            if (claims.length >= limSource.maxStock) {
               throw { code: "P0001", message: "Estoque esgotado para este item limitado!" };
             }
-            if (p.coins < item.priceCoins) {
+            if (p.coins < limSource.priceCoins) {
               throw {
                 code: "P0001",
-                message: `Moedas insuficientes. Este item limitado custa ${item.priceCoins.toLocaleString("pt-BR")} coins.`,
+                message: `Moedas insuficientes. Este item limitado custa ${limSource.priceCoins.toLocaleString("pt-BR")} coins.`,
               };
             }
-            p.coins -= item.priceCoins;
+            p.coins -= limSource.priceCoins;
             const now = new Date().toISOString();
             store.avisos_eb.unshift({
               id: makeUuid(),
-              titulo: item.name,
-              mensagem: `${p.nick} adquiriu item limitado ${item.name}`,
+              titulo: limSource.name,
+              mensagem: `${p.nick} adquiriu item limitado ${limSource.name}`,
               categoria: "limited",
               autor_nick: p.nick,
               criado_em: now,
               tipo: "limited_claim",
               dados: {
-                itemId: item.id,
+                itemId: limSource.id,
                 userId: p.id,
                 userNick: p.nick,
-                priceCoins: item.priceCoins,
+                priceCoins: limSource.priceCoins,
                 claimedAt: now,
               },
             });
-            if (!store.user_items.some((u) => u.user_id === p.id && u.item_id === item.id)) {
+            if (!store.user_items.some((u) => u.user_id === p.id && u.item_id === limSource.id)) {
               store.user_items.push({
                 user_id: p.id,
-                item_id: item.id,
+                item_id: limSource.id,
                 created_at: now,
               });
             }
             if (
-              !store.user_items.some((u) => u.user_id === p.id && u.item_id === item.rewardValue)
+              !store.user_items.some(
+                (u) => u.user_id === p.id && u.item_id === limSource.rewardValue,
+              )
             ) {
               store.user_items.push({
                 user_id: p.id,
-                item_id: item.rewardValue,
+                item_id: limSource.rewardValue,
                 created_at: now,
               });
             }
-            if (item.kind === "banner") {
+            if (limSource.kind === "banner") {
               const extra = parseExtraData(p.extra_data);
               const { activeSlot, slots } = readSlotsFromExtra(
                 extra,
                 p.rank,
                 p.division,
-                item.rewardValue,
+                limSource.rewardValue,
                 p.equipped_tag,
               );
               const updated = slots.map((s) =>
-                s.slot === activeSlot ? { ...s, banner: item.rewardValue } : s,
+                s.slot === activeSlot ? { ...s, banner: limSource.rewardValue } : s,
               );
               p.extra_data = {
                 ...extra,
-                equipped_banner: item.rewardValue,
-                ...(activeSlot === 1 ? { slot1_banner: item.rewardValue } : {}),
+                equipped_banner: limSource.rewardValue,
+                ...(activeSlot === 1 ? { slot1_banner: limSource.rewardValue } : {}),
                 slots: updated as unknown as SlotExtraConfig[],
               };
-            } else if (item.kind === "frame") {
-              p.equipped_frame = item.rewardValue;
-            } else if (item.kind === "rank") {
+            } else if (limSource.kind === "frame") {
+              p.equipped_frame = limSource.rewardValue;
+            } else if (limSource.kind === "tag") {
+              p.equipped_tag = limSource.rewardValue;
+            } else if (limSource.kind === "nick_effect") {
+              const extra = parseExtraData(p.extra_data);
+              p.extra_data = { ...extra, equipped_nick_effect: limSource.rewardValue };
+            } else if (limSource.kind === "rank") {
               const prevExtra = parseExtraData(p.extra_data);
               if (!isLimitedRank(p.rank) && !prevExtra.previous_base_rank) {
                 p.extra_data = { ...prevExtra, previous_base_rank: p.rank };
@@ -1976,20 +2166,20 @@ export function createMockSupabaseClient() {
               applyPromotionRecord(store, {
                 kind: "promotion",
                 player_nick: p.nick,
-                new_rank: item.rewardValue,
+                new_rank: limSource.rewardValue,
                 new_division: null,
-                reason: `Loja Limitada: ${item.name}`,
+                reason: `Loja Limitada: ${limSource.name}`,
                 proof_path: "loja-limitada",
                 instructor_id: p.id,
                 bypassPrivilegeCheck: true,
               });
-            } else if (item.kind === "division") {
+            } else if (limSource.kind === "division") {
               applyPromotionRecord(store, {
                 kind: "division",
                 player_nick: p.nick,
                 new_rank: "",
-                new_division: item.rewardValue,
-                reason: `Loja Limitada: ${item.name}`,
+                new_division: limSource.rewardValue,
+                reason: `Loja Limitada: ${limSource.name}`,
                 proof_path: "loja-limitada",
                 instructor_id: p.id,
                 bypassPrivilegeCheck: true,
@@ -1999,8 +2189,8 @@ export function createMockSupabaseClient() {
               store,
               p.id,
               "Compra na Loja Limitada",
-              item.name,
-              `Estoque ${claims.length + 1}/${item.maxStock} · ${item.priceCoins} coins`,
+              limSource.name,
+              `Estoque ${claims.length + 1}/${limSource.maxStock} · ${limSource.priceCoins} coins`,
             );
             saveStore(store);
             return { data: p.coins, error: null };
@@ -2108,6 +2298,7 @@ export function createMockSupabaseClient() {
                         li.id === itemId && li.kind === "division" && li.rewardValue === d.code,
                     ),
                 );
+                const stDiv = getStudioItem(itemId);
                 if (spDef) {
                   const owned = store.user_items.some(
                     (u) => u.user_id === p.id && u.item_id === (spDef.specialItemId ?? spDef.code),
@@ -2129,6 +2320,19 @@ export function createMockSupabaseClient() {
                     throw { code: "P0001", message: "Você não possui esta divisão limitada." };
                   }
                   divCode = limDef.code;
+                } else if (stDiv && stDiv.kind === "division") {
+                  const owned =
+                    (stDiv.destination === "inventory_creator" &&
+                      hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)) ||
+                    store.user_items.some(
+                      (u) =>
+                        u.user_id === p.id &&
+                        (u.item_id === stDiv.id || u.item_id === stDiv.rewardValue),
+                    );
+                  if (!owned) {
+                    throw { code: "P0001", message: "Você não possui esta divisão do Estúdio." };
+                  }
+                  divCode = stDiv.rewardValue;
                 } else {
                   throw { code: "P0001", message: "Divisão especial ou limitada inválida." };
                 }
@@ -2150,18 +2354,29 @@ export function createMockSupabaseClient() {
                 const limItem = LIMITED_SHOP_ITEMS.find(
                   (li) => li.kind === "rank" && (li.id === itemId || li.rewardValue === itemId),
                 );
-                const rankName = limItem ? limItem.rewardValue : itemId;
+                const stRank = !limItem ? getStudioItem(itemId) : null;
+                const rankName = limItem
+                  ? limItem.rewardValue
+                  : stRank && stRank.kind === "rank"
+                    ? stRank.rewardValue
+                    : itemId;
+                const ownedByCreator =
+                  stRank?.destination === "inventory_creator" &&
+                  hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick);
                 const owned =
-                  isLimitedRank(rankName) &&
-                  store.user_items.some(
-                    (u) =>
-                      u.user_id === p.id &&
-                      (u.item_id === rankName || (limItem && u.item_id === limItem.id)),
-                  );
+                  ownedByCreator ||
+                  (isLimitedRank(rankName) &&
+                    store.user_items.some(
+                      (u) =>
+                        u.user_id === p.id &&
+                        (u.item_id === rankName ||
+                          (limItem && u.item_id === limItem.id) ||
+                          (stRank && u.item_id === stRank.id)),
+                    ));
                 if (!owned) {
                   throw {
                     code: "P0001",
-                    message: "Você só pode equipar patentes limitadas que já comprou.",
+                    message: "Você só pode equipar patentes especiais que já possui.",
                   };
                 }
                 const prevBase = !isLimitedRank(p.rank)
@@ -2359,14 +2574,31 @@ export function createMockSupabaseClient() {
             let specialDivCode: string | null = null;
             if (reqSpecialDivItem) {
               const def = specialDivisionByItemId(reqSpecialDivItem);
-              if (!def) throw { code: "P0001", message: "Divisão especial inválida." };
-              const owned = store.user_items.some(
-                (u) => u.user_id === p.id && u.item_id === reqSpecialDivItem,
-              );
-              if (!owned) {
-                throw { code: "P0001", message: "Você não possui esta divisão especial." };
+              const stDiv = !def ? getStudioItem(reqSpecialDivItem) : null;
+              if (def) {
+                const owned = store.user_items.some(
+                  (u) => u.user_id === p.id && u.item_id === reqSpecialDivItem,
+                );
+                if (!owned) {
+                  throw { code: "P0001", message: "Você não possui esta divisão especial." };
+                }
+                specialDivCode = def.code;
+              } else if (stDiv && stDiv.kind === "division") {
+                const owned =
+                  (stDiv.destination === "inventory_creator" &&
+                    hasCreatorPrismaticAccess(p.roblox_id, p.rank, p.nick)) ||
+                  store.user_items.some(
+                    (u) =>
+                      u.user_id === p.id &&
+                      (u.item_id === stDiv.id || u.item_id === stDiv.rewardValue),
+                  );
+                if (!owned) {
+                  throw { code: "P0001", message: "Você não possui esta divisão do Estúdio." };
+                }
+                specialDivCode = stDiv.rewardValue;
+              } else {
+                throw { code: "P0001", message: "Divisão especial inválida." };
               }
-              specialDivCode = def.code;
             }
 
             const rawSlots = Array.isArray(extra.slots) ? extra.slots : [];
@@ -2647,6 +2879,73 @@ export function createMockSupabaseClient() {
                   instructor_id: adminId,
                   bypassPrivilegeCheck: true,
                 });
+              } else if (prod.kind === "studio_real_money") {
+                const studioMatch = extractStudioItemsFromStore(store).find(
+                  (st) => st.vipProductId === prod.id,
+                );
+                if (studioMatch) {
+                  const now = new Date().toISOString();
+                  if (
+                    !store.user_items.some(
+                      (u) => u.user_id === buyer.id && u.item_id === studioMatch.id,
+                    )
+                  ) {
+                    store.user_items.push({
+                      user_id: buyer.id,
+                      item_id: studioMatch.id,
+                      created_at: now,
+                    });
+                  }
+                  if (
+                    studioMatch.rewardValue &&
+                    !store.user_items.some(
+                      (u) => u.user_id === buyer.id && u.item_id === studioMatch.rewardValue,
+                    )
+                  ) {
+                    store.user_items.push({
+                      user_id: buyer.id,
+                      item_id: studioMatch.rewardValue,
+                      created_at: now,
+                    });
+                  }
+                  if (studioMatch.kind === "frame") {
+                    buyer.equipped_frame = studioMatch.id;
+                  } else if (studioMatch.kind === "tag") {
+                    buyer.equipped_tag = studioMatch.id;
+                  } else if (studioMatch.kind === "banner") {
+                    const extra = parseExtraData(buyer.extra_data);
+                    buyer.extra_data = { ...extra, equipped_banner: studioMatch.id };
+                  } else if (studioMatch.kind === "nick_effect") {
+                    const extra = parseExtraData(buyer.extra_data);
+                    buyer.extra_data = { ...extra, equipped_nick_effect: studioMatch.id };
+                  } else if (studioMatch.kind === "rank") {
+                    const extra = parseExtraData(buyer.extra_data);
+                    if (!isLimitedRank(buyer.rank) && !extra.previous_base_rank) {
+                      buyer.extra_data = { ...extra, previous_base_rank: buyer.rank };
+                    }
+                    applyPromotionRecord(store, {
+                      kind: "promotion",
+                      player_nick: buyer.nick,
+                      new_rank: studioMatch.rewardValue,
+                      new_division: null,
+                      reason: `Compra Loja R$: ${studioMatch.name}`,
+                      proof_path: "loja",
+                      instructor_id: adminId,
+                      bypassPrivilegeCheck: true,
+                    });
+                  } else if (studioMatch.kind === "division") {
+                    applyPromotionRecord(store, {
+                      kind: "division",
+                      player_nick: buyer.nick,
+                      new_rank: "",
+                      new_division: studioMatch.rewardValue,
+                      reason: `Compra Loja R$: ${studioMatch.name}`,
+                      proof_path: "loja",
+                      instructor_id: adminId,
+                      bypassPrivilegeCheck: true,
+                    });
+                  }
+                }
               }
             }
             order.status = "approved";
@@ -3898,6 +4197,307 @@ export function createMockSupabaseClient() {
               `Comando Zio Disciplinar (${action})`,
               target.nick,
               `${reason}${action === "mute" || action === "temp_ban" ? ` (${minutes} min)` : ""}`,
+            );
+            saveStore(store);
+            return { data: null, error: null };
+          }
+          case "studio_grant_access": {
+            const actor = getCurrentProfile(store);
+            if (!isUserCreator(store, actor.id)) {
+              throw {
+                code: "P0001",
+                message:
+                  "Apenas o Creator (rip_zio850) pode conceder ou revogar acesso ao Estúdio.",
+              };
+            }
+            const targetId = String(args["_user"] ?? "");
+            const granted = Boolean(args["_granted"] ?? args["_allow"]);
+            const target = store.profiles.find((p) => p.id === targetId);
+            if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+            if (isUserCreator(store, target.id)) {
+              throw { code: "P0001", message: "O Creator já possui acesso permanente ao Estúdio." };
+            }
+            const extra = parseExtraData(target.extra_data);
+            target.extra_data = { ...extra, studio_access: granted };
+            writeAuditLog(
+              store,
+              actor.id,
+              granted ? "Estúdio Liberado para Admin" : "Estúdio Revogado",
+              target.nick,
+              granted
+                ? "Acesso ao Estúdio de Criação concedido pelo Creator."
+                : "Acesso ao Estúdio de Criação removido pelo Creator.",
+            );
+            saveStore(store);
+            return { data: granted, error: null };
+          }
+          case "studio_create_item": {
+            const actor = getCurrentProfile(store);
+            const actorRoles = store.user_roles
+              .filter((r) => r.user_id === actor.id)
+              .map((r) => r.role);
+            if (
+              !canUserAccessStudio(
+                actor.roblox_id,
+                actor.nick,
+                actor.rank,
+                actor.extra_data,
+                actorRoles,
+              )
+            ) {
+              throw {
+                code: "P0001",
+                message:
+                  "Acesso negado: apenas o Creator ou administradores autorizados podem usar o Estúdio.",
+              };
+            }
+
+            const kind = String(args["_kind"] ?? "banner") as StudioItemKind;
+            const validKinds: StudioItemKind[] = [
+              "rank",
+              "division",
+              "frame",
+              "banner",
+              "tag",
+              "nick_effect",
+            ];
+            if (!validKinds.includes(kind)) {
+              throw { code: "P0001", message: "Categoria de criação inválida." };
+            }
+
+            const name = String(args["_name"] ?? "")
+              .trim()
+              .slice(0, 48);
+            const shortText = String(args["_short_text"] ?? "")
+              .trim()
+              .slice(0, 24);
+            const subtitle = String(args["_subtitle"] ?? "")
+              .trim()
+              .slice(0, 90);
+            if (name.length < 2) {
+              throw { code: "P0001", message: "Informe um nome com pelo menos 2 caracteres." };
+            }
+
+            const destination = String(args["_destination"] ?? "coin_shop") as StudioDestination;
+            const validDests: StudioDestination[] = [
+              "inventory_creator",
+              "coin_shop",
+              "limited_shop",
+              "real_money",
+            ];
+            if (!validDests.includes(destination)) {
+              throw { code: "P0001", message: "Destino de publicação inválido." };
+            }
+
+            const innerColor = String(args["_inner_color"] ?? "dourado") as StudioColorId;
+            const innerCustomHex = args["_inner_custom_hex"]
+              ? String(args["_inner_custom_hex"]).trim()
+              : null;
+            const borderColor = String(args["_border_color"] ?? "preto") as StudioColorId;
+            const borderCustomHex = args["_border_custom_hex"]
+              ? String(args["_border_custom_hex"]).trim()
+              : null;
+            const imageUrl = sanitizeStudioImageUrl(
+              args["_image_url"] ? String(args["_image_url"]) : null,
+            );
+            const nickTextStyle = String(
+              args["_nick_text_style"] ?? "solid",
+            ) as StudioNickTextStyle;
+            const nickLetterColors = Array.isArray(args["_nick_letter_colors"])
+              ? (args["_nick_letter_colors"] as unknown[])
+                  .map((c) => String(c))
+                  .filter((c) => /^#[0-9a-fA-F]{3,6}$/.test(c))
+                  .slice(0, 12)
+              : [];
+            const priceCoins = Math.max(0, Math.floor(Number(args["_price_coins"] ?? 0)));
+            const maxStock = Math.max(1, Math.floor(Number(args["_max_stock"] ?? 5)));
+            const priceCents = Math.max(0, Math.floor(Number(args["_price_cents"] ?? 0)));
+            const rawPaymentUrl = args["_payment_url"] ? String(args["_payment_url"]).trim() : null;
+            const paymentUrl = rawPaymentUrl ? sanitizePaymentUrl(rawPaymentUrl) : null;
+            if (rawPaymentUrl && !paymentUrl) {
+              throw {
+                code: "P0001",
+                message: "Link de pagamento inválido. Use um endereço https:// válido.",
+              };
+            }
+            if (
+              (destination === "coin_shop" || destination === "limited_shop") &&
+              priceCoins <= 0
+            ) {
+              throw { code: "P0001", message: "Defina um preço em moedas maior que zero." };
+            }
+            if (destination === "real_money" && priceCents < 100) {
+              throw { code: "P0001", message: "Defina um valor em reais (mínimo R$ 1,00)." };
+            }
+
+            const draft: StudioApprovalRequest["draft"] = {
+              kind,
+              name,
+              shortText: shortText || name.slice(0, 16),
+              subtitle,
+              innerColor,
+              innerCustomHex,
+              borderColor,
+              borderCustomHex,
+              imageUrl,
+              nickTextStyle,
+              nickLetterColors,
+              destination,
+              priceCoins,
+              maxStock,
+              priceCents,
+              paymentUrl,
+            };
+
+            const actorIsCreator = isUserCreator(store, actor.id);
+            const protectedCheck = detectProtectedStudioNames([name, shortText, subtitle]);
+            if (protectedCheck.isProtected && !actorIsCreator) {
+              const reqId = makeUuid();
+              const now = new Date().toISOString();
+              const requestObj: StudioApprovalRequest = {
+                id: reqId,
+                matchedTerms: protectedCheck.matchedTerms,
+                requesterId: actor.id,
+                requesterNick: actor.nick,
+                status: "pending",
+                decidedByNick: null,
+                decisionNote: null,
+                decidedAt: null,
+                createdAt: now,
+                draft,
+              };
+              store.avisos_eb.unshift({
+                id: reqId,
+                titulo: name,
+                mensagem: `Solicitação protegida (${protectedCheck.matchedTerms.join(", ")})`,
+                categoria: "studio",
+                autor_nick: actor.nick,
+                criado_em: now,
+                tipo: "studio_approval",
+                dados: requestObj as unknown as NonNullable<Json>,
+              });
+              writeAuditLog(
+                store,
+                actor.id,
+                "Solicitação Protegida no Estúdio",
+                name,
+                `Bloqueado automaticamente (${protectedCheck.matchedTerms.join(", ")}) — aguardando Creator.`,
+              );
+              saveStore(store);
+              return {
+                data: {
+                  status: "pending_approval",
+                  requestId: reqId,
+                  matchedTerms: protectedCheck.matchedTerms,
+                },
+                error: null,
+              };
+            }
+
+            const published = publishStudioItemToStore(
+              store,
+              draft,
+              actor,
+              protectedCheck.isProtected,
+            );
+            saveStore(store);
+            return {
+              data: { status: "published", itemId: published.id },
+              error: null,
+            };
+          }
+          case "studio_decide_approval": {
+            const actor = getCurrentProfile(store);
+            if (!isUserCreator(store, actor.id)) {
+              throw {
+                code: "P0001",
+                message: "Apenas o Creator (rip_zio850) pode aprovar ou recusar nomes protegidos.",
+              };
+            }
+            const reqId = String(args["_id"] ?? args["_approval_id"] ?? "");
+            const approve = Boolean(args["_approve"]);
+            const note = String(args["_note"] ?? "")
+              .trim()
+              .slice(0, 140);
+            const row = store.avisos_eb.find((a) => a.id === reqId && a.tipo === "studio_approval");
+            if (!row) throw { code: "P0001", message: "Solicitação não encontrada." };
+            const reqData = row.dados as unknown as StudioApprovalRequest;
+            if (reqData.status !== "pending") {
+              throw { code: "P0001", message: "Esta solicitação já foi decidida." };
+            }
+            const now = new Date().toISOString();
+            let publishedId: string | null = null;
+            if (approve) {
+              const requester = store.profiles.find((p) => p.id === reqData.requesterId) ?? actor;
+              const published = publishStudioItemToStore(store, reqData.draft, requester, true);
+              publishedId = published.id;
+            }
+            row.dados = {
+              ...reqData,
+              status: approve ? "approved" : "rejected",
+              decidedByNick: actor.nick,
+              decisionNote: note || null,
+              decidedAt: now,
+            } as unknown as NonNullable<Json>;
+            writeAuditLog(
+              store,
+              actor.id,
+              approve ? "Estúdio: Nome Protegido Aprovado" : "Estúdio: Nome Protegido Recusado",
+              reqData.draft.name,
+              `Solicitante @${reqData.requesterNick}${note ? ` · ${note}` : ""}`,
+            );
+            saveStore(store);
+            return {
+              data: { status: approve ? "approved" : "rejected", itemId: publishedId },
+              error: null,
+            };
+          }
+          case "studio_delete_item": {
+            const actor = getCurrentProfile(store);
+            const actorIsCreator = isUserCreator(store, actor.id);
+            const actorRoles = store.user_roles
+              .filter((r) => r.user_id === actor.id)
+              .map((r) => r.role);
+            if (
+              !canUserAccessStudio(
+                actor.roblox_id,
+                actor.nick,
+                actor.rank,
+                actor.extra_data,
+                actorRoles,
+              )
+            ) {
+              throw { code: "P0001", message: "Sem permissão para remover itens do Estúdio." };
+            }
+            const itemId = String(args["_id"] ?? "");
+            const row = store.avisos_eb.find((a) => a.id === itemId && a.tipo === "studio_item");
+            if (!row) throw { code: "P0001", message: "Item do Estúdio não encontrado." };
+            const st = row.dados as unknown as StudioItem;
+            if (
+              !actorIsCreator &&
+              (st.destination === "inventory_creator" ||
+                st.protectedApproved ||
+                st.createdById !== actor.id)
+            ) {
+              throw {
+                code: "P0001",
+                message: "Apenas o Creator pode excluir itens protegidos ou criados por outros.",
+              };
+            }
+            store.avisos_eb = store.avisos_eb.filter(
+              (a) => !(a.id === itemId && a.tipo === "studio_item"),
+            );
+            store.shop_items = store.shop_items.filter((s) => s.id !== itemId);
+            if (st.vipProductId) {
+              store.vip_products = store.vip_products.filter((v) => v.id !== st.vipProductId);
+            }
+            removeStudioItemFromRegistry(itemId);
+            writeAuditLog(
+              store,
+              actor.id,
+              "Item do Estúdio Removido",
+              st.name,
+              `Categoria: ${st.kind}`,
             );
             saveStore(store);
             return { data: null, error: null };

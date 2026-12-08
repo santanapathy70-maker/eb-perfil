@@ -1,4 +1,5 @@
 // Divisões, Armas, Tropas, Departamentos, Comandos Regionais e Divisões Especiais/Limitadas do EB Emperor.
+import { getStudioItem, type StudioItem } from "./studio";
 const ARMA = "--division-arma";
 const SERVICO = "--division-servico";
 const TERRENO = "--division-terreno";
@@ -18,6 +19,7 @@ export type DivisionDef = {
   glowClass?: string;
   icon?: string;
   limited?: boolean;
+  studioItem?: StudioItem;
 };
 
 export const DIVISIONS: readonly DivisionDef[] = [
@@ -499,14 +501,28 @@ export function specialDivisionByItemId(itemId: string | null | undefined): Divi
 
 export function divisionInfo(code: string | null | undefined) {
   if (!code) return NO_DIVISION;
-  return (
-    ALL_DIVISIONS.find((d) => d.code === code || d.specialItemId === code) ?? {
-      code,
-      short: code,
-      name: code,
-      colorVar: "--muted-foreground",
-    }
-  );
+  const builtIn = ALL_DIVISIONS.find((d) => d.code === code || d.specialItemId === code);
+  if (builtIn) return builtIn;
+  const st = getStudioItem(code);
+  if (st && st.kind === "division") {
+    return {
+      code: st.rewardValue || st.id,
+      name: st.name,
+      short: st.shortText || st.name,
+      group: "Estúdio de Criação",
+      colorVar: "--primary",
+      glowClass: "studio-badge-anim",
+      rare: true,
+      limited: st.destination === "limited_shop",
+      studioItem: st,
+    } satisfies DivisionDef;
+  }
+  return {
+    code,
+    short: code,
+    name: code,
+    colorVar: "--muted-foreground",
+  };
 }
 
 export function divisionLabel(code: string | null | undefined) {

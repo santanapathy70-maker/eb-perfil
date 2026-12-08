@@ -40,6 +40,7 @@ import {
   TRAINING_STATUS_LABEL,
   cdpProgress,
   isHighOrSpecialRank,
+  rankInfo,
   readMedalsFromExtra,
   readSlotsFromExtra,
   syncTrainingStatusForRank,
@@ -74,7 +75,7 @@ import {
   GROUP_URL,
   PageHeader,
 } from "@/components/brand";
-import { DivisionBadge } from "@/components/division-badge";
+import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { ConfettiBurst } from "@/components/confetti";
@@ -412,12 +413,16 @@ function PainelPage() {
             </p>
             <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <p className="text-base font-semibold text-primary">
-                🎖️{" "}
-                <span className={isHighOrSpecialRank(me.profile.rank) ? "rank-shimmer" : ""}>
-                  {displayRank}
-                </span>
-              </p>
+              {rankInfo(me.profile.rank).studioItem ? (
+                <StudioRankChip rank={me.profile.rank} />
+              ) : (
+                <p className="text-base font-semibold text-primary">
+                  🎖️{" "}
+                  <span className={isHighOrSpecialRank(me.profile.rank) ? "rank-shimmer" : ""}>
+                    {displayRank}
+                  </span>
+                </p>
+              )}
               <DivisionBadge code={me.profile.division} />
               <TagBadge tag={safeTag} />
               {activeSlotObj?.title ? (

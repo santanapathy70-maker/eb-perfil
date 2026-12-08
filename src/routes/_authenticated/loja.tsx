@@ -39,9 +39,10 @@ import {
   isCreatorExclusiveCosmetic,
   nickEffectInfo,
 } from "@/lib/shop";
+import { getStudioItem, type StudioItem } from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
-import { DivisionBadge } from "@/components/division-badge";
+import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { AnimatedRoulette } from "@/components/roulette-wheel";
@@ -60,7 +61,7 @@ import {
 import { cn } from "@/lib/utils";
 
 type LojaTab = "moedas" | "limitada" | "eventos" | "vip" | "roleta";
-type CoinFilter = "all" | "banner" | "frame" | "tag" | "division_special" | "nick_effect";
+type CoinFilter = "all" | "banner" | "frame" | "tag" | "division_special" | "nick_effect" | "rank";
 
 function isLojaTab(v: unknown): v is LojaTab {
   return v === "moedas" || v === "limitada" || v === "eventos" || v === "vip" || v === "roleta";
@@ -200,11 +201,12 @@ function DiscountBanner({ pct }: { pct: number }) {
 
 const COIN_FILTERS: ReadonlyArray<{ id: CoinFilter; label: string }> = [
   { id: "all", label: "Todos" },
-  { id: "banner", label: "🖼️ Banners (20)" },
+  { id: "banner", label: "🖼️ Banners" },
   { id: "frame", label: "✨ Molduras" },
   { id: "tag", label: "🏷️ Tags" },
-  { id: "division_special", label: "🛡️ Divisões (10)" },
-  { id: "nick_effect", label: "🎨 Nicks (5)" },
+  { id: "division_special", label: "🛡️ Divisões" },
+  { id: "nick_effect", label: "🎨 Nicks" },
+  { id: "rank", label: "🎖️ Patentes" },
 ];
 
 function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
@@ -271,9 +273,14 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
   const tagItems = shop.items.filter(
     (item) => item.kind === "tag" && !isCreatorExclusiveCosmetic(item.id),
   );
-  const specialDivItems = shop.items.filter((item) => item.kind === "division_special");
+  const specialDivItems = shop.items.filter(
+    (item) => item.kind === "division_special" || item.kind === "division",
+  );
   const nickEffectItems = shop.items.filter(
     (item) => item.kind === "nick_effect" && !isCreatorExclusiveCosmetic(item.id),
+  );
+  const studioRankItems = shop.items.filter(
+    (item) => item.kind === "rank" && !isCreatorExclusiveCosmetic(item.id),
   );
 
   const showSection = (k: Exclude<CoinFilter, "all">) => filter === "all" || filter === k;
@@ -537,7 +544,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
         </section>
       ) : null}
 
-      {/* 10 Divisões Especiais da Loja */}
+      {/* Divisões Especiais e do Estúdio */}
       {showSection("division_special") ? (
         <section className="animate-cascade mb-6">
           <h2 className={`${SECTION_TITLE} mb-3`}>
@@ -546,8 +553,11 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
           <ul className="grid gap-3 md:grid-cols-2">
             {specialDivItems.map((item) => {
               const divDef = specialDivisionByItemId(item.id);
-              const owned = shop.owned.includes(item.id);
-              const equipped = Boolean(divDef && equippedSpecialDivision === divDef.code);
+              const studioDiv = !divDef ? getStudioItem(item.id) : null;
+              const divCode = divDef?.code ?? studioDiv?.rewardValue ?? item.id;
+              const owned = shop.owned.includes(item.id) || shop.owned.includes(divCode);
+              const equipped =
+                equippedSpecialDivision === divCode || me.profile.division === divCode;
               const cost = discounted(item.price, pct);
               return (
                 <li
@@ -555,7 +565,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                   className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-card p-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    {divDef ? <DivisionBadge code={divDef.code} /> : null}
+                    <DivisionBadge code={divCode} studioOverride={studioDiv} />
                     {owned ? (
                       <span className="text-xs font-semibold text-primary">
                         {equipped ? "Equipada no Slot" : "Desbloqueada"}
@@ -569,7 +579,9 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                     )}
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate font-semibold text-sm">{divDef?.name ?? item.name}</p>
+                    <p className="truncate font-semibold text-sm">
+                      {divDef?.name ?? studioDiv?.name ?? item.name}
+                    </p>
                     {owned ? (
                       <Button
                         size="sm"
@@ -577,7 +589,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                         disabled={busy}
                         onClick={() =>
                           equip.mutate({
-                            kind: "division_special",
+                            kind: studioDiv ? "division" : "division_special",
                             item: equipped ? null : item.id,
                           })
                         }
@@ -601,7 +613,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
         </section>
       ) : null}
 
-      {/* 5 Efeitos Animados de Nick */}
+      {/* Efeitos Animados de Nick */}
       {showSection("nick_effect") ? (
         <section className="animate-cascade mb-6">
           <h2 className={`${SECTION_TITLE} mb-3`}>
@@ -670,6 +682,74 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
           </ul>
         </section>
       ) : null}
+
+      {/* Patentes Personalizadas do Estúdio */}
+      {showSection("rank") && studioRankItems.length > 0 ? (
+        <section className="animate-cascade mb-6">
+          <h2 className={`${SECTION_TITLE} mb-3`}>
+            🎖️ Patentes do Estúdio ({studioRankItems.length})
+          </h2>
+          <ul className="grid gap-3 md:grid-cols-2">
+            {studioRankItems.map((item) => {
+              const st = getStudioItem(item.id);
+              const rankName = st?.rewardValue || item.name;
+              const owned = shop.owned.includes(item.id) || shop.owned.includes(rankName);
+              const equipped = me.profile.rank === rankName;
+              const cost = discounted(item.price, pct);
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-card p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <StudioRankChip rank={rankName} studioOverride={st} />
+                    {owned ? (
+                      <span className="text-xs font-semibold text-primary">
+                        {equipped ? "Equipada no Slot" : "Desbloqueada"}
+                      </span>
+                    ) : (
+                      <Price
+                        full={item.price}
+                        final={cost}
+                        format={(n) => `${formatCompactCoins(n)} coins`}
+                      />
+                    )}
+                  </div>
+                  {st?.subtitle ? (
+                    <p className="text-xs text-muted-foreground">{st.subtitle}</p>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold">{item.name}</span>
+                    {owned ? (
+                      <Button
+                        size="sm"
+                        variant={equipped ? "outline" : "secondary"}
+                        disabled={busy}
+                        onClick={() =>
+                          equip.mutate({
+                            kind: "rank",
+                            item: equipped ? null : rankName,
+                          })
+                        }
+                      >
+                        {equipped ? "Desequipar" : "Equipar"}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        disabled={busy || me.profile.coins < cost}
+                        onClick={() => buy.mutate(item.id)}
+                      >
+                        Comprar
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
     </>
   );
 }
@@ -684,6 +764,34 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
     },
   );
 
+  type LimitedDisplayItem = {
+    id: string;
+    kind: "banner" | "frame" | "tag" | "nick_effect" | "rank" | "division";
+    name: string;
+    description: string;
+    priceCoins: number;
+    maxStock: number;
+    rewardValue: string;
+    tierLabel: string;
+    studioItem?: StudioItem;
+  };
+
+  const studioLimited: LimitedDisplayItem[] = shop.studioItems
+    .filter((st) => st.destination === "limited_shop")
+    .map((st) => ({
+      id: st.id,
+      kind: st.kind,
+      name: st.name,
+      description: st.subtitle || `Criação Exclusiva por @${st.createdByNick}`,
+      priceCoins: st.priceCoins,
+      maxStock: st.maxStock,
+      rewardValue: st.rewardValue || st.id,
+      tierLabel: "Estúdio Limitado",
+      studioItem: st,
+    }));
+
+  const combinedLimited: LimitedDisplayItem[] = [...LIMITED_SHOP_ITEMS, ...studioLimited];
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-4">
@@ -692,13 +800,13 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
           Only)
         </p>
         <p className="mt-1 text-xs text-foreground/90">
-          Edições limitadas com estoque global contado (500B até 10T Coins). Quando o estoque
-          acabar, o item fecha para novos compradores!
+          Edições limitadas com estoque global contado (incluindo criações limitadas do Estúdio).
+          Quando o estoque acabar, o item fecha para novos compradores!
         </p>
       </div>
 
       <ul className="grid gap-3 md:grid-cols-2">
-        {LIMITED_SHOP_ITEMS.map((item) => {
+        {combinedLimited.map((item) => {
           const claimedCount = shop.limitedClaims[item.id] ?? 0;
           const remaining = Math.max(0, item.maxStock - claimedCount);
           const alreadyOwned = shop.owned.includes(item.id);
@@ -726,21 +834,46 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
                 </div>
 
                 {item.kind === "banner" ? (
-                  <ProfileBanner bannerId={item.rewardValue} previewLabel="Edição Limitada" />
+                  <ProfileBanner
+                    bannerId={item.rewardValue}
+                    studioOverride={item.studioItem ?? null}
+                    previewLabel="Edição Limitada"
+                  />
                 ) : item.kind === "frame" ? (
                   <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/60 p-2.5">
                     <MemberAvatar
                       robloxId={me.profile.roblox_id}
                       frame={item.rewardValue}
+                      studioFrameOverride={item.studioItem ?? null}
                       className="size-14"
                     />
                     <span className="text-xs text-muted-foreground">
                       Prévia da moldura no seu avatar
                     </span>
                   </div>
+                ) : item.kind === "tag" ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-border/80 bg-background/60 p-2.5">
+                    <TagBadge tag={item.rewardValue} studioTagOverride={item.studioItem ?? null} />
+                  </div>
+                ) : item.kind === "nick_effect" ? (
+                  <div className="rounded-lg border border-border/80 bg-background/60 p-2.5 font-display text-xl font-bold">
+                    <NickDisplay
+                      name={me.profile.war_name ?? me.profile.nick}
+                      effectId={item.rewardValue}
+                      studioEffectOverride={item.studioItem ?? null}
+                    />
+                  </div>
                 ) : item.kind === "division" ? (
                   <div className="flex items-center gap-2 rounded-lg border border-border/80 bg-background/60 p-2.5">
-                    <DivisionBadge code={item.rewardValue} showFullName />
+                    <DivisionBadge
+                      code={item.rewardValue}
+                      studioOverride={item.studioItem ?? null}
+                      showFullName
+                    />
+                  </div>
+                ) : item.studioItem ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-background/70 p-3">
+                    <StudioRankChip rank={item.rewardValue} studioOverride={item.studioItem} />
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-background/70 p-3">
@@ -899,29 +1032,101 @@ function VipShop({ me, shop }: { me: Me; shop: Shop }) {
       </section>
 
       <ul className="grid gap-3 md:grid-cols-2">
-        {shop.products.map((product) => (
-          <li
-            key={product.id}
-            className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4"
-          >
-            <div className="min-w-0">
-              <p className="truncate font-display text-xl font-bold uppercase tracking-wide">
-                {product.name}
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">{product.description}</p>
-              <p className="mt-2 text-base">
-                <Price
-                  full={product.price_cents}
-                  final={discounted(product.price_cents, pct)}
-                  format={formatBRL}
-                />
-              </p>
-            </div>
-            <Button className="btn-glow w-full font-semibold" onClick={() => setBuying(product)}>
-              Comprar via Pix
-            </Button>
-          </li>
-        ))}
+        {shop.products.map((product) => {
+          const studioMatch =
+            product.kind === "studio_real_money"
+              ? shop.studioItems.find(
+                  (st) => st.vipProductId === product.id || `vip_${st.id}` === product.id,
+                )
+              : undefined;
+          const alreadyOwned = studioMatch ? shop.owned.includes(studioMatch.id) : false;
+
+          return (
+            <li
+              key={product.id}
+              className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4"
+            >
+              <div className="min-w-0 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate font-display text-xl font-bold uppercase tracking-wide">
+                    {product.name}
+                  </p>
+                  {studioMatch ? (
+                    <span className="shrink-0 rounded bg-amber-500/15 px-2 py-0.5 text-[0.65rem] font-bold uppercase text-amber-300">
+                      Estúdio
+                    </span>
+                  ) : null}
+                </div>
+
+                {studioMatch ? (
+                  <div className="rounded-lg border border-border/70 bg-background/60 p-2.5">
+                    {studioMatch.kind === "banner" ? (
+                      <ProfileBanner
+                        bannerId={studioMatch.id}
+                        studioOverride={studioMatch}
+                        compact
+                      />
+                    ) : studioMatch.kind === "frame" ? (
+                      <MemberAvatar
+                        robloxId={me.profile.roblox_id}
+                        frame={studioMatch.id}
+                        studioFrameOverride={studioMatch}
+                        className="size-14"
+                      />
+                    ) : studioMatch.kind === "tag" ? (
+                      <TagBadge tag={studioMatch.id} studioTagOverride={studioMatch} />
+                    ) : studioMatch.kind === "nick_effect" ? (
+                      <NickDisplay
+                        name={me.profile.war_name ?? me.profile.nick}
+                        effectId={studioMatch.id}
+                        studioEffectOverride={studioMatch}
+                        className="font-display text-xl font-bold"
+                      />
+                    ) : studioMatch.kind === "division" ? (
+                      <DivisionBadge
+                        code={studioMatch.rewardValue}
+                        studioOverride={studioMatch}
+                        showFullName
+                      />
+                    ) : (
+                      <StudioRankChip rank={studioMatch.rewardValue} studioOverride={studioMatch} />
+                    )}
+                  </div>
+                ) : null}
+
+                <p className="text-sm text-muted-foreground">{product.description}</p>
+                <p className="text-base">
+                  <Price
+                    full={product.price_cents}
+                    final={discounted(product.price_cents, pct)}
+                    format={formatBRL}
+                  />
+                </p>
+              </div>
+              <div className="flex flex-col gap-2">
+                {studioMatch?.paymentUrl ? (
+                  <Button asChild variant="secondary" className="w-full font-semibold">
+                    <a href={studioMatch.paymentUrl} target="_blank" rel="noopener noreferrer">
+                      Pagar via Link Externo <ExternalLink className="size-3.5" />
+                    </a>
+                  </Button>
+                ) : null}
+                <Button
+                  className="btn-glow w-full font-semibold"
+                  variant={alreadyOwned ? "outline" : "default"}
+                  disabled={alreadyOwned}
+                  onClick={() => setBuying(product)}
+                >
+                  {alreadyOwned
+                    ? "Já Adquirido no Inventário"
+                    : studioMatch?.paymentUrl
+                      ? "Enviar Comprovante (Pix/Link)"
+                      : "Comprar via Pix"}
+                </Button>
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
       {/* Game Passes Oficiais do Roblox */}

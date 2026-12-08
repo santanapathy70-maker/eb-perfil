@@ -32,6 +32,7 @@ import {
   SLOT_PIX_CENTS,
   TRAINING_STATUS_LABEL,
   isHighOrSpecialRank,
+  rankInfo,
   readMedalsFromExtra,
   readSlotCosmetics,
   readSlotsFromExtra,
@@ -47,18 +48,20 @@ import {
   SECRET_BANNER_ID,
   SUPREME_CREATOR_BANNER_ID,
   actionError,
+  bannerInfo,
   formatBRL,
   hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
   isCreatorExclusiveCosmetic,
   nickEffectInfo,
+  tagInfo,
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { newDiscordCode, normalizeDiscord, syncedDiscordRole } from "@/lib/discord";
 import { GROUP_ID, GROUP_NAME, GROUP_URL, PageHeader } from "@/components/brand";
-import { DivisionBadge } from "@/components/division-badge";
+import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { PromotionList } from "@/components/promotion-list";
 import { AccountVerificationDialog } from "@/components/account-verification-dialog";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
@@ -191,9 +194,13 @@ function PerfilPage() {
     [
       `Patente Ativa (Slot ${activeSlot})`,
       <span key="rank" className="inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-        <span className={highRank ? "rank-shimmer font-bold text-primary" : ""}>
-          {me.profile.rank}
-        </span>
+        {rankInfo(me.profile.rank).studioItem ? (
+          <StudioRankChip rank={me.profile.rank} />
+        ) : (
+          <span className={highRank ? "rank-shimmer font-bold text-primary" : ""}>
+            {me.profile.rank}
+          </span>
+        )}
         <DivisionBadge code={me.profile.division} />
       </span>,
     ],
@@ -224,38 +231,68 @@ function PerfilPage() {
     slots,
     shop.owned,
   );
-  const availableBanners = ALL_BANNERS_LIST.filter((b) => {
-    if (b.id === SUPREME_CREATOR_BANNER_ID) return isCreator;
-    if (b.id === SECRET_BANNER_ID) return canSeeZioSecret;
-    return shop.owned.includes(b.id);
-  });
-  const availableTags = ALL_TAGS_LIST.filter((t) => {
-    if (isCreatorExclusiveCosmetic(t.id)) return isCreator;
-    if (shop.owned.includes(t.id)) return true;
-    if (t.id === "tag_creator" && isCreator) return true;
-    if (
-      t.id === "tag_subcreator" &&
-      (me.profile.rank === "Sub-Creator" || slots.some((s) => s.rank === "Sub-Creator"))
-    )
-      return true;
-    if (
-      t.id === "tag_ziocompany" &&
-      (me.profile.rank === "Zio Company" || slots.some((s) => s.rank === "Zio Company"))
-    )
-      return true;
-    if (t.id === "tag_headadmin" && me.profile.rank === "HeadAdmin") return true;
-    if (t.id === "tag_vip" && vipActive) return true;
-    if (t.id === "tag_instrutor" && me.isInstructor) return true;
-    return false;
-  });
+  const ownsStudio = (st: { id: string; rewardValue: string; destination: string }) =>
+    (st.destination === "inventory_creator" && isCreator) ||
+    shop.owned.includes(st.id) ||
+    (st.rewardValue ? shop.owned.includes(st.rewardValue) : false);
+
+  const availableBanners = [
+    ...ALL_BANNERS_LIST.filter((b) => {
+      if (b.id === SUPREME_CREATOR_BANNER_ID) return isCreator;
+      if (b.id === SECRET_BANNER_ID) return canSeeZioSecret;
+      return shop.owned.includes(b.id);
+    }),
+    ...shop.studioItems
+      .filter((s) => s.kind === "banner" && ownsStudio(s))
+      .map((s) => bannerInfo(s.id))
+      .filter((b): b is NonNullable<typeof b> => Boolean(b)),
+  ];
+  const availableTags = [
+    ...ALL_TAGS_LIST.filter((t) => {
+      if (isCreatorExclusiveCosmetic(t.id)) return isCreator;
+      if (shop.owned.includes(t.id)) return true;
+      if (t.id === "tag_creator" && isCreator) return true;
+      if (
+        t.id === "tag_subcreator" &&
+        (me.profile.rank === "Sub-Creator" || slots.some((s) => s.rank === "Sub-Creator"))
+      )
+        return true;
+      if (
+        t.id === "tag_ziocompany" &&
+        (me.profile.rank === "Zio Company" || slots.some((s) => s.rank === "Zio Company"))
+      )
+        return true;
+      if (t.id === "tag_headadmin" && me.profile.rank === "HeadAdmin") return true;
+      if (t.id === "tag_vip" && vipActive) return true;
+      if (t.id === "tag_instrutor" && me.isInstructor) return true;
+      return false;
+    }),
+    ...shop.studioItems
+      .filter((s) => s.kind === "tag" && ownsStudio(s))
+      .map((s) => tagInfo(s.id))
+      .filter((t): t is NonNullable<typeof t> => Boolean(t)),
+  ];
 
   const availableNickEffects = [
     ...(isCreator ? [CREATOR_PRISMATIC_NICK] : []),
     ...NICK_EFFECTS.filter((n) => shop.owned.includes(n.id)),
+    ...shop.studioItems
+      .filter((s) => s.kind === "nick_effect" && ownsStudio(s))
+      .map((s) => nickEffectInfo(s.id))
+      .filter((n): n is NonNullable<typeof n> => Boolean(n)),
   ];
-  const availableSpecialDivisions = SPECIAL_SHOP_DIVISIONS.filter(
-    (d) => d.specialItemId && shop.owned.includes(d.specialItemId),
-  );
+  const availableSpecialDivisions = [
+    ...SPECIAL_SHOP_DIVISIONS.filter(
+      (d) => d.specialItemId && shop.owned.includes(d.specialItemId),
+    ),
+    ...shop.studioItems
+      .filter((s) => s.kind === "division" && ownsStudio(s))
+      .map((s) => ({
+        code: s.rewardValue,
+        name: s.name,
+        specialItemId: s.id,
+      })),
+  ];
   const safeBanner =
     extra.equipped_banner && isCreatorExclusiveCosmetic(extra.equipped_banner) && !isCreator
       ? null
@@ -419,7 +456,11 @@ function PerfilPage() {
                       ) : null}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <p className="font-semibold text-primary">🎖️ {s.rank}</p>
+                      {rankInfo(s.rank).studioItem ? (
+                        <StudioRankChip rank={s.rank} />
+                      ) : (
+                        <p className="font-semibold text-primary">🎖️ {s.rank}</p>
+                      )}
                       <DivisionBadge code={cosmetics.specialDivision ?? s.division} />
                       <TagBadge
                         tag={

@@ -1595,11 +1595,157 @@
   .nick-effect-fogo,
   .nick-effect-neon-azul,
   .nick-effect-rgb,
-  .nick-effect-roxo-cosmico {
+  .nick-effect-roxo-cosmico,
+  .studio-nick-gold,
+  .studio-nick-prismatic {
     background-image: none;
     color: inherit;
     -webkit-background-clip: border-box;
     background-clip: border-box;
+  }
+  .studio-banner-anim,
+  .studio-frame-spin,
+  .studio-tag-anim,
+  .studio-badge-anim,
+  .studio-nick-neon,
+  .studio-nick-gold,
+  .studio-nick-prismatic,
+  .studio-nick-split-char {
+    animation: none;
+  }
+}
+
+/* =========================================================================
+ * Estúdio de Criação — Animações Automáticas Inteligentes (GPU/CSS)
+ * ========================================================================= */
+.studio-banner-anim {
+  background-size: 260% 260%;
+  box-shadow:
+    0 0 22px -2px var(--studio-glow, rgba(234, 179, 8, 0.55)),
+    inset 0 0 22px -6px var(--studio-inner-glow, rgba(234, 179, 8, 0.35));
+  animation: banner-gradient-flow 5.2s ease infinite;
+}
+
+.studio-frame-wrap {
+  position: relative;
+  padding: 5px;
+  border-radius: 1.1rem;
+  box-shadow: 0 0 22px -2px var(--studio-glow, rgba(234, 179, 8, 0.7));
+}
+.studio-frame-spin {
+  position: absolute;
+  inset: -2px;
+  border-radius: 1.25rem;
+  animation: aura-spin 3.2s linear infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+.studio-frame-inner-ring {
+  position: absolute;
+  inset: 2px;
+  border-radius: 1rem;
+  background: var(--studio-inner-deep, #141c11);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.studio-tag-anim {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    0 0 14px -1px var(--studio-glow, rgba(234, 179, 8, 0.65)),
+    inset 0 0 10px -3px var(--studio-inner-glow, rgba(234, 179, 8, 0.45));
+  animation: studio-pulse-brightness 2.2s ease-in-out infinite;
+}
+
+.studio-badge-anim {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 14px -2px var(--studio-glow, rgba(234, 179, 8, 0.65));
+  animation: studio-pulse-brightness 2.5s ease-in-out infinite;
+}
+
+@keyframes studio-pulse-brightness {
+  0%,
+  100% {
+    filter: brightness(1);
+    transform: translateZ(0) scale(1);
+  }
+  50% {
+    filter: brightness(1.18);
+    transform: translateZ(0) scale(1.02);
+  }
+}
+
+.studio-nick-solid {
+  color: var(--studio-inner-bright, #fef08a);
+  text-shadow:
+    0 0 8px var(--studio-glow, rgba(234, 179, 8, 0.7)),
+    0 0 16px var(--studio-inner-glow, rgba(234, 179, 8, 0.45));
+  animation: studio-pulse-brightness 2.3s ease-in-out infinite;
+}
+
+.studio-nick-neon {
+  color: var(--studio-inner-bright, #67e8f9);
+  text-shadow:
+    0 0 6px var(--studio-inner, #06b6d4),
+    0 0 14px var(--studio-glow, rgba(6, 182, 212, 0.85)),
+    0 0 24px var(--studio-border, #3b82f6);
+  animation: studio-pulse-brightness 1.9s ease-in-out infinite;
+}
+
+.studio-nick-gold {
+  background-image: linear-gradient(
+    110deg,
+    #ca8a04 0%,
+    #fef08a 42%,
+    var(--studio-border-bright, #fde047) 55%,
+    #a16207 78%,
+    #fef9c3 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 9px rgba(234, 179, 8, 0.72));
+  animation: metallic-sweep 2.6s linear infinite;
+}
+
+.studio-nick-prismatic {
+  background-image: linear-gradient(
+    90deg,
+    #ff5c77,
+    #ffb703,
+    #4ade80,
+    #38bdf8,
+    #a78bfa,
+    #f472b6,
+    #ff5c77
+  );
+  background-size: 320% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 9px rgba(168, 85, 247, 0.65));
+  animation: metallic-sweep 2.4s linear infinite;
+}
+
+.studio-nick-split-char {
+  display: inline-block;
+  font-weight: 800;
+  animation: studio-char-float 2.4s ease-in-out infinite;
+  animation-delay: calc(var(--char-i, 0) * 90ms);
+}
+
+@keyframes studio-char-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    filter: brightness(1);
+  }
+  50% {
+    transform: translateY(-1.5px);
+    filter: brightness(1.22);
   }
 }
 

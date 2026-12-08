@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
@@ -9,6 +9,7 @@ import {
   Download,
   Image as ImageIcon,
   Lock,
+  Palette,
   Paperclip,
   Send,
   ShieldAlert,
@@ -20,11 +21,10 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { askAdminAi } from "@/lib/ai.functions";
 import type { AdminAttachment } from "@/lib/ai.server";
-import type { EventShopRewardType, TicketStatus } from "@/lib/app-types";
-import { DIVISIONS } from "@/lib/divisions";
+import { parseExtraData, type EventShopRewardType, type TicketStatus } from "@/lib/app-types";
+import { DIVISIONS, divisionInfo } from "@/lib/divisions";
 import { CREATOR_ROBLOX_ID, TRAINING_STATUS_LABEL, grantableRanks } from "@/lib/ranks";
-import { adminQuery, meQuery, rpcCall, type AdminData, type Me } from "@/lib/queries";
-import { divisionInfo } from "@/lib/divisions";
+import { adminQuery, meQuery, rpcCall, studioQuery, type AdminData, type Me } from "@/lib/queries";
 import { formatCompactCoins, formatDate, formatDateTime } from "@/lib/format";
 import {
   ALL_BANNERS_LIST,
@@ -73,6 +73,9 @@ const SELECT_CLASS =
 function AdminPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data, isPending, isError } = useQuery({ ...adminQuery, enabled: me.isAdmin });
+  const { data: studioData } = useQuery({ ...studioQuery, enabled: me.isCreator });
+  const pendingStudioApprovals =
+    studioData?.approvals.filter((a) => a.status === "pending").length ?? 0;
 
   if (!me.isAdmin) {
     return (
@@ -89,6 +92,22 @@ function AdminPage() {
         title="🏦 Painel Admin & Cofre"
         subtitle="Cofre Pix, Loja de Eventos, Suporte, Membros, Auditoria Anti-Admin Abuser e IA Admin."
       />
+      {me.isCreator && pendingStudioApprovals > 0 ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          <span className="font-semibold">
+            👑 Existem {pendingStudioApprovals}{" "}
+            {pendingStudioApprovals === 1
+              ? "criação com nome protegido aguardando sua aprovação"
+              : "criações com nome protegido aguardando sua aprovação"}{" "}
+            no Estúdio.
+          </span>
+          <Button asChild size="sm" variant="secondary">
+            <Link to="/estudio">
+              <Palette className="size-3.5" /> Abrir Estúdio
+            </Link>
+          </Button>
+        </div>
+      ) : null}
       {isPending ? (
         <p className="text-sm text-muted-foreground">Carregando…</p>
       ) : isError ? (
@@ -767,6 +786,23 @@ function Members({ me, data }: { me: Me; data: AdminData }) {
       ),
     { refresh: ["admin", "me", "members"], success: () => "Status de treino atualizado!" },
   );
+  const toggleStudioAccess = useAction(
+    async ({ user, allow }: { user: string; allow: boolean }) => {
+      await rpcCall(
+        "studio_grant_access",
+        { _user: user, _granted: allow },
+        "Não foi possível alterar a permissão do Estúdio.",
+      );
+      return allow;
+    },
+    {
+      refresh: ["admin", "me", "members"],
+      success: (allowed) =>
+        allowed
+          ? "🎨 Acesso ao Estúdio de Criação concedido!"
+          : "Acesso ao Estúdio de Criação revogado.",
+    },
+  );
 
   const busy =
     clearCdp.isPending ||
@@ -774,7 +810,8 @@ function Members({ me, data }: { me: Me; data: AdminData }) {
     setAdmin.isPending ||
     giveCoins.isPending ||
     giveMedal.isPending ||
-    setTraining.isPending;
+    setTraining.isPending ||
+    toggleStudioAccess.isPending;
 
   const term = search.trim().toLowerCase();
   const shown = data.members.filter((m) => m.nick.toLowerCase().includes(term)).slice(0, 30);
@@ -877,14 +914,36 @@ function Members({ me, data }: { me: Me; data: AdminData }) {
                     </Button>
                   ) : null}
                   {me.isCreator && !isCreatorTarget && !m.banned ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => setAdmin.mutate({ user: m.id, admin: m.adminRole === null })}
-                    >
-                      {m.adminRole === "admin" ? "Remover admin" : "Tornar admin"}
-                    </Button>
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => setAdmin.mutate({ user: m.id, admin: m.adminRole === null })}
+                      >
+                        {m.adminRole === "admin" ? "Remover admin" : "Tornar admin"}
+                      </Button>
+                      {m.adminRole === "admin" ? (
+                        <Button
+                          size="sm"
+                          variant={
+                            parseExtraData(m.extra_data).studio_access ? "default" : "outline"
+                          }
+                          disabled={busy}
+                          onClick={() =>
+                            toggleStudioAccess.mutate({
+                              user: m.id,
+                              allow: !parseExtraData(m.extra_data).studio_access,
+                            })
+                          }
+                        >
+                          <Palette className="size-3.5" />
+                          {parseExtraData(m.extra_data).studio_access
+                            ? "Revogar Estúdio"
+                            : "Liberar Estúdio"}
+                        </Button>
+                      ) : null}
+                    </>
                   ) : null}
                 </div>
 

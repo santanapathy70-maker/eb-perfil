@@ -17,6 +17,7 @@ import {
   LogOut,
   Megaphone,
   MessageSquare,
+  Palette,
   PanelLeft,
   ShieldAlert,
   Store,
@@ -84,6 +85,7 @@ const TABS = [
 
 const ADMIN_TAB = { to: "/admin", label: "Admin", icon: Landmark } as const;
 const ZIO_TAB = { to: "/zio", label: "Zio", icon: ShieldAlert } as const;
+const STUDIO_TAB = { to: "/estudio", label: "Estúdio", icon: Palette } as const;
 
 const DISMISSED_ANNOUNCE_KEY = "eb_dismissed_global_announcements_v1";
 const DISMISSED_WARNINGS_KEY = "eb_dismissed_warnings_v1";
@@ -114,11 +116,13 @@ const redeemResult = z.object({ kind: z.enum(["coins", "cdp"]), coins: z.number(
 function SideShortcutLinks({
   isAdmin,
   isZioAccess,
+  hasStudioAccess,
   onOpenCode,
   onNavigate,
 }: {
   isAdmin: boolean;
   isZioAccess: boolean;
+  hasStudioAccess: boolean;
   onOpenCode: () => void;
   onNavigate?: () => void;
 }) {
@@ -228,6 +232,17 @@ function SideShortcutLinks({
           <span>Painel Admin</span>
         </Link>
       ) : null}
+      {hasStudioAccess ? (
+        <Link
+          to="/estudio"
+          onClick={onNavigate}
+          className="flex min-h-11 items-center gap-2.5 rounded-lg border border-amber-400/45 bg-amber-400/10 px-3 py-2 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-400/20"
+          activeProps={{ className: "bg-primary text-primary-foreground" }}
+        >
+          <Palette className="size-4 shrink-0" />
+          <span>Estúdio de Criação</span>
+        </Link>
+      ) : null}
       {isZioAccess ? (
         <Link
           to="/zio"
@@ -315,7 +330,12 @@ function AppLayout() {
   const activeWarning =
     (extra.warnings ?? []).find((w) => !dismissedWarnings.includes(w.id)) ?? null;
 
-  const tabs = [...TABS, ...(me.isAdmin ? [ADMIN_TAB] : []), ...(me.isZioAccess ? [ZIO_TAB] : [])];
+  const tabs = [
+    ...TABS,
+    ...(me.hasStudioAccess ? [STUDIO_TAB] : []),
+    ...(me.isAdmin ? [ADMIN_TAB] : []),
+    ...(me.isZioAccess ? [ZIO_TAB] : []),
+  ];
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-lg md:max-w-5xl lg:max-w-6xl">
@@ -345,6 +365,7 @@ function AppLayout() {
               <SideShortcutLinks
                 isAdmin={me.isAdmin}
                 isZioAccess={me.isZioAccess}
+                hasStudioAccess={me.hasStudioAccess}
                 onOpenCode={() => setQuickCodeOpen(true)}
                 onNavigate={() => setDrawerOpen(false)}
               />
@@ -393,6 +414,15 @@ function AppLayout() {
           >
             <Backpack className="size-3.5 text-primary" /> Inventário
           </Link>
+          {me.hasStudioAccess ? (
+            <Link
+              to="/estudio"
+              className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/12 px-2.5 py-1.5 text-xs font-bold text-amber-300"
+              activeProps={{ className: "bg-primary text-primary-foreground" }}
+            >
+              <Palette className="size-3.5" /> Estúdio
+            </Link>
+          ) : null}
           <button
             type="button"
             onClick={() => setQuickCodeOpen(true)}
@@ -422,6 +452,7 @@ function AppLayout() {
           <SideShortcutLinks
             isAdmin={me.isAdmin}
             isZioAccess={me.isZioAccess}
+            hasStudioAccess={me.hasStudioAccess}
             onOpenCode={() => setQuickCodeOpen(true)}
           />
 

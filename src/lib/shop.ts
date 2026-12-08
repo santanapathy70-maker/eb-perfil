@@ -1,5 +1,6 @@
 import { SPECIAL_SHOP_DIVISIONS } from "./divisions";
 import { CREATOR_NICK, CREATOR_ROBLOX_ID, normalizeRankName } from "./ranks";
+import { getStudioItem, resolveStudioColor, type StudioItem } from "./studio";
 
 // Regras da Loja, das Emperor Coins, VIP Mensal, Roleta, Slots, Loja Limitada e Pix.
 export const PIX_KEY = "santana900biel@gmail.com";
@@ -116,11 +117,19 @@ const FRAME_CLASSES: Record<string, string> = {
   frame_creator_prismatico: "avatar-frame-creator-prismatico",
 };
 
-export const frameClass = (id: string | null | undefined) =>
-  (id && FRAME_CLASSES[id]) || "avatar-frame-none";
+export const frameClass = (id: string | null | undefined) => {
+  if (!id) return "avatar-frame-none";
+  if (FRAME_CLASSES[id]) return FRAME_CLASSES[id];
+  const st = getStudioItem(id);
+  if (st && st.kind === "frame") return "studio-frame-wrap";
+  return "avatar-frame-none";
+};
 
 export function isKnownFrame(id: string | null | undefined): boolean {
-  return Boolean(id && FRAME_CLASSES[id]);
+  if (!id) return false;
+  if (FRAME_CLASSES[id]) return true;
+  const st = getStudioItem(id);
+  return Boolean(st && st.kind === "frame");
 }
 
 export type FrameMeta = {
@@ -130,6 +139,7 @@ export type FrameMeta = {
   limited?: boolean;
   secret?: boolean;
   creatorOnly?: boolean;
+  studioItem?: StudioItem;
 };
 
 const EXTRA_FRAMES_META: Record<string, FrameMeta> = {
@@ -175,6 +185,17 @@ export function frameInfo(id: string | null | undefined): FrameMeta | null {
       tierLabel: seed.price >= 12_000 ? "Supremo" : seed.price >= 4_500 ? "Animada" : "Clássica",
     };
   }
+  const st = getStudioItem(id);
+  if (st && st.kind === "frame") {
+    return {
+      id: st.id,
+      name: st.name,
+      tierLabel: st.destination === "limited_shop" ? "Limitado · Estúdio" : "Estúdio",
+      limited: st.destination === "limited_shop",
+      creatorOnly: st.destination === "inventory_creator",
+      studioItem: st,
+    };
+  }
   return isKnownFrame(id) ? { id, name: id, tierLabel: "Moldura" } : null;
 }
 
@@ -194,6 +215,7 @@ export type TagMeta = {
   animClass: string;
   shopPrice?: number;
   creatorOnly?: boolean;
+  studioItem?: StudioItem;
 };
 
 const TAGS: Record<string, TagMeta> = {
@@ -447,7 +469,23 @@ const TAGS: Record<string, TagMeta> = {
 };
 
 export const ALL_TAGS_LIST: readonly TagMeta[] = Object.values(TAGS);
-export const tagInfo = (id: string | null | undefined) => (id ? (TAGS[id] ?? null) : null);
+export function tagInfo(id: string | null | undefined): TagMeta | null {
+  if (!id) return null;
+  if (TAGS[id]) return TAGS[id];
+  const st = getStudioItem(id);
+  if (st && st.kind === "tag") {
+    return {
+      id: st.id,
+      name: st.shortText || st.name,
+      colorVar: "--primary",
+      animClass: "studio-tag-anim",
+      ...(st.destination === "coin_shop" ? { shopPrice: st.priceCoins } : {}),
+      creatorOnly: st.destination === "inventory_creator",
+      studioItem: st,
+    };
+  }
+  return null;
+}
 
 export const SECRET_BANNER_ID = "banner_zio_secreto";
 export const SUPREME_CREATOR_BANNER_ID = "banner_supremo_creator";
@@ -463,6 +501,7 @@ export type BannerMeta = {
   creatorOnly?: boolean;
   limited?: boolean;
   particles?: boolean;
+  studioItem?: StudioItem;
 };
 
 const BANNERS: Record<string, BannerMeta> = {
@@ -758,8 +797,27 @@ const BANNERS: Record<string, BannerMeta> = {
 
 export const ALL_BANNERS_LIST: readonly BannerMeta[] = Object.values(BANNERS);
 
-export const bannerInfo = (id: string | null | undefined): BannerMeta | null =>
-  id ? (BANNERS[id] ?? null) : null;
+export function bannerInfo(id: string | null | undefined): BannerMeta | null {
+  if (!id) return null;
+  if (BANNERS[id]) return BANNERS[id];
+  const st = getStudioItem(id);
+  if (st && st.kind === "banner") {
+    return {
+      id: st.id,
+      name: st.name,
+      subtitle:
+        st.subtitle || `Criação ${resolveStudioColor(st.innerColor, st.innerCustomHex).label}`,
+      className: "studio-banner-anim",
+      tierLabel: st.destination === "limited_shop" ? "Limitado · Estúdio" : "Estúdio",
+      emblem: "sparkles",
+      creatorOnly: st.destination === "inventory_creator",
+      limited: st.destination === "limited_shop",
+      particles: st.autoAnimations.includes("floating_particles"),
+      studioItem: st,
+    };
+  }
+  return null;
+}
 
 /** 5 Efeitos Animados de Nick equipáveis na Loja de Moedas e Slots + Exclusivo Creator. */
 export type NickEffectMeta = {
@@ -769,6 +827,7 @@ export type NickEffectMeta = {
   className: string;
   price: number;
   creatorOnly?: boolean;
+  studioItem?: StudioItem;
 };
 
 export const NICK_EFFECTS: readonly NickEffectMeta[] = [
@@ -824,8 +883,31 @@ export const ALL_NICK_EFFECTS: readonly NickEffectMeta[] = [
   CREATOR_PRISMATIC_NICK,
 ];
 
-export const nickEffectInfo = (id: string | null | undefined): NickEffectMeta | null =>
-  id ? (ALL_NICK_EFFECTS.find((n) => n.id === id) ?? null) : null;
+export function nickEffectInfo(id: string | null | undefined): NickEffectMeta | null {
+  if (!id) return null;
+  const staticFound = ALL_NICK_EFFECTS.find((n) => n.id === id);
+  if (staticFound) return staticFound;
+  const st = getStudioItem(id);
+  if (st && st.kind === "nick_effect") {
+    return {
+      id: st.id,
+      name: st.name,
+      description: st.subtitle || "Estilo personalizado do Estúdio de Criação.",
+      className:
+        st.nickTextStyle === "neon"
+          ? "studio-nick-neon"
+          : st.nickTextStyle === "gold"
+            ? "studio-nick-gold"
+            : st.nickTextStyle === "prismatic"
+              ? "studio-nick-prismatic"
+              : "studio-nick-solid",
+      price: st.priceCoins,
+      creatorOnly: st.destination === "inventory_creator",
+      studioItem: st,
+    };
+  }
+  return null;
+}
 
 export const nickEffectClass = (id: string | null | undefined): string =>
   nickEffectInfo(id)?.className ?? "";
@@ -1222,12 +1304,16 @@ export function hasCreatorPrismaticAccess(
 
 export function isCreatorExclusiveCosmetic(itemId: string | null | undefined): boolean {
   if (!itemId) return false;
-  return (
+  if (
     itemId === SUPREME_CREATOR_BANNER_ID ||
     itemId === CREATOR_PRISMATIC_TAG_ID ||
     itemId === CREATOR_PRISMATIC_FRAME_ID ||
     itemId === CREATOR_PRISMATIC_NICK_ID
-  );
+  ) {
+    return true;
+  }
+  const st = getStudioItem(itemId);
+  return Boolean(st && st.destination === "inventory_creator");
 }
 
 /** Mensagem escrita pelas regras do banco (em português) ou um aviso genérico. */

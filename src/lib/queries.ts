@@ -14,6 +14,12 @@ import type {
   TradeOffer,
 } from "@/lib/app-types";
 import { actionError } from "@/lib/shop";
+import {
+  canUserAccessStudio,
+  registerStudioItems,
+  type StudioApprovalRequest,
+  type StudioItem,
+} from "@/lib/studio";
 
 export async function rpcCall<T = unknown>(
   fn: string,
@@ -58,6 +64,22 @@ async function fetchMe() {
     normRank === "Creator" ||
     normRank === "Zio Company" ||
     isZioAccess;
+  const roleList = rolesRes.data.map((r) => r.role);
+  const hasStudioAccess = canUserAccessStudio(
+    profile.roblox_id,
+    profile.nick,
+    profile.rank,
+    profile.extra_data,
+    roleList,
+  );
+  // Hidrata registro do Estúdio no cliente/SSR para que todo o app reconheça patentes/divisões/itens customizados.
+  const studioRowsRes = await supabase.from("avisos_eb").select("dados").eq("tipo", "studio_item");
+  if (!studioRowsRes.error && studioRowsRes.data) {
+    const items = studioRowsRes.data
+      .map((r) => r.dados)
+      .filter((d): d is StudioItem => Boolean(d && typeof d === "object" && "id" in d));
+    registerStudioItems(items);
+  }
   return {
     id: user.id,
     email: user.email ?? "",
@@ -66,6 +88,7 @@ async function fetchMe() {
     isInstructor,
     isOwner,
     isZioAccess,
+    hasStudioAccess,
     // Aba Admin & Cofre: Creator, Sub-Creator, Zio Company, HeadAdmin e Admins adicionados.
     isAdmin: isOwner || hasStaffRank || rolesRes.data.some((r) => r.role === "admin"),
     // Instrutores, oficiais (2º Tenente+) e staff registram promoções e divisões.
@@ -295,12 +318,39 @@ async function fetchLimitedClaims(): Promise<Record<string, number>> {
   return counts;
 }
 
+async function fetchStudioData() {
+  const [itemsRes, approvalsRes] = await Promise.all([
+    supabase
+      .from("avisos_eb")
+      .select("id, dados, criado_em")
+      .eq("tipo", "studio_item")
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("avisos_eb")
+      .select("id, dados, criado_em")
+      .eq("tipo", "studio_approval")
+      .order("criado_em", { ascending: false }),
+  ]);
+  const items: StudioItem[] = (itemsRes.data ?? [])
+    .map((r) => r.dados as unknown as StudioItem)
+    .filter((d) => Boolean(d && typeof d.id === "string"));
+  registerStudioItems(items);
+  const approvals: StudioApprovalRequest[] = (approvalsRes.data ?? [])
+    .map((r) => r.dados as unknown as StudioApprovalRequest)
+    .filter((d) => Boolean(d && typeof d.id === "string"));
+  return { items, approvals };
+}
+export const studioQuery = queryOptions({
+  queryKey: ["studio"],
+  queryFn: fetchStudioData,
+});
+
 async function fetchShop() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Sessão expirada. Entre novamente.");
-  const [settings, items, owned, products, prizes, orders, eventItems, limitedClaims] =
+  const [settings, items, owned, products, prizes, orders, eventItems, limitedClaims, studioData] =
     await Promise.all([
       supabase.from("app_settings").select("coin_discount, vip_discount").single(),
       supabase.from("shop_items").select("id, kind, name, price").order("sort"),
@@ -318,6 +368,7 @@ async function fetchShop() {
         .limit(20),
       fetchEventShopItems(),
       fetchLimitedClaims(),
+      fetchStudioData(),
     ]);
   return {
     settings: must(settings),
@@ -328,6 +379,7 @@ async function fetchShop() {
     orders: must(orders),
     eventItems,
     limitedClaims,
+    studioItems: studioData.items,
   };
 }
 export type Shop = Awaited<ReturnType<typeof fetchShop>>;
