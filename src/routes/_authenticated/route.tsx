@@ -38,6 +38,7 @@ import { customSystemsQuery, globalAnnouncementsQuery, meQuery } from "@/lib/que
 import { actionError } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { BrandMark } from "@/components/brand";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { CUSTOM_SYSTEM_ICONS } from "@/components/custom-system-view";
 import { RouteError } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -600,7 +601,9 @@ function AppLayout() {
           ) : null}
 
           <main className="px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] animate-fade-in md:px-0 md:pt-0">
-            <Outlet />
+            <ErrorBoundary moduleName="Painel Principal / Abas">
+              <Outlet />
+            </ErrorBoundary>
           </main>
         </div>
       </div>

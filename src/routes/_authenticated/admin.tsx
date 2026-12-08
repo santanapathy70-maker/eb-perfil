@@ -16,8 +16,10 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
+import { MechanicPanelSection } from "@/components/mechanic-panel-section";
 
 import { supabase } from "@/integrations/supabase/client";
 import { askAdminAi } from "@/lib/ai.functions";
@@ -138,6 +140,9 @@ function AdminPage() {
             <TabsTrigger value="auditoria">🛡️ Auditoria</TabsTrigger>
             <TabsTrigger value="ia_admin">🤖 IA Admin</TabsTrigger>
             <TabsTrigger value="config">⚙️ Config</TabsTrigger>
+            <TabsTrigger value="mecanico" className="gap-1.5">
+              <Wrench className="size-3.5" /> Mecânico
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="cofre" className="mt-4 space-y-4">
@@ -171,6 +176,10 @@ function AdminPage() {
           <TabsContent value="config" className="mt-4 space-y-4">
             <Discounts data={data} />
             <Codes me={me} data={data} />
+          </TabsContent>
+
+          <TabsContent value="mecanico" className="mt-4 space-y-4">
+            <MechanicPanelSection />
           </TabsContent>
         </Tabs>
       )}

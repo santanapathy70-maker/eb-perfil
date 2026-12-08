@@ -20,9 +20,11 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  Wrench,
   Zap,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { MechanicPanelSection } from "@/components/mechanic-panel-section";
 import { creatorCommandQuery, meQuery } from "@/lib/queries";
 import { formatBigCoinsFull, parseBigCoinInput } from "@/lib/format";
 import { actionError } from "@/lib/shop";
@@ -310,7 +312,7 @@ function CreatorPanelPage() {
 
       {/* Tabs Navigation */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 h-auto gap-2 bg-transparent p-0">
+        <TabsList className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 h-auto gap-2 bg-transparent p-0">
           <TabsTrigger
             value="geral"
             className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground border border-border bg-card py-2.5 text-xs font-bold uppercase"
@@ -352,6 +354,12 @@ function CreatorPanelPage() {
             className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground border border-border bg-card py-2.5 text-xs font-bold uppercase"
           >
             <Globe className="size-3.5 mr-1.5" /> Configurações
+          </TabsTrigger>
+          <TabsTrigger
+            value="mecanico"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground border border-border bg-card py-2.5 text-xs font-bold uppercase"
+          >
+            <Wrench className="size-3.5 mr-1.5" /> Mecânico
           </TabsTrigger>
         </TabsList>
 
@@ -984,6 +992,10 @@ function CreatorPanelPage() {
               </Button>
             </div>
           </div>
+        </TabsContent>
+
+        <TabsContent value="mecanico" className="space-y-6">
+          <MechanicPanelSection />
         </TabsContent>
       </Tabs>
 
