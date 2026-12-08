@@ -1,6 +1,7 @@
 // Patentes em ordem crescente. cdpDays = dias de espera (CDP) nessa patente antes da próxima promoção.
 // `secret` = patente oculta da lista pública comum (aparece apenas para quem possui ou para o Creator).
 // `creatorOnly` = apenas o Creator (5858801016 / rip_zio850) pode atribuir ou remover.
+import type { CustomRankRecord } from "./app-types";
 import { getStudioItem, type StudioItem } from "./studio";
 
 export type RankDef = {
@@ -8,6 +9,10 @@ export type RankDef = {
   short: string;
   group: string;
   cdpDays: number;
+  level?: number;
+  colorHex?: string;
+  permissions?: string[];
+  customId?: string;
   staff?: boolean;
   creatorOnly?: boolean;
   secret?: boolean;
@@ -166,6 +171,35 @@ for (const rank of PUBLIC_RANKS) {
   else RANK_GROUPS.push({ group: rank.group, ranks: [rank.name] });
 }
 
+let dynamicRankRegistry: CustomRankRecord[] = [];
+
+export function registerDynamicRanks(items: CustomRankRecord[]): void {
+  dynamicRankRegistry = [...items].sort((a, b) => a.sortOrder - b.sortOrder || a.level - b.level);
+}
+
+export function getDynamicRanks(): CustomRankRecord[] {
+  return dynamicRankRegistry;
+}
+
+export function getAllDynamicRankDefs(): RankDef[] {
+  const customDefs: RankDef[] = dynamicRankRegistry
+    .filter((c) => !ALL_RANKS.some((b) => b.name.toLowerCase() === c.name.toLowerCase()))
+    .map((c) => ({
+      name: c.name,
+      short: c.short || c.name,
+      group: c.group || "Patentes do Creator",
+      cdpDays: c.cdpDays,
+      level: c.level,
+      colorHex: c.colorHex,
+      permissions: c.permissions,
+      customId: c.id,
+      staff: c.staff,
+      creatorOnly: c.creatorOnly,
+      secret: c.secret,
+    }));
+  return [...ALL_RANKS, ...customDefs];
+}
+
 /** Conta do Roblox da Creator (rip_zio850). */
 export const CREATOR_ROBLOX_ID = 5858801016;
 export const CREATOR_NICK = "rip_zio850";
@@ -267,15 +301,20 @@ export function zioGrantableRanks(
   actorRank: string,
   actorRobloxId: number | null | undefined,
 ): string[] {
+  const dynamicNames = dynamicRankRegistry
+    .filter((c) => !c.creatorOnly)
+    .map((c) => c.name);
   if (isCreatorAccount(actorRobloxId) || normalizeRankName(actorRank) === "Creator") {
-    return ALL_RANK_NAMES;
+    return [...new Set([...ALL_RANK_NAMES, ...dynamicRankRegistry.map((c) => c.name)])];
   }
-  return RANK_NAMES.filter((r) => !CREATOR_EXCLUSIVE_RANKS.includes(r));
+  return [...new Set([...RANK_NAMES.filter((r) => !CREATOR_EXCLUSIVE_RANKS.includes(r)), ...dynamicNames])];
 }
 
 /** Patentes visíveis para exibição pública; patente secreta aparece só para quem a possui ou para o Creator. */
 export function isSecretRank(rank: string): boolean {
-  return RANKS.some((r) => r.name === normalizeRankName(rank) && r.secret);
+  const norm = normalizeRankName(rank);
+  if (RANKS.some((r) => r.name === norm && r.secret)) return true;
+  return dynamicRankRegistry.some((c) => c.name === norm && Boolean(c.secret));
 }
 
 export function visibleRankLabel(
@@ -291,18 +330,24 @@ export function visibleRankLabel(
 
 /** Patentes que este militar pode escolher ao registrar uma promoção. */
 export function grantableRanks(robloxId: number | null) {
-  return robloxId === CREATOR_ROBLOX_ID
-    ? RANK_NAMES
-    : RANK_NAMES.filter((r) => !CREATOR_EXCLUSIVE_RANKS.includes(r) && !isSecretRank(r));
+  const customAllowed = dynamicRankRegistry
+    .filter((c) => robloxId === CREATOR_ROBLOX_ID || (!c.creatorOnly && !c.secret))
+    .map((c) => c.name);
+  const base =
+    robloxId === CREATOR_ROBLOX_ID
+      ? RANK_NAMES
+      : RANK_NAMES.filter((r) => !CREATOR_EXCLUSIVE_RANKS.includes(r) && !isSecretRank(r));
+  if (customAllowed.length === 0) return base;
+  return [...new Set([...base, ...customAllowed])];
 }
 
 export function grantableRankGroups(robloxId: number | null) {
   const allowed = new Set(grantableRanks(robloxId));
   const groups: { group: string; ranks: string[] }[] = [];
-  for (const rank of RANKS) {
+  for (const rank of [...RANKS, ...getAllDynamicRankDefs().slice(ALL_RANKS.length)]) {
     if (!allowed.has(rank.name)) continue;
-    const last = groups[groups.length - 1];
-    if (last && last.group === rank.group) last.ranks.push(rank.name);
+    const existing = groups.find((g) => g.group === rank.group);
+    if (existing) existing.ranks.push(rank.name);
     else groups.push({ group: rank.group, ranks: [rank.name] });
   }
   return groups;
@@ -314,6 +359,8 @@ export function rankPosition(rank: string): number {
   if (idx >= 0) return idx;
   const limIdx = LIMITED_RANKS.findIndex((r) => r.name === norm);
   if (limIdx >= 0) return RANK_NAMES.indexOf("Chefe do Estado-Maior") + 1 + limIdx;
+  const dyn = dynamicRankRegistry.find((c) => c.name === norm || c.id === rank);
+  if (dyn) return Math.max(1, Math.min(30, Math.round((dyn.level / 100) * 29)));
   return -1;
 }
 
@@ -321,6 +368,8 @@ export function rankPosition(rank: string): number {
 export function isOfficer(rank: string) {
   const norm = normalizeRankName(rank);
   const index = RANK_NAMES.indexOf(norm);
+  const dyn = dynamicRankRegistry.find((c) => c.name === norm || c.id === rank);
+  if (dyn && (dyn.level >= 55 || dyn.staff)) return true;
   return (
     (index >= RANK_NAMES.indexOf("2º Tenente") &&
       index <= RANK_NAMES.indexOf("Chefe do Estado-Maior")) ||
@@ -336,6 +385,8 @@ export function isOfficer(rank: string) {
 export function isHighOrSpecialRank(rank: string): boolean {
   const norm = normalizeRankName(rank);
   if (isLimitedRank(norm) || isStudioRank(rank)) return true;
+  const dyn = dynamicRankRegistry.find((c) => c.name === norm || c.id === rank);
+  if (dyn && dyn.level >= 75) return true;
   const idx = RANK_NAMES.indexOf(norm);
   return idx >= RANK_NAMES.indexOf("General de Brigada");
 }
@@ -344,6 +395,22 @@ export function rankInfo(rank: string): RankDef {
   const norm = normalizeRankName(rank);
   const builtIn = ALL_RANKS.find((r) => r.name === norm);
   if (builtIn) return builtIn;
+  const dyn = dynamicRankRegistry.find((c) => c.name === norm || c.id === rank);
+  if (dyn) {
+    return {
+      name: dyn.name,
+      short: dyn.short || dyn.name,
+      group: dyn.group || "Patentes do Creator",
+      cdpDays: dyn.cdpDays,
+      level: dyn.level,
+      colorHex: dyn.colorHex,
+      permissions: dyn.permissions,
+      customId: dyn.id,
+      staff: dyn.staff,
+      creatorOnly: dyn.creatorOnly,
+      secret: dyn.secret,
+    };
+  }
   const st = getStudioItem(rank);
   if (st && st.kind === "rank") {
     return {
@@ -446,6 +513,7 @@ export type RankSlot = {
 export const SLOT_COIN_PRICE = 3000;
 export const SLOT_PIX_CENTS = 980;
 export const MAX_SLOTS = 5;
+export const CREATOR_ABSOLUTE_MAX_SLOTS = 10;
 
 export function readSlotsFromExtra(
   extra: unknown,
@@ -456,7 +524,9 @@ export function readSlotsFromExtra(
 ): { maxSlots: number; activeSlot: number; slots: RankSlot[] } {
   const obj = typeof extra === "object" && extra !== null ? (extra as Record<string, unknown>) : {};
   const rawMax = Number(obj["max_slots"] ?? 1);
-  const maxSlots = Number.isFinite(rawMax) ? Math.min(MAX_SLOTS, Math.max(1, rawMax)) : 1;
+  const maxSlots = Number.isFinite(rawMax)
+    ? Math.min(CREATOR_ABSOLUTE_MAX_SLOTS, Math.max(1, rawMax))
+    : 1;
   const rawActive = Number(obj["active_slot"] ?? 1);
   const activeSlot = Number.isFinite(rawActive) ? Math.min(maxSlots, Math.max(1, rawActive)) : 1;
   const rawSlots = Array.isArray(obj["slots"]) ? obj["slots"] : [];
@@ -551,4 +621,25 @@ export function readSlotCosmetics(
             : null
         : null;
   return { nickEffect: nickEffect ?? null, specialDivision: specialDivision ?? null };
+}
+
+export function readSlotFrame(
+  extra: unknown,
+  slotNum: number,
+  fallbackFrame?: string | null,
+): string | null {
+  const obj = typeof extra === "object" && extra !== null ? (extra as Record<string, unknown>) : {};
+  const rawSlots = Array.isArray(obj["slots"]) ? obj["slots"] : [];
+  const found = rawSlots.find(
+    (s): s is Record<string, unknown> =>
+      typeof s === "object" &&
+      s !== null &&
+      Number((s as Record<string, unknown>)["slot"]) === slotNum,
+  );
+  if (typeof found?.["frame"] === "string") return found["frame"];
+  if (slotNum === 1) {
+    if (typeof obj["slot1_frame"] === "string") return obj["slot1_frame"];
+    return fallbackFrame ?? null;
+  }
+  return null;
 }

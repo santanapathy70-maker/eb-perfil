@@ -1,4 +1,5 @@
 // Divisões, Armas, Tropas, Departamentos, Comandos Regionais e Divisões Especiais/Limitadas do EB Emperor.
+import type { CustomDivisionRecord } from "./app-types";
 import { getStudioItem, type StudioItem } from "./studio";
 const ARMA = "--division-arma";
 const SERVICO = "--division-servico";
@@ -14,6 +15,11 @@ export type DivisionDef = {
   short: string;
   group: string;
   colorVar: string;
+  colorHex?: string;
+  description?: string;
+  leaderNick?: string;
+  minRank?: string;
+  customId?: string;
   rare?: boolean;
   specialItemId?: string;
   glowClass?: string;
@@ -492,6 +498,48 @@ export const ALL_DIVISION_CODES: string[] = ALL_DIVISIONS.map((d) => d.code);
 
 export const RARE_DIVISION_CODES: string[] = DIVISIONS.filter((d) => d.rare).map((d) => d.code);
 
+let dynamicDivisionRegistry: CustomDivisionRecord[] = [];
+
+export function registerDynamicDivisions(items: CustomDivisionRecord[]): void {
+  dynamicDivisionRegistry = [...items].sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function getDynamicDivisions(): CustomDivisionRecord[] {
+  return dynamicDivisionRegistry;
+}
+
+export function getDynamicDivisionDefs(): DivisionDef[] {
+  return dynamicDivisionRegistry.map((d) => ({
+    code: d.code,
+    name: d.name,
+    short: d.short || d.name,
+    group: d.group || "Divisões do Creator",
+    colorVar: "--primary",
+    colorHex: d.colorHex,
+    description: d.description,
+    leaderNick: d.leaderNick,
+    minRank: d.minRank,
+    customId: d.id,
+    rare: d.rare,
+    limited: d.limited,
+    glowClass: d.glowClass || "badge-shimmer tag-glow",
+    icon: d.icon,
+  }));
+}
+
+export function getAllDynamicDivisionGroups(): { group: string; divisions: DivisionDef[] }[] {
+  const groups = DIVISION_GROUPS.map((g) => ({
+    group: g.group,
+    divisions: [...g.divisions],
+  }));
+  for (const dyn of getDynamicDivisionDefs()) {
+    const existing = groups.find((g) => g.group === dyn.group);
+    if (existing) existing.divisions.push(dyn);
+    else groups.push({ group: dyn.group, divisions: [dyn] });
+  }
+  return groups;
+}
+
 export function specialDivisionByItemId(itemId: string | null | undefined): DivisionDef | null {
   if (!itemId) return null;
   return (
@@ -501,6 +549,27 @@ export function specialDivisionByItemId(itemId: string | null | undefined): Divi
 
 export function divisionInfo(code: string | null | undefined) {
   if (!code) return NO_DIVISION;
+  const dyn = dynamicDivisionRegistry.find(
+    (d) => d.code.toUpperCase() === code.toUpperCase() || d.id === code,
+  );
+  if (dyn) {
+    return {
+      code: dyn.code,
+      name: dyn.name,
+      short: dyn.short || dyn.name,
+      group: dyn.group || "Divisões do Creator",
+      colorVar: "--primary",
+      colorHex: dyn.colorHex,
+      description: dyn.description,
+      leaderNick: dyn.leaderNick,
+      minRank: dyn.minRank,
+      customId: dyn.id,
+      glowClass: dyn.glowClass || "badge-shimmer tag-glow",
+      icon: dyn.icon,
+      rare: dyn.rare,
+      limited: dyn.limited,
+    } satisfies DivisionDef;
+  }
   const builtIn = ALL_DIVISIONS.find((d) => d.code === code || d.specialItemId === code);
   if (builtIn) return builtIn;
   const st = getStudioItem(code);

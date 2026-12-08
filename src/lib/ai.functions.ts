@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { CREATOR_ROBLOX_ID } from "./ranks";
-import { runAdminAi, runMemberAi } from "./ai.server";
+import { CREATOR_ROBLOX_ID, isCreatorAccount } from "./ranks";
+import { runAdminAi, runCreatorStructureAi, runMemberAi } from "./ai.server";
 
 const TurnSchema = z.object({
   role: z.enum(["user", "model"]),
@@ -83,3 +83,30 @@ export const askAdminAi = createServerFn({ method: "POST" })
       generateArt: data.generateArt,
     });
   });
+
+/** Gerador de Estrutura Automática (Patentes + Divisões) via Gemini — exclusivo do Creator. */
+export const generateCreatorStructure = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        theme: z.string().trim().max(400).default(""),
+        groupId: z.number().int().positive().default(739314350),
+        existingRanks: z.array(z.string()).max(120).default([]),
+        existingDivisions: z.array(z.string()).max(120).default([]),
+        callerRobloxId: z.number().nullable().default(null),
+        callerNick: z.string().default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    if (!isCreatorAccount(data.callerRobloxId, data.callerNick)) {
+      throw new Error("Acesso negado: exclusivo para o Creator (rip_zio850).");
+    }
+    return runCreatorStructureAi({
+      theme: data.theme,
+      groupId: data.groupId,
+      existingRanks: data.existingRanks,
+      existingDivisions: data.existingDivisions,
+    });
+  });
+

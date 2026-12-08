@@ -1,20 +1,34 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { CREATOR_ROBLOX_ID, hasZioPanelAccess, isOfficer, normalizeRankName } from "@/lib/ranks";
+import {
+  CREATOR_ROBLOX_ID,
+  hasZioPanelAccess,
+  isCreatorAccount,
+  isOfficer,
+  normalizeRankName,
+  registerDynamicRanks,
+} from "@/lib/ranks";
+import { registerDynamicDivisions } from "@/lib/divisions";
 import { getAvatarUrl } from "@/lib/roblox.functions";
 import {
+  DEFAULT_GLOBAL_CONFIG,
   parseExtraData,
+  resolveAdminPermissions,
   type AuditLogEntry,
   type CommunityChatMessage,
   type CommunityEvent,
+  type CustomDivisionRecord,
+  type CustomRankRecord,
   type CustomSystemDefinition,
   type EventShopItem,
   type GlobalAnnouncement,
+  type GlobalSystemConfig,
   type SupportTicket,
   type TafEvaluation,
   type TafScheduleEntry,
   type TradeOffer,
 } from "@/lib/app-types";
+import { getProfileBigCoins } from "@/lib/format";
 import { getUtcDateKey } from "@/lib/missions";
 import { actionError } from "@/lib/shop";
 import {
@@ -61,7 +75,7 @@ async function fetchMe() {
   if (profileRes.error) throw profileRes.error;
   if (rolesRes.error) throw rolesRes.error;
   const profile = profileRes.data;
-  const isCreator = profile.roblox_id === CREATOR_ROBLOX_ID;
+  const isCreator = isCreatorAccount(profile.roblox_id, profile.nick);
   const isInstructor = isCreator || rolesRes.data.some((r) => r.role === "instructor");
   const isOwner = isCreator || rolesRes.data.some((r) => r.role === "owner");
   const isZioAccess = hasZioPanelAccess(profile.rank, profile.roblox_id, profile.extra_data);
@@ -80,15 +94,46 @@ async function fetchMe() {
     profile.extra_data,
     roleList,
   );
-  // Hidrata registro do Estúdio no cliente/SSR para que todo o app reconheça patentes/divisões/itens customizados.
-  const studioRowsRes = await supabase.from("avisos_eb").select("dados").eq("tipo", "studio_item");
+
+  // Hidrata itens do Estúdio, patentes customizadas, divisões customizadas e config global.
+  const [studioRowsRes, customRankRes, customDivRes, globalCfgRes] = await Promise.all([
+    supabase.from("avisos_eb").select("dados").eq("tipo", "studio_item"),
+    supabase.from("avisos_eb").select("dados").eq("tipo", "custom_rank"),
+    supabase.from("avisos_eb").select("dados").eq("tipo", "custom_division"),
+    supabase.from("avisos_eb").select("dados").eq("tipo", "global_config").limit(1),
+  ]);
+
   if (!studioRowsRes.error && studioRowsRes.data) {
     const items = studioRowsRes.data
       .map((r) => r.dados)
       .filter((d): d is StudioItem => Boolean(d && typeof d === "object" && "id" in d));
     registerStudioItems(items);
   }
+  const customRanks: CustomRankRecord[] = (!customRankRes.error && customRankRes.data
+    ? customRankRes.data
+        .map((r) => r.dados as unknown as CustomRankRecord)
+        .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.name === "string"))
+    : []
+  ).sort((a, b) => a.sortOrder - b.sortOrder || a.level - b.level);
+  registerDynamicRanks(customRanks);
+
+  const customDivisions: CustomDivisionRecord[] = (!customDivRes.error && customDivRes.data
+    ? customDivRes.data
+        .map((r) => r.dados as unknown as CustomDivisionRecord)
+        .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.code === "string"))
+    : []
+  ).sort((a, b) => a.sortOrder - b.sortOrder);
+  registerDynamicDivisions(customDivisions);
+
+  const rawGlobalCfg = globalCfgRes.data?.[0]?.dados as Partial<GlobalSystemConfig> | undefined;
+  const globalConfig: GlobalSystemConfig = {
+    ...DEFAULT_GLOBAL_CONFIG,
+    ...(rawGlobalCfg && typeof rawGlobalCfg === "object" ? rawGlobalCfg : {}),
+  };
+
   const extraParsed = parseExtraData(profile.extra_data);
+  const exactCoins = getProfileBigCoins(profile).toString();
+  const adminPermissions = resolveAdminPermissions(profile.extra_data, isCreator);
   const todayKey = getUtcDateKey();
   const attendanceToday =
     (todayAttRes.data?.length ?? 0) > 0 ||
@@ -98,11 +143,16 @@ async function fetchMe() {
     id: user.id,
     email: user.email ?? "",
     profile,
+    exactCoins,
     isCreator,
     isInstructor,
     isOwner,
     isZioAccess,
     hasStudioAccess,
+    adminPermissions,
+    globalConfig,
+    customRanks,
+    customDivisions,
     // Aba Admin & Cofre: Creator, Sub-Creator, Zio Company, HeadAdmin e Admins adicionados.
     isAdmin: isOwner || hasStaffRank || rolesRes.data.some((r) => r.role === "admin"),
     // Instrutores, oficiais (2º Tenente+) e staff registram promoções e divisões.
@@ -649,3 +699,72 @@ async function fetchAdmin() {
 }
 export type AdminData = Awaited<ReturnType<typeof fetchAdmin>>;
 export const adminQuery = queryOptions({ queryKey: ["admin"], queryFn: fetchAdmin });
+
+async function fetchCreatorCommand() {
+  const [
+    adminData,
+    shopItemsRes,
+    vipProductsRes,
+    fullProfilesRes,
+    customRankRes,
+    customDivRes,
+    globalCfgRes,
+    studioData,
+    customSysRes,
+  ] = await Promise.all([
+    fetchAdmin(),
+    supabase.from("shop_items").select("*").order("sort"),
+    supabase.from("vip_products").select("*").order("sort"),
+    supabase.from("profiles").select("*").order("nick"),
+    supabase.from("avisos_eb").select("dados").eq("tipo", "custom_rank"),
+    supabase.from("avisos_eb").select("dados").eq("tipo", "custom_division"),
+    supabase.from("avisos_eb").select("dados").eq("tipo", "global_config").limit(1),
+    fetchStudioData(),
+    supabase
+      .from("avisos_eb")
+      .select("dados")
+      .eq("tipo", "custom_system")
+      .order("criado_em", { ascending: true }),
+  ]);
+
+  const customRanks: CustomRankRecord[] = (customRankRes.data ?? [])
+    .map((r) => r.dados as unknown as CustomRankRecord)
+    .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.name === "string"))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.level - b.level);
+  registerDynamicRanks(customRanks);
+
+  const customDivisions: CustomDivisionRecord[] = (customDivRes.data ?? [])
+    .map((r) => r.dados as unknown as CustomDivisionRecord)
+    .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.code === "string"))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  registerDynamicDivisions(customDivisions);
+
+  const rawCfg = globalCfgRes.data?.[0]?.dados as Partial<GlobalSystemConfig> | undefined;
+  const globalConfig: GlobalSystemConfig = {
+    ...DEFAULT_GLOBAL_CONFIG,
+    ...(rawCfg && typeof rawCfg === "object" ? rawCfg : {}),
+  };
+
+  const customSystems: CustomSystemDefinition[] = (customSysRes.data ?? [])
+    .map((r) => r.dados as unknown as CustomSystemDefinition)
+    .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.slug === "string"));
+
+  return {
+    ...adminData,
+    shopItems: must(shopItemsRes),
+    vipProducts: must(vipProductsRes),
+    fullProfiles: must(fullProfilesRes),
+    customRanks,
+    customDivisions,
+    globalConfig,
+    studioItems: studioData.items,
+    studioApprovals: studioData.approvals,
+    customSystems,
+  };
+}
+export type CreatorCommandData = Awaited<ReturnType<typeof fetchCreatorCommand>>;
+export const creatorCommandQuery = queryOptions({
+  queryKey: ["creator-command"],
+  queryFn: fetchCreatorCommand,
+});
+

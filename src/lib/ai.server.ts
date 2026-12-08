@@ -383,3 +383,127 @@ function sanitizeSvg(svg: string | null): string | null {
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/\son[a-z]+\s*=\s*["'][^"']*["']/gi, "");
 }
+
+export type AiGeneratedRankItem = {
+  name: string;
+  short: string;
+  group: string;
+  level: number;
+  colorHex: string;
+  cdpDays: number;
+  permissions: string[];
+};
+
+export type AiGeneratedDivisionItem = {
+  code: string;
+  name: string;
+  short: string;
+  group: string;
+  description: string;
+  minRank: string;
+  colorHex: string;
+  icon: string;
+};
+
+export async function runCreatorStructureAi(params: {
+  theme: string;
+  groupId?: number;
+  existingRanks: string[];
+  existingDivisions: string[];
+}): Promise<{
+  summary: string;
+  modelUsed: string;
+  ranks: AiGeneratedRankItem[];
+  divisions: AiGeneratedDivisionItem[];
+}> {
+  const groupId = params.groupId ?? 739314350;
+  const systemInstruction = [
+    `Você é o Arquiteto Militar Supremo do EB Emperor (Grupo Roblox ID ${groupId}) no aplicativo EB PERFIL.`,
+    "Gere uma estrutura balanceada de novas patentes (hierarquia 1 a 100) e divisões militares táticas em português do Brasil.",
+    "Regras estritas:",
+    "- Nunca duplique nomes de patentes ou códigos de divisões já existentes fornecidos no prompt.",
+    "- Nunca gere patentes chamadas 'Creator', 'Sub-Creator', 'Zio Company' ou 'HeadAdmin'.",
+    "- Retorne 3 a 5 patentes inéditas com level entre 10 e 95 e 3 a 4 divisões especializadas com códigos curtos únicos de 3 a 8 letras maiúsculas.",
+    "- Use cores hex válidas (#RRGGBB) harmonizadas com estética militar/tática.",
+  ].join("\n");
+
+  const prompt = [
+    `Tema / Diretriz do Creator: ${params.theme.trim() || "Estrutura tática equilibrada para o Grupo Roblox 739314350"}`,
+    `Patentes já existentes (NÃO duplicar): ${params.existingRanks.slice(0, 60).join(", ")}`,
+    `Divisões já existentes (NÃO duplicar): ${params.existingDivisions.slice(0, 60).join(", ")}`,
+  ].join("\n\n");
+
+  const { text, modelUsed } = await generateWithFallback({
+    contents: [{ role: "user" as const, parts: [{ text: prompt }] }],
+    systemInstruction,
+    responseMimeType: "application/json",
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        summary: { type: Type.STRING },
+        ranks: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              short: { type: Type.STRING },
+              group: { type: Type.STRING },
+              level: { type: Type.INTEGER },
+              colorHex: { type: Type.STRING },
+              cdpDays: { type: Type.INTEGER },
+              permissions: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["name", "short", "group", "level", "colorHex", "cdpDays", "permissions"],
+          },
+        },
+        divisions: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              code: { type: Type.STRING },
+              name: { type: Type.STRING },
+              short: { type: Type.STRING },
+              group: { type: Type.STRING },
+              description: { type: Type.STRING },
+              minRank: { type: Type.STRING },
+              colorHex: { type: Type.STRING },
+              icon: { type: Type.STRING },
+            },
+            required: [
+              "code",
+              "name",
+              "short",
+              "group",
+              "description",
+              "minRank",
+              "colorHex",
+              "icon",
+            ],
+          },
+        },
+      },
+      required: ["summary", "ranks", "divisions"],
+    },
+  });
+
+  const cleaned = text
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  const parsed = JSON.parse(cleaned) as {
+    summary?: string;
+    ranks?: AiGeneratedRankItem[];
+    divisions?: AiGeneratedDivisionItem[];
+  };
+
+  return {
+    summary: parsed.summary?.trim() || "Estrutura militar gerada com sucesso via Gemini.",
+    modelUsed,
+    ranks: Array.isArray(parsed.ranks) ? parsed.ranks.slice(0, 8) : [],
+    divisions: Array.isArray(parsed.divisions) ? parsed.divisions.slice(0, 8) : [],
+  };
+}
+

@@ -9,8 +9,108 @@ export type SlotExtraConfig = {
   banner?: string | null;
   tag?: string | null;
   title?: string | null;
+  frame?: string | null;
   nick_effect?: string | null;
   special_division?: string | null;
+};
+
+export type SlotHistoryEntry = {
+  at: string;
+  actorNick: string;
+  slot: number;
+  summary: string;
+};
+
+export type AdminPermissions = {
+  canApprovePix: boolean;
+  canBanMembers: boolean;
+  canGiveCoins: boolean;
+  canManageEvents: boolean;
+  canManageCodes: boolean;
+  canManageTafUpdates: boolean;
+  canViewLogs: boolean;
+  canManageSubscribers: boolean;
+};
+
+export const DEFAULT_ADMIN_PERMISSIONS: AdminPermissions = {
+  canApprovePix: true,
+  canBanMembers: true,
+  canGiveCoins: true,
+  canManageEvents: true,
+  canManageCodes: true,
+  canManageTafUpdates: true,
+  canViewLogs: true,
+  canManageSubscribers: true,
+};
+
+export type CustomRankRecord = {
+  id: string;
+  name: string;
+  short: string;
+  group: string;
+  level: number; // 1..100
+  colorHex: string;
+  permissions: string[];
+  cdpDays: number;
+  sortOrder: number;
+  staff?: boolean;
+  creatorOnly?: boolean;
+  secret?: boolean;
+  aiGenerated?: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CustomDivisionRecord = {
+  id: string;
+  code: string;
+  name: string;
+  short: string;
+  group: string;
+  description: string;
+  leaderNick: string;
+  minRank: string;
+  colorHex: string;
+  glowClass?: string;
+  icon?: string;
+  rare?: boolean;
+  limited?: boolean;
+  sortOrder: number;
+  aiGenerated?: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type GlobalSystemConfig = {
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  registrationsOpen: boolean;
+  globalMaxSlots: number;
+  rouletteCostCoins: number;
+  dailyCoinsAmount: number;
+  globalMotd: string;
+  autopilotEnabled: boolean;
+  autopilotLastRunAt: string | null;
+  autopilotCycleCount: number;
+  autopilotSummary: string | null;
+  updatedAt: string;
+  updatedByNick: string;
+};
+
+export const DEFAULT_GLOBAL_CONFIG: GlobalSystemConfig = {
+  maintenanceMode: false,
+  maintenanceMessage: "Sistema em manutenção temporária pelo Creator. Voltamos em breve.",
+  registrationsOpen: true,
+  globalMaxSlots: 5,
+  rouletteCostCoins: 450,
+  dailyCoinsAmount: 500,
+  globalMotd: "",
+  autopilotEnabled: false,
+  autopilotLastRunAt: null,
+  autopilotCycleCount: 0,
+  autopilotSummary: null,
+  updatedAt: "2026-12-01T00:00:00.000Z",
+  updatedByNick: "rip_zio850",
 };
 
 export type PlayerWarning = {
@@ -110,13 +210,16 @@ export type PlayerMissionsState = {
 
 export type ExtraProfileData = {
   last_seen?: string;
+  coins_exact?: string;
   training_status?: TrainingStatus;
   max_slots?: number;
   active_slot?: number;
   slots?: SlotExtraConfig[];
+  slot_history?: SlotHistoryEntry[];
   slot1_banner?: string | null;
   slot1_tag?: string | null;
   slot1_title?: string | null;
+  slot1_frame?: string | null;
   slot1_nick_effect?: string | null;
   slot1_special_division?: string | null;
   medals?: string[];
@@ -134,6 +237,7 @@ export type ExtraProfileData = {
   ban_reason?: string | null;
   warnings?: PlayerWarning[];
   studio_access?: boolean;
+  admin_permissions?: Partial<AdminPermissions>;
   system_progress?: Record<string, PlayerSystemProgress>;
   missions?: PlayerMissionsState;
 };
@@ -141,6 +245,25 @@ export type ExtraProfileData = {
 export function parseExtraData(raw: unknown): ExtraProfileData {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   return raw as ExtraProfileData;
+}
+
+export function resolveAdminPermissions(
+  extra: unknown,
+  isCreator = false,
+): AdminPermissions {
+  if (isCreator) return { ...DEFAULT_ADMIN_PERMISSIONS };
+  const data = parseExtraData(extra);
+  const perms = data.admin_permissions ?? {};
+  return {
+    canApprovePix: perms.canApprovePix ?? true,
+    canBanMembers: perms.canBanMembers ?? true,
+    canGiveCoins: perms.canGiveCoins ?? true,
+    canManageEvents: perms.canManageEvents ?? true,
+    canManageCodes: perms.canManageCodes ?? true,
+    canManageTafUpdates: perms.canManageTafUpdates ?? true,
+    canViewLogs: perms.canViewLogs ?? true,
+    canManageSubscribers: perms.canManageSubscribers ?? true,
+  };
 }
 
 export function isVipActive(extra: unknown, now = new Date()): boolean {
