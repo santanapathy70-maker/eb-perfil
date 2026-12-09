@@ -172,7 +172,13 @@ export function MemberAvatar({
             className="size-full object-cover"
             referrerPolicy="no-referrer"
             onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = "none";
+              const img = e.currentTarget as HTMLImageElement;
+              if (!img.src.includes("userId=1")) {
+                img.src =
+                  "https://www.roblox.com/headshot-thumbnail/image?userId=1&width=150&height=150&format=png";
+              } else {
+                img.style.display = "none";
+              }
             }}
           />
         ) : (

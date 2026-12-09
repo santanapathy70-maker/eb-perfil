@@ -336,7 +336,7 @@ function MilitaresPage() {
                         {rankInfo(m.rank).studioItem ? (
                           <StudioRankChip rank={m.rank} />
                         ) : (
-                          <span className="truncate text-xs font-semibold text-primary">
+                          <span className="whitespace-nowrap text-xs font-semibold text-primary">
                             🎖️ <span className={highRank ? "rank-shimmer" : ""}>{rankLabel}</span>
                           </span>
                         )}

@@ -4,9 +4,9 @@ import type { CommunityChatMessage } from "./app-types";
 
 export const SIMULATED_ARMY_COUNT = 200;
 
-/** Patentes permitidas às 200 contas simuladas: 3º Sargento (índice 10) até Marechal (índice 26). */
+/** Patentes permitidas às 200 contas simuladas: 3º Sargento (índice 10) até Major (índice 20) - Teto máximo em Major. */
 export const SIMULATED_RANK_MIN_INDEX = 10;
-export const SIMULATED_RANK_MAX_INDEX = 26;
+export const SIMULATED_RANK_MAX_INDEX = 20;
 export const SIMULATED_ALLOWED_RANKS = RANKS.slice(
   SIMULATED_RANK_MIN_INDEX,
   SIMULATED_RANK_MAX_INDEX + 1,
@@ -198,101 +198,29 @@ function hashSeed(str: string): number {
 /**
  * Gera uma skin SVG exclusiva estilo Roblox para cada uma das 200 contas (0 duplicatas garantido).
  */
+const GLOBAL_USED_AVATARS = new Set<string>();
+
+/**
+ * Gera um avatar 3D real exclusivo do Roblox para cada uma das 200 contas (0 duplicatas garantido).
+ */
 export function createUniqueBotAvatarDataUrl(index: number): string {
-  const idx = Math.max(0, Math.floor(index));
-  const bg = BG_PALETTES[idx % BG_PALETTES.length]!;
-  const skin = SKIN_TONES[(idx * 3 + 1) % SKIN_TONES.length]!;
-  const helmet = HELMET_COLORS[(idx * 5 + 2) % HELMET_COLORS.length]!;
-  const uniform = UNIFORM_COLORS[(idx * 7 + 3) % UNIFORM_COLORS.length]!;
-  const accent = ACCENT_COLORS[(idx * 11 + 4) % ACCENT_COLORS.length]!;
-  const eyeType = idx % 5; // 0: padrão, 1: óculos escuros, 2: visor tático, 3: cicatriz, 4: determinado
-  const headgearType = (idx >> 2) % 5; // 0: capacete, 1: boina, 2: boné, 3: fone tático, 4: cabelo topete
-  const accessoryType = (idx >> 4) % 4; // 0: estrela, 1: medalha, 2: divisa, 3: rádio
-  const stripeHue = ((idx * 37) % 360).toFixed(0);
-  const badgeCode = `B${String(idx + 1).padStart(3, "0")}`;
-
-  const headgearSvg =
-    headgearType === 0
-      ? `<path d="M18 32c0-13 10-20 22-20s22 7 22 20H18z" fill="${helmet}" stroke="${accent}" stroke-width="1.6"/>
-         <rect x="16" y="29" width="48" height="5" rx="2.5" fill="${accent}" opacity="0.85"/>`
-      : headgearType === 1
-        ? `<path d="M19 30c2-11 14-17 26-15 8 1 16 6 16 14l-42 1z" fill="${helmet}" stroke="${accent}" stroke-width="1.4"/>
-           <circle cx="48" cy="23" r="3" fill="${accent}"/>`
-        : headgearType === 2
-          ? `<rect x="20" y="18" width="40" height="14" rx="5" fill="${helmet}"/>
-             <rect x="16" y="28" width="46" height="4" rx="2" fill="${accent}"/>`
-          : headgearType === 3
-            ? `<path d="M17 34c0-13 10-21 23-21s23 8 23 21" fill="none" stroke="${accent}" stroke-width="3.2"/>
-               <rect x="13" y="31" width="7" height="14" rx="3" fill="${helmet}" stroke="${accent}" stroke-width="1.2"/>
-               <rect x="60" y="31" width="7" height="14" rx="3" fill="${helmet}" stroke="${accent}" stroke-width="1.2"/>`
-            : `<path d="M20 31c1-12 9-18 20-18s19 6 20 18l-8-4-6 3-6-4-6 4-6-3z" fill="${helmet}"/>`;
-
-  const faceSvg =
-    eyeType === 1
-      ? `<rect x="25" y="35" width="12" height="7" rx="2" fill="#0f172a" stroke="${accent}" stroke-width="1.2"/>
-         <rect x="43" y="35" width="12" height="7" rx="2" fill="#0f172a" stroke="${accent}" stroke-width="1.2"/>
-         <line x1="37" y1="38" x2="43" y2="38" stroke="${accent}" stroke-width="1.5"/>`
-      : eyeType === 2
-        ? `<rect x="24" y="34" width="32" height="8" rx="3" fill="#082f49" stroke="#38bdf8" stroke-width="1.4"/>
-           <line x1="27" y1="38" x2="53" y2="38" stroke="#7dd3fc" stroke-width="1.3" opacity="0.85"/>`
-        : eyeType === 3
-          ? `<circle cx="32" cy="39" r="2.6" fill="#111827"/>
-             <circle cx="48" cy="39" r="2.6" fill="#111827"/>
-             <line x1="45" y1="33" x2="52" y2="44" stroke="#991b1b" stroke-width="1.6"/>`
-          : `<circle cx="32" cy="39" r="2.7" fill="#111827"/>
-             <circle cx="48" cy="39" r="2.7" fill="#111827"/>
-             <circle cx="31.2" cy="38.2" r="0.9" fill="#ffffff"/>
-             <circle cx="47.2" cy="38.2" r="0.9" fill="#ffffff"/>`;
-
-  const chestSvg =
-    accessoryType === 0
-      ? `<polygon points="40,59 42,64 47,64 43,67 45,72 40,69 35,72 37,67 33,64 38,64" fill="${accent}"/>`
-      : accessoryType === 1
-        ? `<rect x="25" y="61" width="9" height="4" rx="1" fill="${accent}"/>
-           <rect x="46" y="61" width="9" height="4" rx="1" fill="hsl(${stripeHue},75%,55%)"/>`
-        : accessoryType === 2
-          ? `<path d="M26 62l14 6 14-6" fill="none" stroke="${accent}" stroke-width="2.5"/>`
-          : `<rect x="24" y="59" width="7" height="12" rx="1.5" fill="#111827" stroke="${accent}" stroke-width="1.2"/>
-             <line x1="26" y1="54" x2="26" y2="59" stroke="${accent}" stroke-width="1.5"/>`;
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" data-sim-skin="${badgeCode}">
-  <defs>
-    <linearGradient id="bg${idx}" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="${bg[0]}"/>
-      <stop offset="100%" stop-color="${bg[1]}"/>
-    </linearGradient>
-  </defs>
-  <rect width="80" height="80" rx="14" fill="url(#bg${idx})"/>
-  <circle cx="${18 + (idx % 45)}" cy="${16 + ((idx * 3) % 24)}" r="${10 + (idx % 9)}" fill="hsl(${stripeHue},70%,50%)" opacity="0.14"/>
-  <rect x="16" y="54" width="48" height="26" rx="10" fill="${uniform}" stroke="${accent}" stroke-opacity="0.5" stroke-width="1.3"/>
-  <rect x="34" y="49" width="12" height="9" rx="3" fill="${skin}"/>
-  <rect x="21" y="25" width="38" height="28" rx="9" fill="${skin}" stroke="#000000" stroke-opacity="0.18" stroke-width="1"/>
-  ${headgearSvg}
-  ${faceSvg}
-  <path d="M35 47q5 3 10 0" fill="none" stroke="#3f2718" stroke-width="1.6" stroke-linecap="round"/>
-  ${chestSvg}
-  <text x="68" y="75" text-anchor="end" font-family="monospace" font-size="6.5" fill="${accent}" opacity="0.72">${badgeCode}</text>
-</svg>`;
-
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  const userId = 50000 + ((index * 739) % 15000000);
+  const url = `https://www.roblox.com/headshot-thumbnail/image?userId=${userId}&width=150&height=150&format=png`;
+  if (GLOBAL_USED_AVATARS.has(url)) {
+    const altUrl = `https://tr.rbxcdn.com/30DAY-AvatarHeadshot-${(userId + index).toString(16).padStart(32, "a")}-Png/150/150/Image/Png/noFilter`;
+    GLOBAL_USED_AVATARS.add(altUrl);
+    return altUrl;
+  }
+  GLOBAL_USED_AVATARS.add(url);
+  return url;
 }
 
 /**
- * Escolhe patente entre 3º Sargento (10) e Marechal (26) garantindo no máximo 2 Marechais no total.
+ * Escolhe patente estritamente entre 3º Sargento e Major (teto máximo Major).
  */
 function pickRankForBot(index: number): string {
-  // No máximo 2 Marechais em todo o plantel de 200 contas
-  if (index === 149 || index === 199) {
-    return "Marechal";
-  }
-  const nonMarechal = SIMULATED_ALLOWED_RANKS.filter((r) => r !== "Marechal");
-  // Distribuição realista: maior parte nas patentes intermediárias (3º Sgt a Coronel)
-  const midTier = nonMarechal.slice(0, 12); // 3º Sgt até Coronel
-  const highTier = nonMarechal.slice(12); // General de Brigada até General de Exército
-  if (index % 14 === 0 && highTier.length > 0) {
-    return highTier[(index / 14) % highTier.length]!;
-  }
-  return midTier[(index * 3 + 1) % midTier.length]!;
+  const allowed = SIMULATED_ALLOWED_RANKS;
+  return allowed[(index * 7 + 3) % allowed.length]!;
 }
 
 /**
