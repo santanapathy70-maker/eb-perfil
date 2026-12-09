@@ -33,15 +33,12 @@ export class ErrorBoundary extends Component<Props, State> {
   private handleAutoRepair = async () => {
     this.setState({ repairing: true });
     try {
-      await executeDeepSelfHealing();
-      setTimeout(() => {
-        this.setState({ hasError: false, error: undefined, repairing: false });
-        window.location.reload();
-      }, 800);
+      await executeDeepSelfHealing().catch(() => {});
     } catch {
-      this.setState({ repairing: false });
-      window.location.reload();
+      // Ignore
     }
+    this.setState({ hasError: false, error: undefined, repairing: false });
+    window.location.href = "/painel";
   };
 
   public render() {

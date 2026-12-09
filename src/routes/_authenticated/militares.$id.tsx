@@ -97,7 +97,7 @@ function FichaPage() {
   const extra = parseExtraData(member.extra_data);
   const statusKey =
     extra.training_status ?? syncTrainingStatusForRank(member.rank, member.group_role);
-  const status = TRAINING_STATUS_LABEL[statusKey];
+  const status = TRAINING_STATUS_LABEL[statusKey] || { emoji: "🎖️", label: "Pronto" };
   const { slots, activeSlot, maxSlots } = readSlotsFromExtra(
     member.extra_data,
     visibleRank,

@@ -441,7 +441,7 @@ function AppLayout() {
 
         <div
           aria-label="Atalhos rápidos"
-          className="flex flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]"
+          className="flex flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] px-1 pr-6 whitespace-nowrap"
         >
           <Link
             to="/perfil"
@@ -639,7 +639,7 @@ function AppLayout() {
         aria-label="Navegação principal"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
       >
-        <ul className="mx-auto flex max-w-lg overflow-x-auto [scrollbar-width:none] md:max-w-5xl lg:max-w-6xl">
+        <ul className="mx-auto flex max-w-lg overflow-x-auto [scrollbar-width:none] px-2 pr-6 whitespace-nowrap md:max-w-5xl lg:max-w-6xl">
           {tabs.map(({ to, label, icon: Icon }) => (
             <li key={to} className="min-w-17 flex-1 shrink-0">
               <Link

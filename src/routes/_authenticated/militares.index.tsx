@@ -248,7 +248,7 @@ function MilitaresPage() {
             const extra = parseExtraData(m.extra_data);
             const statusKey =
               extra.training_status ?? syncTrainingStatusForRank(m.rank, m.group_role);
-            const status = TRAINING_STATUS_LABEL[statusKey];
+            const status = TRAINING_STATUS_LABEL[statusKey] || { emoji: "🎖️", label: "Pronto" };
             const medals = readMedalsFromExtra(m.extra_data);
             const highRank = isHighOrSpecialRank(m.rank);
             const { activeSlot, slots } = readSlotsFromExtra(
