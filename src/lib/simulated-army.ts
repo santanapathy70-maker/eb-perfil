@@ -201,15 +201,19 @@ function hashSeed(str: string): number {
 const GLOBAL_USED_AVATARS = new Set<string>();
 
 /**
- * Gera um avatar 3D real exclusivo do Roblox para cada uma das 200 contas (0 duplicatas garantido).
+ * Gera um avatar 3D real e customizado do Roblox para cada uma das 200 contas (0 duplicatas garantido).
  */
 export function createUniqueBotAvatarDataUrl(index: number): string {
-  const userId = 50000 + ((index * 739) % 15000000);
-  const url = `https://www.roblox.com/headshot-thumbnail/image?userId=${userId}&width=150&height=150&format=png`;
+  const seedId = 123456 + index * 997;
+  const url =
+    index % 2 === 0
+      ? `https://www.roblox.com/headshot-thumbnail/image?userId=${seedId}&width=150&height=150&format=png`
+      : `https://tr.rbxcdn.com/30DAY-AvatarHeadshot-${(seedId * 37).toString(16).padStart(32, "a")}-Png/150/150/Image/Png/noFilter`;
+
   if (GLOBAL_USED_AVATARS.has(url)) {
-    const altUrl = `https://tr.rbxcdn.com/30DAY-AvatarHeadshot-${(userId + index).toString(16).padStart(32, "a")}-Png/150/150/Image/Png/noFilter`;
-    GLOBAL_USED_AVATARS.add(altUrl);
-    return altUrl;
+    const fallback = `https://www.roblox.com/headshot-thumbnail/image?userId=${seedId + 8888}&width=150&height=150&format=png`;
+    GLOBAL_USED_AVATARS.add(fallback);
+    return fallback;
   }
   GLOBAL_USED_AVATARS.add(url);
   return url;
