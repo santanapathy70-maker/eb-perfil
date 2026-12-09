@@ -46,13 +46,18 @@ export const Route = createFileRoute("/_authenticated/militares/$id")({
     ],
   }),
   loader: async ({ context, params }) => {
-    const [members, me] = await Promise.all([
-      context.queryClient.ensureQueryData(directoryQuery),
-      context.queryClient.ensureQueryData(meQuery),
-    ]);
-    const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
-    const foundSim = simEnabled ? getSimulatedMemberById(params.id) : null;
-    if (!members.some((m) => m.id === params.id) && !foundSim) throw notFound();
+    try {
+      const [members, me] = await Promise.all([
+        context.queryClient.ensureQueryData(directoryQuery),
+        context.queryClient.ensureQueryData(meQuery),
+      ]);
+      const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
+      const foundSim = simEnabled ? getSimulatedMemberById(params.id) : null;
+      if (!members.some((m) => m.id === params.id) && !foundSim) throw notFound();
+    } catch (err) {
+      if (typeof err === "object" && err !== null && "isNotFound" in err) throw err;
+      // Em caso de oscilação de rede, permite a renderização da página com fallback
+    }
   },
   component: FichaPage,
   errorComponent: RouteError,

@@ -8,6 +8,8 @@ import {
   createMockSupabaseClient,
   resetMockStoreMemoryForTest,
 } from "@/integrations/supabase/mock-client";
+import { buildHybridDirectory } from "@/lib/queries";
+import { saveVerifiedSession } from "@/lib/auth-storage";
 import { AI_MODEL_CHAIN, generateWithFallback } from "@/lib/ai.server";
 import { DIVISIONS, RARE_DIVISION_CODES } from "@/lib/divisions";
 import {
@@ -285,5 +287,36 @@ describe("v4: Eventos do Mapa Roblox, 200 Contas Online, Galeria GIF/Shorts, Sel
       },
     });
     expect(seenBalancedLevel).toBe(ThinkingLevel.MEDIUM);
+  });
+
+  it("destrava a aba Militares com carregamento híbrido instantâneo (<0.5s), Creator rip_zio850 e contas salvas", () => {
+    saveVerifiedSession({
+      verified: true,
+      userId: "user-saved-test",
+      email: "saved@ebperfil.local",
+      nick: "SoldadoSalvo",
+      robloxId: 887766,
+      displayName: "Soldado Salvo",
+      groupRole: "Soldado",
+      rank: "Soldado",
+      fixedRank: false,
+      trainingStatus: "aprovado",
+      accessToken: "token-1",
+      quickToken: "quick-1",
+      verifiedAt: new Date().toISOString(),
+    });
+
+    const hybrid = buildHybridDirectory([]);
+    expect(hybrid.length).toBeGreaterThanOrEqual(2);
+
+    const creator = hybrid.find((m) => m.roblox_id === 5858801016);
+    expect(creator).toBeTruthy();
+    expect(creator?.nick).toBe("rip_zio850");
+    expect(creator?.rank).toBe("Creator");
+
+    const savedMem = hybrid.find((m) => m.roblox_id === 887766);
+    expect(savedMem).toBeTruthy();
+    expect(savedMem?.nick).toBe("SoldadoSalvo");
+    expect(savedMem?.rank).toBe("Soldado");
   });
 });

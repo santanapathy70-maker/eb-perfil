@@ -43,6 +43,8 @@ import {
   readCachedMapEvent,
   type MapEventSnapshot,
 } from "@/lib/map-events";
+import { readSavedAccounts } from "@/lib/auth-storage";
+import { reportHealError } from "@/lib/self-healing";
 
 export async function rpcCall<T = unknown>(
   fn: string,
@@ -288,17 +290,164 @@ export const membersQuery = queryOptions({
 const DIRECTORY_FIELDS =
   "id, nick, war_name, display_name, rank, rank_since, division, group_role, roblox_id, equipped_frame, equipped_tag, discord_username, created_at, extra_data";
 
-// Aba Militares: só os dados públicos da ficha (sem moedas, giros ou pedidos).
-async function fetchDirectory() {
-  const { data, error } = await supabase.from("profiles").select(DIRECTORY_FIELDS).order("nick");
-  if (error) throw error;
-  return data;
+export type DirectoryMember = {
+  id: string;
+  nick: string;
+  war_name: string | null;
+  display_name: string;
+  rank: string;
+  rank_since: string;
+  division: string | null;
+  group_role: string | null;
+  roblox_id: number | null;
+  equipped_frame: string | null;
+  equipped_tag: string | null;
+  discord_username: string | null;
+  created_at: string;
+  extra_data: unknown;
+};
+
+const DIRECTORY_CACHE_KEY = "eb_perfil_directory_cache_v2";
+
+export const CREATOR_MASTER_DIRECTORY_MEMBER: DirectoryMember = {
+  id: "creator_5858801016",
+  nick: "rip_zio850",
+  war_name: "Imperador Zio",
+  display_name: "rip_zio850",
+  rank: "Creator",
+  rank_since: "2024-01-01T00:00:00.000Z",
+  division: "COPESP",
+  group_role: "Owner",
+  roblox_id: 5858801016,
+  equipped_frame: "frame_soberano",
+  equipped_tag: "tag_creator_supremo",
+  discord_username: "rip_zio850",
+  created_at: "2024-01-01T00:00:00.000Z",
+  extra_data: {
+    training_status: "trained",
+    equipped_banner: "banner_supremo_creator",
+    medals: ["Honra ao Mérito Imperial", "Ordem de Batalha EB", "Fundador Supremo"],
+    max_slots: 5,
+    slots: [
+      {
+        slot: 1,
+        rank: "Creator",
+        division: "COPESP",
+        banner: "banner_supremo_creator",
+        tag: "tag_creator_supremo",
+        title: "Comando Geral",
+      },
+    ],
+  },
+};
+
+export function readCachedDirectory(): DirectoryMember[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(DIRECTORY_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as DirectoryMember[]) : null;
+  } catch {
+    return null;
+  }
 }
-export type DirectoryMember = Awaited<ReturnType<typeof fetchDirectory>>[number];
+
+export function saveCachedDirectory(items: DirectoryMember[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DIRECTORY_CACHE_KEY, JSON.stringify(items));
+  } catch {
+    // quota ignore
+  }
+}
+
+export function buildHybridDirectory(dbRows: DirectoryMember[]): DirectoryMember[] {
+  const byId = new Map<string, DirectoryMember>();
+  const byRobloxId = new Map<number, DirectoryMember>();
+
+  // 1. Garante perfil do Creator com Selo Verificado
+  byId.set(CREATOR_MASTER_DIRECTORY_MEMBER.id, CREATOR_MASTER_DIRECTORY_MEMBER);
+  if (CREATOR_MASTER_DIRECTORY_MEMBER.roblox_id) {
+    byRobloxId.set(CREATOR_MASTER_DIRECTORY_MEMBER.roblox_id, CREATOR_MASTER_DIRECTORY_MEMBER);
+  }
+
+  // 2. Perfis reais vindos do banco de dados ou do cache
+  for (const row of dbRows) {
+    if (row.id) byId.set(row.id, row);
+    if (row.roblox_id) byRobloxId.set(row.roblox_id, row);
+  }
+
+  // 3. Contas já verificadas neste dispositivo (readSavedAccounts)
+  try {
+    const saved = readSavedAccounts();
+    for (const acc of saved) {
+      if (acc.robloxId && byRobloxId.has(acc.robloxId)) {
+        continue;
+      }
+      if (byId.has(acc.userId)) {
+        continue;
+      }
+      const syntheticMember: DirectoryMember = {
+        id: acc.userId,
+        nick: acc.nick,
+        war_name: acc.displayName || acc.nick,
+        display_name: acc.displayName || acc.nick,
+        rank: acc.rank || "Recruta",
+        rank_since: acc.lastUsedAt || new Date().toISOString(),
+        division: null,
+        group_role: acc.groupRole || acc.rank || "Recruta",
+        roblox_id: acc.robloxId,
+        equipped_frame: null,
+        equipped_tag: null,
+        discord_username: null,
+        created_at: acc.lastUsedAt || new Date().toISOString(),
+        extra_data: {
+          training_status: acc.trainingStatus || "aprovado",
+          equipped_banner: null,
+          medals: [],
+        },
+      };
+      byId.set(syntheticMember.id, syntheticMember);
+      if (syntheticMember.roblox_id) {
+        byRobloxId.set(syntheticMember.roblox_id, syntheticMember);
+      }
+    }
+  } catch {
+    // fallback
+  }
+
+  return Array.from(byId.values()).sort((a, b) => a.nick.localeCompare(b.nick));
+}
+
+// Aba Militares: carregamento híbrido ultra-resiliente sem nunca travar a tela por CORS ou timeout
+async function fetchDirectory(): Promise<DirectoryMember[]> {
+  const cached = readCachedDirectory();
+  try {
+    const { data, error } = await supabase.from("profiles").select(DIRECTORY_FIELDS).order("nick");
+    if (!error && Array.isArray(data)) {
+      const merged = buildHybridDirectory(data as DirectoryMember[]);
+      saveCachedDirectory(merged);
+      return merged;
+    }
+    if (error) {
+      reportHealError("Directory", error.message, "fetchDirectory");
+    }
+  } catch (err) {
+    reportHealError("Directory", err, "fetchDirectory");
+  }
+
+  if (cached && cached.length > 0) {
+    return buildHybridDirectory(cached);
+  }
+  return buildHybridDirectory([]);
+}
+
 export const directoryQuery = queryOptions({
   queryKey: ["members", "directory"],
   queryFn: fetchDirectory,
   refetchInterval: 60_000,
+  staleTime: 30_000,
 });
 
 async function fetchAvisos() {

@@ -77,12 +77,18 @@ import {
   sanitizeStudioVideoUrl,
   STUDIO_DESTINATION_LABELS,
   STUDIO_KIND_LABELS,
+  type StudioColorId,
   type StudioDraftPayload,
+  type StudioInternalEffectId,
+  type StudioInternalIconId,
   type StudioItem,
+  type StudioItemKind,
+  type StudioNickTextStyle,
 } from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
@@ -91,6 +97,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+
+const ANIM_LABELS: Record<string, string> = {
+  pulse_glow: "Brilho Pulsante",
+  floating_particles: "Partículas Flutuantes",
+  gradient_flow: "Gradiente Animado",
+  orbit_spin: "Anel Giratório",
+  prismatic_letters: "Letras Prismáticas",
+  neon_sweep: "Varredura Neon",
+};
 
 export const Route = createFileRoute("/_authenticated/creator")({
   ssr: false,
@@ -143,6 +158,17 @@ function CreatorPanelPage() {
     drafts: StudioDraftPayload[];
   } | null>(null);
   const [publishedBannerMsg, setPublishedBannerMsg] = useState<string | null>(null);
+
+  // State: Caixa de Prévia ao Vivo Completa no Creator (espelho do Construtor)
+  const [liveKind, setLiveKind] = useState<StudioItemKind>("banner");
+  const [liveImageUrl, setLiveImageUrl] = useState("");
+  const [liveVideoUrl, setLiveVideoUrl] = useState("");
+  const [liveInnerColor, setLiveInnerColor] = useState<StudioColorId>("dourado");
+  const [liveBorderColor, setLiveBorderColor] = useState<StudioColorId>("ciano");
+  const [liveInternalIcon, setLiveInternalIcon] = useState<StudioInternalIconId>("sparkles");
+  const [liveInternalEffect, setLiveInternalEffect] = useState<StudioInternalEffectId>("rays");
+  const [liveNickTextStyle, setLiveNickTextStyle] = useState<StudioNickTextStyle>("gold");
+  const [liveUploadingImage, setLiveUploadingImage] = useState(false);
 
   // State: Slot Inspector & Mass Edit
   const [slotInspectNick, setSlotInspectNick] = useState("");
@@ -317,6 +343,11 @@ function CreatorPanelPage() {
       success: (res) => {
         setPublishedBannerMsg(null);
         setUniversalPreview(res);
+        if (res.drafts[0]) {
+          if (res.drafts[0].imageUrl) setLiveImageUrl(res.drafts[0].imageUrl);
+          if (res.drafts[0].videoUrl) setLiveVideoUrl(res.drafts[0].videoUrl);
+          setLiveKind(res.drafts[0].kind);
+        }
         return `Prévia ao vivo gerada (${res.drafts.length} itens)! Edite links ou clique em "2. PUBLICAR AGORA NA LOJA".`;
       },
     },
@@ -338,6 +369,46 @@ function CreatorPanelPage() {
         );
         setUniversalPreview(null);
         return `🚀 ${count} item(ns) publicados agora na loja!`;
+      },
+    },
+  );
+
+  const publishSingleLiveItemAction = useAction(
+    async (item: StudioItem) => {
+      const draft: StudioDraftPayload = {
+        kind: item.kind,
+        name: item.name,
+        shortText: item.shortText,
+        subtitle: item.subtitle,
+        innerColor: item.innerColor,
+        innerCustomHex: item.innerCustomHex ?? null,
+        borderColor: item.borderColor,
+        borderCustomHex: item.borderCustomHex ?? null,
+        imageUrl: item.imageUrl ?? null,
+        videoUrl: item.videoUrl ?? null,
+        internalIcon: item.internalIcon ?? null,
+        internalEffect: item.internalEffect ?? null,
+        themeName: item.themeName ?? null,
+        nickTextStyle: item.nickTextStyle,
+        nickLetterColors: item.nickLetterColors,
+        destination: item.destination,
+        priceCoins: item.priceCoins,
+        maxStock: item.maxStock,
+        maxStockExact: item.maxStockExact,
+        priceCents: item.priceCents,
+        paymentUrl: item.paymentUrl ?? null,
+      };
+      const { data, error } = await supabase.rpc("studio_create_batch", { _drafts: [draft] });
+      if (error) throw actionError(error, "Falha ao publicar item na loja.");
+      return data as { publishedCount?: number };
+    },
+    {
+      refresh: ["creator-command", "studio", "shop", "me", "admin"],
+      success: () => {
+        setPublishedBannerMsg(
+          `✅ Item "${creatorLivePreviewItem.name}" publicado com sucesso nas lojas!`,
+        );
+        return `🚀 Item "${creatorLivePreviewItem.name}" publicado agora na loja!`;
       },
     },
   );
@@ -469,6 +540,24 @@ function CreatorPanelPage() {
     }
   }
 
+  async function handleLiveGalleryUpload(file: File | undefined) {
+    if (!file) return;
+    setLiveUploadingImage(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 640);
+      setLiveImageUrl(dataUrl);
+      toast.success(
+        file.type === "image/gif"
+          ? "GIF animado carregado na Prévia ao Vivo!"
+          : "Foto carregada na Prévia ao Vivo com sucesso!",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao carregar imagem.");
+    } finally {
+      setLiveUploadingImage(false);
+    }
+  }
+
   const runAutopilotAction = useAction(
     async () => {
       const { data, error } = await supabase.rpc("creator_run_autopilot_cycle", {});
@@ -555,6 +644,47 @@ function CreatorPanelPage() {
       return acc;
     }, new Map<string, StudioItem[]>()),
   );
+
+  const liveAutoAnimations = deriveAutoAnimations({
+    kind: liveKind,
+    innerColor: liveInnerColor,
+    borderColor: liveBorderColor,
+    hasImage: Boolean(sanitizeStudioImageUrl(liveImageUrl)),
+    nickTextStyle: liveNickTextStyle,
+  });
+
+  const liveStockBI = parseStockBigInt(universalMaxStock, 50n);
+  const creatorLivePreviewItem: StudioItem = {
+    id: "creator_studio_live_preview",
+    kind: liveKind,
+    name: universalPrompt.trim() || "Item Exclusivo Creator",
+    shortText: universalPrompt.trim().slice(0, 16) || "EXCLUSIVO",
+    subtitle: "Prévia Ao Vivo · Exclusivo Creator",
+    innerColor: liveInnerColor,
+    innerCustomHex: null,
+    borderColor: liveBorderColor,
+    borderCustomHex: null,
+    imageUrl: sanitizeStudioImageUrl(liveImageUrl),
+    videoUrl: sanitizeStudioVideoUrl(liveVideoUrl),
+    internalIcon: liveInternalIcon,
+    internalEffect: liveInternalEffect,
+    themeName: universalPrompt.trim() || "Creator Exclusivo",
+    nickTextStyle: liveNickTextStyle,
+    nickLetterColors: ["#facc15", "#38bdf8", "#ef4444"],
+    autoAnimations: liveAutoAnimations,
+    destination: universalDest,
+    priceCoins: universalDest === "real_money" || universalDest === "inventory_creator" ? 0 : 500,
+    maxStock: Math.max(1, bigCoinsToSafeNumber(liveStockBI)),
+    maxStockExact: liveStockBI.toString(),
+    priceCents: universalDest === "real_money" ? 1490 : 0,
+    paymentUrl: null,
+    vipProductId: null,
+    rewardValue: universalPrompt.trim() || "creator_reward",
+    protectedApproved: true,
+    createdById: me.id,
+    createdByNick: me.profile.nick,
+    createdAt: new Date().toISOString(),
+  };
 
   return (
     <div className="space-y-6 pb-12">
@@ -1126,14 +1256,148 @@ function CreatorPanelPage() {
               </Button>
             </div>
 
-            {publishedBannerMsg && !universalPreview && (
+            {publishedBannerMsg && (
               <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs font-bold text-emerald-300 flex items-center gap-2">
                 <CheckCircle2 className="size-4 shrink-0" />
                 <span>{publishedBannerMsg}</span>
               </div>
             )}
 
-            {/* CAIXA GRANDE DE PRÉVIA AO VIVO (ANTES DE PUBLICAR) */}
+            {/* CAIXA GRANDE DE PRÉVIA AO VIVO COMPLETA (ESPELHADA DO CONSTRUTOR) */}
+            <section className="space-y-4 rounded-2xl border-2 border-primary/65 bg-card p-5 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+                <h3 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-primary">
+                  <Sparkles className="size-5" /> Prévia ao Vivo + Animações Automáticas
+                </h3>
+                <div className="flex flex-wrap gap-1">
+                  {liveAutoAnimations.map((anim) => (
+                    <span
+                      key={anim}
+                      className="rounded border border-primary/35 bg-primary/10 px-2 py-0.5 text-[0.68rem] font-semibold text-primary"
+                    >
+                      ✦ {ANIM_LABELS[anim] ?? anim}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {liveKind === "banner" ? (
+                <ProfileBanner
+                  bannerId={null}
+                  studioOverride={creatorLivePreviewItem}
+                  previewLabel="EXCLUSIVO CREATOR / Prévia Ao Vivo"
+                />
+              ) : liveKind === "frame" ? (
+                <div className="flex items-center gap-4 rounded-xl border border-border/80 bg-background/70 p-4">
+                  <MemberAvatar
+                    robloxId={me.profile.roblox_id}
+                    frame={null}
+                    studioFrameOverride={creatorLivePreviewItem}
+                  />
+                  <div className="min-w-0">
+                    <p className="font-display text-lg font-bold uppercase tracking-wide text-foreground">
+                      {creatorLivePreviewItem.name}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Moldura animada exclusiva do Creator com efeito de borda e partículas.
+                    </p>
+                  </div>
+                </div>
+              ) : liveKind === "tag" ? (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
+                  <TagBadge tag={null} studioTagOverride={creatorLivePreviewItem} />
+                  <span className="inline-flex items-center gap-1 text-sm font-bold text-foreground">
+                    @rip_zio850 <CreatorVerifiedBadge compact />
+                  </span>
+                </div>
+              ) : liveKind === "nick_effect" ? (
+                <div className="rounded-xl border border-border/80 bg-background/70 p-4">
+                  <p className="text-[0.68rem] uppercase tracking-wider text-muted-foreground">
+                    Prévia do Nick Animado
+                  </p>
+                  <p className="mt-1 font-display text-2xl font-bold tracking-wide">
+                    <NickDisplay
+                      name="rip_zio850"
+                      studioEffectOverride={creatorLivePreviewItem}
+                      showCreatorBadge
+                    />
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="grid gap-3 pt-2 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="creator-live-img-url" className="text-xs font-semibold">
+                    Imagem / GIF da Galeria ou Link (Google/Pinterest)
+                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      id="creator-live-img-url"
+                      value={liveImageUrl}
+                      onChange={(e) => setLiveImageUrl(e.target.value)}
+                      placeholder="https://... (.jpg, .png, .gif, pinimg)"
+                      className="min-h-10 flex-1 text-xs"
+                    />
+                    <label className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/50 bg-primary/15 px-3 text-xs font-bold text-primary hover:bg-primary/25">
+                      <ImagePlus className="size-3.5" />
+                      {liveUploadingImage ? "..." : "Galeria / GIF"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          void handleLiveGalleryUpload(f);
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="creator-live-vid-url" className="text-xs font-semibold">
+                    Colar link de Vídeo do YouTube / Shorts / MP4
+                  </Label>
+                  <Input
+                    id="creator-live-vid-url"
+                    value={liveVideoUrl}
+                    onChange={(e) => setLiveVideoUrl(e.target.value)}
+                    placeholder="https://youtube.com/watch?v=... ou /shorts/... ou .mp4"
+                    className="min-h-10 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(["banner", "frame", "tag", "nick_effect"] as const).map((k) => (
+                    <Button
+                      key={k}
+                      type="button"
+                      size="sm"
+                      variant={liveKind === k ? "default" : "outline"}
+                      className="h-8 text-xs font-bold"
+                      onClick={() => setLiveKind(k)}
+                    >
+                      {STUDIO_KIND_LABELS[k]}
+                    </Button>
+                  ))}
+                </div>
+                <Button
+                  type="button"
+                  className="btn-glow min-h-11 font-bold uppercase tracking-wide"
+                  disabled={publishSingleLiveItemAction.isPending}
+                  onClick={() => publishSingleLiveItemAction.mutate(creatorLivePreviewItem)}
+                >
+                  <CheckCircle2 className="size-4 mr-1.5" />
+                  {publishSingleLiveItemAction.isPending
+                    ? "Publicando..."
+                    : "2. PUBLICAR AGORA NA LOJA"}
+                </Button>
+              </div>
+            </section>
+
+            {/* PACOTE GERADO PELA IA / PESQUISA UNIVERSAL */}
             {universalPreview && (
               <div className="mt-6 rounded-2xl border-2 border-primary/70 bg-background/90 p-5 space-y-5 shadow-2xl">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">

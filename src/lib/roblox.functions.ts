@@ -8,6 +8,7 @@ import {
   findRobloxUser,
   getGroupRole,
   getRobloxAvatar,
+  getRobloxGroupMembersSnapshot,
   getRobloxProfile,
   isAdminShortcutConfigured,
   issueSessionFor,
@@ -266,3 +267,8 @@ export const syncRobloxMapEvent = createServerFn({ method: "POST" })
       syncedByNick: data?.syncedByNick,
     }),
   );
+
+/** Busca membros públicos do grupo EB Emperor (739314350) em segundo plano no servidor sem travar a tela. */
+export const fetchRobloxGroupMembers = createServerFn({ method: "GET" }).handler(async () => {
+  return await getRobloxGroupMembersSnapshot();
+});

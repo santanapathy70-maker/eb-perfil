@@ -1,8 +1,16 @@
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { ChevronRight, Search } from "lucide-react";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { ChevronRight, RefreshCw, Search, Users } from "lucide-react";
 
-import { mapEventQuery, directoryQuery, meQuery } from "@/lib/queries";
+import {
+  buildHybridDirectory,
+  mapEventQuery,
+  directoryQuery,
+  meQuery,
+  type DirectoryMember,
+} from "@/lib/queries";
+import { fetchRobloxGroupMembers } from "@/lib/roblox.functions";
 import { matchesMember } from "@/lib/discord";
 import {
   TRAINING_STATUS_LABEL,
@@ -20,7 +28,7 @@ import {
   isCreatorExclusiveCosmetic,
 } from "@/lib/shop";
 import { parseExtraData } from "@/lib/app-types";
-import { getSimulatedArmySnapshot } from "@/lib/simulated-army";
+import { getSimulatedArmySnapshot, type SimulatedMemberRecord } from "@/lib/simulated-army";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import {
   CreatorVerifiedBadge,
@@ -32,7 +40,8 @@ import {
 } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { GROUP_ID, GROUP_NAME, PageHeader } from "@/components/brand";
-import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { EmptyState, RouteNotFound } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const MAX_SHOWN = 50;
@@ -57,45 +66,152 @@ export const Route = createFileRoute("/_authenticated/militares/")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(directoryQuery),
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(mapEventQuery),
-    ]),
+  loader: async ({ context }) => {
+    // Nunca bloqueia a tela com erro de conexão — carregamento ultra-resiliente
+    try {
+      await Promise.allSettled([
+        context.queryClient.ensureQueryData(directoryQuery),
+        context.queryClient.ensureQueryData(meQuery),
+        context.queryClient.ensureQueryData(mapEventQuery),
+      ]);
+    } catch {
+      // Ignora erro no loader para renderizar o fallback híbrido instantaneamente
+    }
+  },
   component: MilitaresPage,
-  errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
 });
 
 function MilitaresPage() {
-  const { data: realMembers } = useSuspenseQuery(directoryQuery);
+  const { data: realMembersData, refetch, isFetching, isError } = useQuery(directoryQuery);
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
   const { q } = Route.useSearch();
   const navigate = Route.useNavigate();
 
+  const [groupSyncMembers, setGroupSyncMembers] = useState<DirectoryMember[]>([]);
+
+  // Sincronização em segundo plano dos membros públicos do Grupo Roblox 739314350 (sem travar a tela nem causar CORS)
+  useEffect(() => {
+    let active = true;
+    void fetchRobloxGroupMembers()
+      .then((groupMem) => {
+        if (!active || !Array.isArray(groupMem) || groupMem.length === 0) return;
+        const converted: DirectoryMember[] = groupMem.map((gm) => ({
+          id: `rbx_grp_${gm.robloxId}`,
+          nick: gm.nick,
+          war_name: gm.displayName || gm.nick,
+          display_name: gm.displayName || gm.nick,
+          rank: gm.rank,
+          rank_since: new Date().toISOString(),
+          division: null,
+          group_role: gm.roleName,
+          roblox_id: gm.robloxId,
+          equipped_frame: null,
+          equipped_tag: null,
+          discord_username: null,
+          created_at: new Date().toISOString(),
+          extra_data: {
+            training_status: syncTrainingStatusForRank(gm.rank, gm.roleName),
+            equipped_banner: null,
+            medals: [],
+          },
+        }));
+        setGroupSyncMembers(converted);
+      })
+      .catch(() => {
+        // Silencioso se Roblox API oscilar ou atingir quota
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const realMembers = realMembersData ?? buildHybridDirectory([]);
   const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
   const simulatedMembers = getSimulatedArmySnapshot({
     enabled: simEnabled,
     activeEventTheme: mapEvent.themeKey,
   });
 
-  const combinedMembers = [
-    ...realMembers.map((m) => ({
-      ...m,
-      isSimulated: false as const,
-      avatarDataUrl: null as string | null,
-    })),
-    ...simulatedMembers,
-  ];
+  // Carregamento Híbrido Instantâneo: Reais salvos + Grupo Roblox 739314350 + 200 contas online simuladas
+  type CombinedDirectoryEntry =
+    | (DirectoryMember & { isSimulated: false; avatarDataUrl: string | null })
+    | SimulatedMemberRecord;
+
+  const combinedMembers = useMemo(() => {
+    const byId = new Map<string, CombinedDirectoryEntry>();
+    const byRoblox = new Map<number, CombinedDirectoryEntry>();
+
+    for (const m of realMembers) {
+      const entry: CombinedDirectoryEntry = {
+        ...m,
+        isSimulated: false as const,
+        avatarDataUrl: null as string | null,
+      };
+      byId.set(m.id, entry);
+      if (m.roblox_id) byRoblox.set(m.roblox_id, entry);
+    }
+
+    for (const gm of groupSyncMembers) {
+      if (gm.roblox_id && !byRoblox.has(gm.roblox_id) && !byId.has(gm.id)) {
+        const entry: CombinedDirectoryEntry = {
+          ...gm,
+          isSimulated: false as const,
+          avatarDataUrl: null as string | null,
+        };
+        byId.set(gm.id, entry);
+        if (gm.roblox_id) byRoblox.set(gm.roblox_id, entry);
+      }
+    }
+
+    for (const sm of simulatedMembers) {
+      if (!byId.has(sm.id)) {
+        byId.set(sm.id, sm);
+      }
+    }
+
+    return Array.from(byId.values());
+  }, [realMembers, groupSyncMembers, simulatedMembers]);
 
   const found = combinedMembers.filter((m) => matchesMember(m, q));
   const shown = found.slice(0, MAX_SHOWN);
 
   return (
     <>
-      <PageHeader title="Militares" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageHeader title="Militares" />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+          className="gap-1.5 border-primary/40 text-xs font-bold text-primary hover:bg-primary/10"
+        >
+          <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
+          {isFetching ? "Atualizando..." : "Tentar de novo / Recarregar"}
+        </Button>
+      </div>
+
+      {isError ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <span>
+            Rede externa instável. Exibindo contingência híbrida local (Creator, contas salvas e 200
+            online).
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => void refetch()}
+            className="h-7 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+          >
+            Tentar de novo
+          </Button>
+        </div>
+      ) : null}
+
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -108,7 +224,8 @@ function MilitaresPage() {
         />
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
+        <span className="flex items-center gap-1.5">
+          <Users className="size-3.5 text-primary" />
           {found.length} {found.length === 1 ? "militar" : "militares"} · {GROUP_NAME} · ID{" "}
           {GROUP_ID}
         </span>

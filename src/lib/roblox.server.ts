@@ -1,6 +1,6 @@
 // Server-only: talks to Roblox's public API and signs the bio-verification challenge.
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { syncTrainingStatusForRank } from "./ranks";
+import { rankForGroupRole, syncTrainingStatusForRank } from "./ranks";
 
 export const ROBLOX_GROUP_ID = 739314350;
 const CHALLENGE_TTL_MS = 15 * 60_000;
@@ -141,6 +141,66 @@ export async function getGroupRole(robloxId: number): Promise<string | null> {
     `https://groups.roblox.com/v2/users/${robloxId}/groups/roles`,
   )) as { data?: { group: { id: number }; role: { name: string } }[] };
   return json.data?.find((entry) => entry.group.id === ROBLOX_GROUP_ID)?.role.name ?? null;
+}
+
+export type RobloxGroupMemberItem = {
+  robloxId: number;
+  nick: string;
+  displayName: string;
+  roleName: string;
+  rank: string;
+};
+
+/**
+ * Consulta membros públicos do Grupo 739314350 no servidor com timeout rápido
+ * e sem nenhum risco de CORS no navegador.
+ */
+export async function getRobloxGroupMembersSnapshot(
+  groupId = ROBLOX_GROUP_ID,
+): Promise<RobloxGroupMemberItem[]> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const rolesRes = (await robloxJson(`https://groups.roblox.com/v1/groups/${groupId}/roles`, {
+      signal: controller.signal,
+    })) as { roles?: { id: number; name: string; rank: number }[] };
+    clearTimeout(timer);
+
+    const roles = Array.isArray(rolesRes?.roles) ? rolesRes.roles : [];
+    const members: RobloxGroupMemberItem[] = [];
+
+    // Busca membros dos cargos principais em paralelo/rápido
+    for (const r of roles.slice(-6)) {
+      try {
+        const memController = new AbortController();
+        const memTimer = setTimeout(() => memController.abort(), 2000);
+        const memJson = (await robloxJson(
+          `https://groups.roblox.com/v1/groups/${groupId}/roles/${r.id}/users?limit=25`,
+          { signal: memController.signal },
+        )) as { data?: { id: number; name: string; displayName: string }[] };
+        clearTimeout(memTimer);
+
+        if (Array.isArray(memJson?.data)) {
+          for (const u of memJson.data) {
+            const groupRank = rankForGroupRole(r.name);
+            members.push({
+              robloxId: u.id,
+              nick: u.name,
+              displayName: u.displayName || u.name,
+              roleName: r.name,
+              rank: groupRank?.rank ?? r.name,
+            });
+          }
+        }
+      } catch {
+        // Ignora erro em cargo individual
+      }
+    }
+    return members;
+  } catch (err) {
+    console.warn("getRobloxGroupMembersSnapshot error:", err);
+    return [];
+  }
 }
 
 // Server-side scrypt hash store for the Admin Secret Code when ADMIN_SHORTCUT_CODE env var is not preset.
