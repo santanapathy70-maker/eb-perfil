@@ -90,6 +90,7 @@ export type GlobalSystemConfig = {
   dailyCoinsAmount: number;
   globalMotd: string;
   autopilotEnabled: boolean;
+  simulatedOnlineEnabled?: boolean;
   autopilotLastRunAt: string | null;
   autopilotCycleCount: number;
   autopilotSummary: string | null;
@@ -107,6 +108,7 @@ export const DEFAULT_GLOBAL_CONFIG: GlobalSystemConfig = {
   dailyCoinsAmount: 500,
   globalMotd: "",
   autopilotEnabled: false,
+  simulatedOnlineEnabled: true,
   autopilotLastRunAt: null,
   autopilotCycleCount: 0,
   autopilotSummary: null,
@@ -242,6 +244,11 @@ export type ExtraProfileData = {
   admin_permissions?: Partial<AdminPermissions>;
   system_progress?: Record<string, PlayerSystemProgress>;
   missions?: PlayerMissionsState;
+  event_missions_claimed?: Record<string, string[]>;
+  unlocked_event_rewards?: string[];
+  sim_avatar_svg?: string;
+  sim_online_24_7?: boolean;
+  sim_daily_action?: string;
 };
 
 export function parseExtraData(raw: unknown): ExtraProfileData {

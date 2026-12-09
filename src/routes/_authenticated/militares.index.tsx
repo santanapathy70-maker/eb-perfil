@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronRight, Search } from "lucide-react";
 
-import { directoryQuery, meQuery } from "@/lib/queries";
+import { mapEventQuery, directoryQuery, meQuery } from "@/lib/queries";
 import { matchesMember } from "@/lib/discord";
 import {
   TRAINING_STATUS_LABEL,
@@ -20,8 +20,16 @@ import {
   isCreatorExclusiveCosmetic,
 } from "@/lib/shop";
 import { parseExtraData } from "@/lib/app-types";
+import { getSimulatedArmySnapshot } from "@/lib/simulated-army";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
-import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import {
+  CreatorVerifiedBadge,
+  DiscordBadge,
+  MemberAvatar,
+  NickDisplay,
+  TagBadge,
+  isCreatorIdentity,
+} from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { GROUP_ID, GROUP_NAME, PageHeader } from "@/components/brand";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
@@ -53,6 +61,7 @@ export const Route = createFileRoute("/_authenticated/militares/")({
     Promise.all([
       context.queryClient.ensureQueryData(directoryQuery),
       context.queryClient.ensureQueryData(meQuery),
+      context.queryClient.ensureQueryData(mapEventQuery),
     ]),
   component: MilitaresPage,
   errorComponent: RouteError,
@@ -60,12 +69,28 @@ export const Route = createFileRoute("/_authenticated/militares/")({
 });
 
 function MilitaresPage() {
-  const { data: members } = useSuspenseQuery(directoryQuery);
+  const { data: realMembers } = useSuspenseQuery(directoryQuery);
   const { data: me } = useSuspenseQuery(meQuery);
+  const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
   const { q } = Route.useSearch();
   const navigate = Route.useNavigate();
 
-  const found = members.filter((m) => matchesMember(m, q));
+  const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
+  const simulatedMembers = getSimulatedArmySnapshot({
+    enabled: simEnabled,
+    activeEventTheme: mapEvent.themeKey,
+  });
+
+  const combinedMembers = [
+    ...realMembers.map((m) => ({
+      ...m,
+      isSimulated: false as const,
+      avatarDataUrl: null as string | null,
+    })),
+    ...simulatedMembers,
+  ];
+
+  const found = combinedMembers.filter((m) => matchesMember(m, q));
   const shown = found.slice(0, MAX_SHOWN);
 
   return (
@@ -82,9 +107,18 @@ function MilitaresPage() {
           onChange={(e) => void navigate({ to: ".", search: { q: e.target.value }, replace: true })}
         />
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {found.length} {found.length === 1 ? "militar" : "militares"} · {GROUP_NAME} · ID {GROUP_ID}
-      </p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          {found.length} {found.length === 1 ? "militar" : "militares"} · {GROUP_NAME} · ID{" "}
+          {GROUP_ID}
+        </span>
+        {simEnabled ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+            <span className="size-2 rounded-full bg-emerald-400" />
+            {simulatedMembers.length + realMembers.length} Online 24/7
+          </span>
+        ) : null}
+      </div>
 
       {shown.length === 0 ? (
         <div className="mt-4">
@@ -148,7 +182,12 @@ function MilitaresPage() {
                     />
                   ) : null}
                   <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-                    <MemberAvatar robloxId={m.roblox_id} frame={safeFrame} className="size-13" />
+                    <MemberAvatar
+                      robloxId={m.roblox_id}
+                      avatarDataUrl={m.avatarDataUrl}
+                      frame={safeFrame}
+                      className="size-13"
+                    />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate font-semibold">
@@ -157,11 +196,25 @@ function MilitaresPage() {
                             effectId={safeNickEffect}
                             customPalette={extra.nick_palette ?? null}
                             allowCreatorPrismatic={memberIsCreator}
+                            showCreatorBadge={
+                              isCreatorIdentity(m.roblox_id, m.nick, m.rank) || memberIsCreator
+                            }
                           />
                         </p>
                         <TagBadge tag={safeTag} />
+                        {m.isSimulated ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                            <span className="size-1.5 rounded-full bg-emerald-400" />
+                            Online
+                          </span>
+                        ) : null}
                       </div>
-                      <p className="truncate text-xs text-muted-foreground">@{m.nick}</p>
+                      <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+                        <span className="truncate">@{m.nick}</span>
+                        {isCreatorIdentity(m.roblox_id, m.nick, m.rank) ? (
+                          <CreatorVerifiedBadge compact />
+                        ) : null}
+                      </p>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         {rankInfo(m.rank).studioItem ? (
                           <StudioRankChip rank={m.rank} />

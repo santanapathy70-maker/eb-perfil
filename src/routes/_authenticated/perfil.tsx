@@ -56,8 +56,17 @@ import {
   nickEffectInfo,
   tagInfo,
 } from "@/lib/shop";
+import { ensureEventRewardsRegistered } from "@/lib/map-events";
+import { getAllStudioItems } from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
-import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import {
+  CreatorVerifiedBadge,
+  DiscordBadge,
+  MemberAvatar,
+  NickDisplay,
+  TagBadge,
+  isCreatorIdentity,
+} from "@/components/member-avatar";
 import { NickPaletteEditor } from "@/components/nick-palette-editor";
 import { ProfileBanner } from "@/components/profile-banner";
 import { newDiscordCode, normalizeDiscord, syncedDiscordRole } from "@/lib/discord";
@@ -191,7 +200,15 @@ function PerfilPage() {
   const highRank = isHighOrSpecialRank(me.profile.rank);
 
   const rows: [string, ReactNode][] = [
-    ["Nick do Roblox", `@${me.profile.nick}`],
+    [
+      "Nick do Roblox",
+      <span key="rnick" className="inline-flex items-center justify-end gap-1.5">
+        <span>@{me.profile.nick}</span>
+        {isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank) ? (
+          <CreatorVerifiedBadge compact />
+        ) : null}
+      </span>,
+    ],
     [
       `Patente Ativa (Slot ${activeSlot})`,
       <span key="rank" className="inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
@@ -232,6 +249,14 @@ function PerfilPage() {
     slots,
     shop.owned,
   );
+  ensureEventRewardsRegistered();
+  const allPerfilStudioItems = [
+    ...shop.studioItems,
+    ...getAllStudioItems().filter(
+      (st) => st.id.startsWith("evt_") && !shop.studioItems.some((s) => s.id === st.id),
+    ),
+  ];
+
   const ownsStudio = (st: { id: string; rewardValue: string; destination: string }) =>
     (st.destination === "inventory_creator" && isCreator) ||
     shop.owned.includes(st.id) ||
@@ -243,7 +268,7 @@ function PerfilPage() {
       if (b.id === SECRET_BANNER_ID) return canSeeZioSecret;
       return shop.owned.includes(b.id);
     }),
-    ...shop.studioItems
+    ...allPerfilStudioItems
       .filter((s) => s.kind === "banner" && ownsStudio(s))
       .map((s) => bannerInfo(s.id))
       .filter((b): b is NonNullable<typeof b> => Boolean(b)),
@@ -268,7 +293,7 @@ function PerfilPage() {
       if (t.id === "tag_instrutor" && me.isInstructor) return true;
       return false;
     }),
-    ...shop.studioItems
+    ...allPerfilStudioItems
       .filter((s) => s.kind === "tag" && ownsStudio(s))
       .map((s) => tagInfo(s.id))
       .filter((t): t is NonNullable<typeof t> => Boolean(t)),
@@ -350,7 +375,12 @@ function PerfilPage() {
                 allowCreatorPrismatic={isCreator}
               />
             </p>
-            <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
+            <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+              <span className="truncate">@{me.profile.nick}</span>
+              {isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank) ? (
+                <CreatorVerifiedBadge />
+              ) : null}
+            </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
               {me.profile.discord_username ? (
                 <DiscordBadge rank={syncedDiscordRole(me.profile.rank, me.profile.group_role)} />

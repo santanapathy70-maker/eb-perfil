@@ -3,10 +3,12 @@ import { AI_MODEL_CHAIN, generateWithFallback, isTransientAiError } from "@/lib/
 
 describe("Sistema de Fallback e Retry da IA Gemini (Erro 503)", () => {
   it("uses fast free-tier Gemini models and excludes retired models", () => {
+    expect(AI_MODEL_CHAIN).toContain("gemini-4-hydrogen");
+    expect(AI_MODEL_CHAIN).toContain("gemini-3.5-flash-lite");
     expect(AI_MODEL_CHAIN).toContain("gemini-2.5-flash");
-    expect(AI_MODEL_CHAIN).toContain("gemini-2.0-flash-lite");
+    expect(AI_MODEL_CHAIN).not.toContain("gemini-2.0-flash-lite");
     expect(AI_MODEL_CHAIN).not.toContain("gemini-2.0-flash");
-    expect(AI_MODEL_CHAIN.some((m) => m.includes("1.5"))).toBe(false);
+    expect(AI_MODEL_CHAIN.some((m) => m.includes("1.5") || m.includes("2.0"))).toBe(false);
   });
 
   it("detects 503 / UNAVAILABLE / high demand as transient errors", () => {
@@ -26,7 +28,7 @@ describe("Sistema de Fallback e Retry da IA Gemini (Erro 503)", () => {
       contents: "Qual a hierarquia do EB Emperor?",
       systemInstruction: "Assistente EB",
       retryDelaysMs: [0],
-      models: ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.0-flash-lite"],
+      models: ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-2.5-flash"],
       executor: async (req) => {
         attemptedModels.push(req.model);
         if (req.model === "gemini-4-hydrogen") {
@@ -36,8 +38,12 @@ describe("Sistema de Fallback e Retry da IA Gemini (Erro 503)", () => {
       },
     });
 
-    expect(attemptedModels).toEqual(["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-2.5-flash"]);
-    expect(result.text).toBe("Resposta de gemini-2.5-flash");
+    expect(attemptedModels).toEqual([
+      "gemini-4-hydrogen",
+      "gemini-4-hydrogen",
+      "gemini-3.5-flash-lite",
+    ]);
+    expect(result.text).toBe("Resposta de gemini-3.5-flash-lite");
   });
 
   it("throws a clear Portuguese message if every model in the chain fails", async () => {
@@ -46,7 +52,7 @@ describe("Sistema de Fallback e Retry da IA Gemini (Erro 503)", () => {
         contents: "Oi",
         systemInstruction: "Assistente EB",
         retryDelaysMs: [],
-        models: ["gemini-2.5-flash", "gemini-2.0-flash-lite"],
+        models: ["gemini-3.5-flash-lite", "gemini-2.5-flash"],
         executor: async () => {
           throw new Error("503 UNAVAILABLE");
         },

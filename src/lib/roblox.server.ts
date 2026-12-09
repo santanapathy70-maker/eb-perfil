@@ -282,3 +282,146 @@ export async function issueSessionFor(user: {
 
   return link.data.properties.hashed_token;
 }
+
+/**
+ * Consulta detalhes ao vivo do mapa oficial EB Exército Do Emperador [s10]
+ * (Universe 5950655344 / Place 17388495447) e detecta eventos/atualizações automaticamente.
+ */
+export async function fetchRobloxMapEventSnapshot(options?: { syncedByNick?: string }): Promise<{
+  universeId: number;
+  placeId: number;
+  experienceName: string;
+  experienceDescription: string;
+  playingNow: number;
+  visits: number;
+  favoritesCount: number;
+  iconUrl: string | null;
+  themeKey:
+    | "natal"
+    | "halloween"
+    | "pascoa"
+    | "cyber"
+    | "operacao_especial"
+    | "nova_temporada"
+    | "carnaval"
+    | "padrao_eb";
+  eventTitle: string;
+  eventSubtitle: string;
+  manualOverride: boolean;
+  source: "roblox_api" | "google_search" | "fallback";
+  syncedAt: string;
+  syncedByNick: string;
+}> {
+  const {
+    MAP_EXPERIENCE_NAME,
+    MAP_PLACE_ID,
+    MAP_UNIVERSE_ID,
+    MAP_EVENT_THEMES,
+    detectMapEventTheme,
+  } = await import("./map-events");
+
+  let universeId = MAP_UNIVERSE_ID;
+  let experienceName = MAP_EXPERIENCE_NAME;
+  let experienceDescription = "Temporada S10 ativa no mapa oficial EB Exército Do Emperador [s10].";
+  let playingNow = 0;
+  let visits = 0;
+  let favoritesCount = 0;
+  let iconUrl: string | null = null;
+  let source: "roblox_api" | "google_search" | "fallback" = "fallback";
+
+  try {
+    try {
+      const placeJson = (await robloxJson(
+        `https://apis.roblox.com/universes/v1/places/${MAP_PLACE_ID}/universe`,
+      )) as { universeId?: number };
+      if (placeJson.universeId && placeJson.universeId > 0) {
+        universeId = placeJson.universeId;
+      }
+    } catch {
+      // Mantém MAP_UNIVERSE_ID oficial 5950655344
+    }
+
+    const [gamesRes, iconRes] = await Promise.all([
+      robloxJson(`https://games.roblox.com/v1/games?universeIds=${universeId}`),
+      robloxJson(
+        `https://thumbnails.roblox.com/v1/games/icons?universeIds=${universeId}&size=256x256&format=Png&isCircular=false`,
+      ).catch(() => null),
+    ]);
+
+    const game = (
+      gamesRes as {
+        data?: Array<{
+          name?: string;
+          description?: string;
+          playing?: number;
+          visits?: number;
+          favoritedCount?: number;
+        }>;
+      }
+    )?.data?.[0];
+
+    if (game) {
+      experienceName = game.name?.trim() || MAP_EXPERIENCE_NAME;
+      experienceDescription = game.description?.trim() || experienceDescription;
+      playingNow = Number(game.playing ?? 0) || 0;
+      visits = Number(game.visits ?? 0) || 0;
+      favoritesCount = Number(game.favoritedCount ?? 0) || 0;
+      source = "roblox_api";
+    }
+
+    const iconData = (iconRes as { data?: Array<{ imageUrl?: string | null }> } | null)?.data?.[0];
+    if (iconData?.imageUrl) {
+      iconUrl = iconData.imageUrl;
+    }
+  } catch {
+    // Fallback para Pesquisa Google se a API pública oscilar
+  }
+
+  let detectedKey = detectMapEventTheme(experienceName, experienceDescription);
+
+  if (source === "fallback" && process.env["GEMINI_API_KEY"]?.trim()) {
+    try {
+      const { GoogleGenAI, ThinkingLevel } = await import("@google/genai");
+      const ai = new GoogleGenAI({
+        apiKey: process.env["GEMINI_API_KEY"]!.trim(),
+        httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+      });
+      const res = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `Pesquise informações atuais sobre o jogo do Roblox "${MAP_EXPERIENCE_NAME}" (Universe ${MAP_UNIVERSE_ID}, Place ${MAP_PLACE_ID}). Informe título e tema atual em uma frase curta.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          tools: [{ googleSearch: {} }],
+        },
+      });
+      const summaryText = res.text?.trim();
+      if (summaryText) {
+        experienceDescription = summaryText.slice(0, 320);
+        detectedKey = detectMapEventTheme(experienceName, summaryText);
+        source = "google_search";
+      }
+    } catch {
+      // Fallback silencioso seguro
+    }
+  }
+
+  const meta = MAP_EVENT_THEMES[detectedKey] ?? MAP_EVENT_THEMES.nova_temporada;
+
+  return {
+    universeId,
+    placeId: MAP_PLACE_ID,
+    experienceName,
+    experienceDescription,
+    playingNow,
+    visits,
+    favoritesCount,
+    iconUrl,
+    themeKey: meta.key,
+    eventTitle: meta.eventTitle,
+    eventSubtitle: meta.description,
+    manualOverride: false,
+    source,
+    syncedAt: new Date().toISOString(),
+    syncedByNick: options?.syncedByNick || "Sistema EB",
+  };
+}

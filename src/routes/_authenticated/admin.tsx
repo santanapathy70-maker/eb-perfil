@@ -1059,6 +1059,7 @@ function AdminAiPanel({ me }: { me: Me }) {
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<AdminAttachment[]>([]);
   const [generateArt, setGenerateArt] = useState(false);
+  const [reasoningMode, setReasoningMode] = useState<"fast" | "balanced">("fast");
   const [busy, setBusy] = useState(false);
 
   async function onFilesSelected(files: FileList | null) {
@@ -1125,6 +1126,7 @@ function AdminAiPanel({ me }: { me: Me }) {
           history,
           attachments,
           generateArt,
+          reasoningMode,
           callerUserId: me.id,
           callerRobloxId: me.profile.roblox_id,
           callerRank: me.profile.rank,
@@ -1165,14 +1167,36 @@ function AdminAiPanel({ me }: { me: Me }) {
             Aceita imagens, vídeos, links no texto e gera brasões/artes militares sob comando.
           </p>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant={generateArt ? "default" : "outline"}
-          onClick={() => setGenerateArt((v) => !v)}
-        >
-          <Sparkles className="size-3.5" /> {generateArt ? "Modo Arte Ativo" : "Gerar Arte SVG"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={reasoningMode === "fast" ? "default" : "ghost"}
+              className="h-7 px-2 text-xs"
+              onClick={() => setReasoningMode("fast")}
+            >
+              ⚡ Rápido
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={reasoningMode === "balanced" ? "default" : "ghost"}
+              className="h-7 px-2 text-xs"
+              onClick={() => setReasoningMode("balanced")}
+            >
+              🧠 Balanceado
+            </Button>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={generateArt ? "default" : "outline"}
+            onClick={() => setGenerateArt((v) => !v)}
+          >
+            <Sparkles className="size-3.5" /> {generateArt ? "Modo Arte Ativo" : "Gerar Arte SVG"}
+          </Button>
+        </div>
       </div>
 
       <div className="max-h-[48dvh] min-h-[260px] space-y-3 overflow-y-auto rounded-lg border border-border bg-background p-3">

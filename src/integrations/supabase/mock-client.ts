@@ -115,6 +115,12 @@ import {
 import { clearVerifiedSession, readVerifiedSession, saveVerifiedSession } from "@/lib/auth-storage";
 import { pullGlobalDatabase, pushGlobalDatabase } from "@/lib/global-db.functions";
 import type { GlobalRecord, GlobalStoreSnapshot } from "@/lib/global-db.server";
+import {
+  DEFAULT_MAP_EVENT_SNAPSHOT,
+  ensureEventRewardsRegistered,
+  evaluateEventMissions,
+  type MapEventSnapshot,
+} from "@/lib/map-events";
 
 type Tables = Database["public"]["Tables"];
 type ProfileRow = Tables["profiles"]["Row"];
@@ -5959,6 +5965,171 @@ export function createMockSupabaseClient() {
               },
               error: null,
             };
+          }
+
+          case "claim_event_mission_reward": {
+            ensureEventRewardsRegistered();
+            const p = getCurrentProfile(store);
+            const missionId = String(args["_mission_id"] ?? "");
+            const todayKey = getUtcDateKey();
+
+            const mapEventRow = store.avisos_eb.find((a) => a.tipo === "roblox_map_event");
+            const snapshot: MapEventSnapshot = {
+              ...DEFAULT_MAP_EVENT_SNAPSHOT,
+              ...((mapEventRow?.dados as Partial<MapEventSnapshot> | undefined) ?? {}),
+            };
+
+            const extra = parseExtraData(p.extra_data);
+            const claimedByDay = extra.event_missions_claimed ?? {};
+            const claimedIdsToday = Array.isArray(claimedByDay[todayKey])
+              ? claimedByDay[todayKey]!
+              : [];
+            const ownedIds = store.user_items
+              .filter((u) => u.user_id === p.id)
+              .map((u) => u.item_id);
+            const medals = Array.isArray(extra.medals) ? [...extra.medals] : [];
+            const attendedTraining = store.training_attendance.some(
+              (a) => a.user_id === p.id && a.created_at.slice(0, 10) === todayKey,
+            );
+            const sentChatToday = store.avisos_eb.some((a) => {
+              if (a.tipo !== "community_chat" || !a.dados || typeof a.dados !== "object") {
+                return false;
+              }
+              const d = a.dados as Record<string, unknown>;
+              return (
+                d["userId"] === p.id &&
+                String(d["createdAt"] ?? a.criado_em).slice(0, 10) === todayKey
+              );
+            });
+
+            const evaluated = evaluateEventMissions({
+              themeKey: snapshot.themeKey,
+              todayKey,
+              claimedIdsToday,
+              ownedItemIds: ownedIds,
+              medals,
+              visitedUpdates: true,
+              attendedTraining,
+              sentChatToday,
+            });
+
+            const mission = evaluated.find((m) => m.id === missionId);
+            if (!mission) {
+              throw { code: "P0001", message: "Missão do evento não encontrada." };
+            }
+            if (mission.claimed) {
+              throw {
+                code: "P0001",
+                message: "Recompensa do evento já resgatada hoje!",
+              };
+            }
+            if (!mission.completed) {
+              throw {
+                code: "P0001",
+                message: "Conclua o objetivo desta missão do evento antes de resgatar.",
+              };
+            }
+
+            const nowIso = new Date().toISOString();
+            const currentBI = getProfileCoinsBI(p);
+            setProfileCoinsBI(p, currentBI + BigInt(mission.rewardCoins));
+
+            if (
+              mission.rewardItemId &&
+              !store.user_items.some(
+                (u) => u.user_id === p.id && u.item_id === mission.rewardItemId,
+              )
+            ) {
+              store.user_items.push({
+                user_id: p.id,
+                item_id: mission.rewardItemId,
+                created_at: nowIso,
+              });
+            }
+
+            if (mission.rewardMedalName && !medals.includes(mission.rewardMedalName)) {
+              medals.push(mission.rewardMedalName);
+            }
+
+            p.extra_data = {
+              ...extra,
+              medals,
+              event_missions_claimed: {
+                ...claimedByDay,
+                [todayKey]: [...claimedIdsToday, mission.id],
+              },
+            };
+
+            writeAuditLog(
+              store,
+              p.id,
+              "Missão de Evento Resgatada",
+              mission.title,
+              `+${mission.rewardCoins} Emperor Coins (${mission.rewardLabel})`,
+            );
+            saveStore(store);
+            return {
+              data: {
+                missionId: mission.id,
+                rewardCoins: mission.rewardCoins,
+                rewardItemId: mission.rewardItemId,
+                rewardMedalName: mission.rewardMedalName,
+                totalCoins: p.coins,
+              },
+              error: null,
+            };
+          }
+
+          case "creator_save_map_event": {
+            const actor = getCurrentProfile(store);
+            if (!isUserAdmin(store, actor.id)) {
+              throw {
+                code: "P0001",
+                message: "Apenas Creator ou Admins podem salvar o evento do mapa.",
+              };
+            }
+            const rawSnap = (args["_snapshot"] ?? {}) as Partial<MapEventSnapshot>;
+            const snapshot: MapEventSnapshot = {
+              ...DEFAULT_MAP_EVENT_SNAPSHOT,
+              ...rawSnap,
+              syncedAt: rawSnap.syncedAt ?? new Date().toISOString(),
+              syncedByNick: rawSnap.syncedByNick ?? actor.nick,
+            };
+
+            const existingIdx = store.avisos_eb.findIndex((a) => a.tipo === "roblox_map_event");
+            const nowIso = new Date().toISOString();
+            if (existingIdx >= 0) {
+              const prev = store.avisos_eb[existingIdx]!;
+              store.avisos_eb[existingIdx] = {
+                ...prev,
+                titulo: snapshot.eventTitle,
+                mensagem: snapshot.eventSubtitle,
+                autor_nick: actor.nick,
+                criado_em: nowIso,
+                dados: snapshot as unknown as Json,
+              };
+            } else {
+              store.avisos_eb.unshift({
+                id: makeUuid(),
+                titulo: snapshot.eventTitle,
+                mensagem: snapshot.eventSubtitle,
+                categoria: "map_event",
+                autor_nick: actor.nick,
+                criado_em: nowIso,
+                tipo: "roblox_map_event",
+                dados: snapshot as unknown as Json,
+              });
+            }
+
+            writeAuditLog(
+              store,
+              actor.id,
+              "Evento do Mapa Sincronizado",
+              snapshot.eventTitle,
+              `Tema: ${snapshot.themeKey} · Fonte: ${snapshot.source}`,
+            );
+            saveStore(store);
+            return { data: snapshot, error: null };
           }
 
           // ==========================================

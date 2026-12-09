@@ -1,11 +1,12 @@
-import { GoogleGenAI, Type, type Schema } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type, type Schema } from "@google/genai";
 import { bigCoinsToSafeNumber, parseStockBigInt } from "./format";
+
+export type AiReasoningMode = "fast" | "balanced";
 
 export const AI_MODEL_CHAIN = [
   "gemini-4-hydrogen",
+  "gemini-3.5-flash-lite",
   "gemini-2.5-flash",
-  "gemini-3.1-flash-lite",
-  "gemini-2.0-flash-lite",
 ] as const;
 
 const RETRY_DELAYS_MS = [350, 850] as const;
@@ -102,12 +103,22 @@ export type GenerateContentRequest = {
     systemInstruction: string;
     responseMimeType?: string;
     responseSchema?: Schema;
+    thinkingConfig?: { thinkingLevel: ThinkingLevel };
   };
 };
 
 export type GenerateContentExecutor = (
   req: GenerateContentRequest,
 ) => Promise<{ text?: string | undefined }>;
+
+function resolveThinkingLevelForModel(
+  model: string,
+  reasoningMode?: AiReasoningMode,
+): ThinkingLevel | undefined {
+  // thinkingLevel is supported on Gemini 3 and Gemini 4 series models
+  if (!model.startsWith("gemini-3") && !model.startsWith("gemini-4")) return undefined;
+  return reasoningMode === "balanced" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW;
+}
 
 /**
  * Executa a chamada ao Gemini com repetição automática (retry com backoff exponencial)
@@ -118,6 +129,7 @@ export async function generateWithFallback(params: {
   systemInstruction: string;
   responseMimeType?: string;
   responseSchema?: Schema;
+  reasoningMode?: AiReasoningMode;
   models?: readonly string[];
   retryDelaysMs?: readonly number[];
   executor?: GenerateContentExecutor;
@@ -151,6 +163,8 @@ export async function generateWithFallback(params: {
         };
         if (params.responseMimeType) config.responseMimeType = params.responseMimeType;
         if (params.responseSchema) config.responseSchema = params.responseSchema;
+        const thinkingLevel = resolveThinkingLevelForModel(model, params.reasoningMode);
+        if (thinkingLevel) config.thinkingConfig = { thinkingLevel };
 
         const response = await executor({
           model,
@@ -209,6 +223,7 @@ export type ChatTurn = {
 export async function runMemberAi(params: {
   message: string;
   history: ChatTurn[];
+  reasoningMode?: AiReasoningMode;
 }): Promise<{ reply: string }> {
   const contents = [
     ...params.history.slice(-10).map((turn) => ({
@@ -223,6 +238,7 @@ export async function runMemberAi(params: {
 
   const { text } = await generateWithFallback({
     contents,
+    reasoningMode: params.reasoningMode,
     systemInstruction: [
       "Você é a IA Oficial dos Membros do EB Emperor (Grupo Roblox ID 739314350), dentro do aplicativo EB PERFIL.",
       "Responda sempre em português do Brasil, de forma objetiva, respeitosa e com temática militar brasileira.",
@@ -274,6 +290,7 @@ export async function runAdminAi(params: {
   history: ChatTurn[];
   attachments: AdminAttachment[];
   generateArt: boolean;
+  reasoningMode?: AiReasoningMode;
 }): Promise<{
   reply: string;
   svgArtwork: string | null;
@@ -322,6 +339,7 @@ export async function runAdminAi(params: {
       const structured = await generateWithFallback({
         contents,
         systemInstruction: artInstruction,
+        reasoningMode: params.reasoningMode,
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -348,6 +366,7 @@ export async function runAdminAi(params: {
       // Fallback para texto livre caso algum modelo secundário rejeite responseSchema
       const plain = await generateWithFallback({
         contents,
+        reasoningMode: params.reasoningMode,
         systemInstruction: `${artInstruction}\nRetorne um JSON válido com {"reply": "...", "artworkTitle": "...", "svgArtwork": "<svg ...>...</svg>"} ou inclua o bloco <svg>...</svg> diretamente.`,
       });
       raw = plain.text;
@@ -363,6 +382,7 @@ export async function runAdminAi(params: {
 
   const { text } = await generateWithFallback({
     contents,
+    reasoningMode: params.reasoningMode,
     systemInstruction: [
       "Você é a IA Estratégica Administrativa do Alto Comando do EB Emperor (Grupo 739314350).",
       "Acesso exclusivo para Creator, Sub-Creator, Zio Company, HeadAdmin e Admins.",
@@ -411,6 +431,7 @@ export async function runCreatorStructureAi(params: {
   groupId?: number;
   existingRanks: string[];
   existingDivisions: string[];
+  reasoningMode?: AiReasoningMode;
 }): Promise<{
   summary: string;
   modelUsed: string;
@@ -437,6 +458,7 @@ export async function runCreatorStructureAi(params: {
   const { text, modelUsed } = await generateWithFallback({
     contents: [{ role: "user" as const, parts: [{ text: prompt }] }],
     systemInstruction,
+    reasoningMode: params.reasoningMode,
     responseMimeType: "application/json",
     responseSchema: {
       type: Type.OBJECT,
@@ -625,6 +647,7 @@ export async function runUniversalSearchAi(params: {
   defaultDestination?:
     "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator";
   defaultMaxStock?: number | string;
+  reasoningMode?: AiReasoningMode;
 }): Promise<UniversalPackageResult> {
   const userRequest = params.prompt.trim();
   const defaultDest = params.defaultDestination ?? "coin_shop";
@@ -687,6 +710,10 @@ export async function runUniversalSearchAi(params: {
       config: {
         systemInstruction,
         tools: [{ googleSearch: {} }],
+        thinkingConfig: {
+          thinkingLevel:
+            params.reasoningMode === "balanced" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+        },
       },
     });
     responseText = res.text?.trim() ?? "";
@@ -708,6 +735,7 @@ export async function runUniversalSearchAi(params: {
     const fallbackRes = await generateWithFallback({
       contents: [{ role: "user" as const, parts: [{ text: promptText }] }],
       systemInstruction: `${systemInstruction}\nRetorne JSON puro.`,
+      reasoningMode: params.reasoningMode,
     });
     responseText = fallbackRes.text;
     modelUsed = fallbackRes.modelUsed;

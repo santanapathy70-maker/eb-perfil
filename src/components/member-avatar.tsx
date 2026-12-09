@@ -26,8 +26,65 @@ import { cn } from "@/lib/utils";
 import { reportHealError } from "@/lib/self-healing";
 import { BrandMark } from "@/components/brand";
 import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
+import { CREATOR_NICK, CREATOR_ROBLOX_ID, isCreatorAccount } from "@/lib/ranks";
 import type { CustomNickPalette } from "@/lib/app-types";
 import { sanitizeNickPalette } from "@/lib/studio";
+
+export function isCreatorIdentity(
+  robloxId?: number | null,
+  nick?: string | null,
+  rank?: string | null,
+): boolean {
+  if (isCreatorAccount(robloxId, nick)) return true;
+  if (nick && nick.trim().toLowerCase() === CREATOR_NICK) return true;
+  if (robloxId === CREATOR_ROBLOX_ID) return true;
+  if (rank && rank.trim().toLowerCase() === "creator") return true;
+  return false;
+}
+
+/** Selo oficial azul/dourado cintilante exibido ao lado de @rip_zio850 (5858801016). */
+export function CreatorVerifiedBadge({
+  compact = false,
+  className,
+}: {
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      title="Conta Oficial Verificada · Creator do EB Emperor (5858801016)"
+      aria-label="Verificado Oficial"
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/70 bg-gradient-to-r from-sky-500/25 via-blue-500/20 to-amber-400/25 font-bold text-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.45)]",
+        compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]",
+        className,
+      )}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" className={compact ? "size-3" : "size-3.5"}>
+        <defs>
+          <linearGradient id="eb-creator-verified-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#38bdf8" />
+            <stop offset="60%" stopColor="#2563eb" />
+            <stop offset="100%" stopColor="#facc15" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M12 1.8l2.5 1.9 3.1-.3 1.3 2.8 2.8 1.3-.3 3.1 1.9 2.5-1.9 2.5.3 3.1-2.8 1.3-1.3 2.8-3.1-.3L12 22.2l-2.5-1.9-3.1.3-1.3-2.8-2.8-1.3.3-3.1L.7 12l1.9-2.5-.3-3.1 2.8-1.3 1.3-2.8 3.1.3L12 1.8z"
+          fill="url(#eb-creator-verified-grad)"
+        />
+        <path
+          d="M8.7 12.4l2.2 2.2 4.6-4.8"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="2.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      {!compact ? <span className="tracking-wide text-sky-100">Verificado</span> : null}
+    </span>
+  );
+}
 
 /** Coroa prismática SVG brilhante exibida ao lado do Nick Prismático exclusivo do Creator. */
 function PrismaticCrownIcon({ className }: { className?: string }) {
@@ -58,16 +115,19 @@ function PrismaticCrownIcon({ className }: { className?: string }) {
 /** Foto do boneco do Roblox com a moldura animada equipada (incluindo anéis prismáticos e molduras do Estúdio). */
 export function MemberAvatar({
   robloxId,
+  avatarDataUrl,
   frame,
   studioFrameOverride,
   className,
 }: {
   robloxId: number | null;
+  avatarDataUrl?: string | null | undefined;
   frame: string | null;
   studioFrameOverride?: StudioItem | null | undefined;
   className?: string | undefined;
 }) {
-  const { data: url } = useQuery(avatarQuery(robloxId));
+  const { data: fetchedUrl } = useQuery(avatarQuery(avatarDataUrl ? null : robloxId));
+  const url = avatarDataUrl ?? fetchedUrl;
   const isPrismatic = !studioFrameOverride && frame === CREATOR_PRISMATIC_FRAME_ID;
   const studioItem = studioFrameOverride ?? frameInfo(frame)?.studioItem ?? null;
   const safeFrameImage = studioItem ? sanitizeStudioImageUrl(studioItem.imageUrl) : null;
@@ -157,13 +217,14 @@ export function MemberAvatar({
   );
 }
 
-/** Nome/Nick do militar com suporte aos efeitos da Loja, Nick Prismático do Creator, Paleta Individual e Estilos do Estúdio. */
+/** Nome/Nick do militar com suporte aos efeitos da Loja, Nick Prismático do Creator, Selo Verificado e Paleta Individual. */
 export function NickDisplay({
   name,
   effectId,
   studioEffectOverride,
   customPalette,
   allowCreatorPrismatic = false,
+  showCreatorBadge,
   className,
 }: {
   name: string;
@@ -171,8 +232,18 @@ export function NickDisplay({
   studioEffectOverride?: StudioItem | null | undefined;
   customPalette?: CustomNickPalette | null | undefined;
   allowCreatorPrismatic?: boolean | undefined;
+  showCreatorBadge?: boolean | undefined;
   className?: string | undefined;
 }) {
+  const hasVerifiedBadge =
+    showCreatorBadge ??
+    (isCreatorIdentity(null, name) ||
+      Boolean(allowCreatorPrismatic) ||
+      effectId === CREATOR_PRISMATIC_NICK_ID);
+
+  const renderBadge = () =>
+    hasVerifiedBadge ? <CreatorVerifiedBadge compact className="ml-1 align-middle" /> : null;
+
   if (!studioEffectOverride && effectId === CREATOR_PRISMATIC_NICK_ID) {
     const chars = Array.from(name);
     return (
@@ -194,6 +265,7 @@ export function NickDisplay({
         <span className="nick-prism-crown" title="Creator Supremo EB Emperor">
           <PrismaticCrownIcon />
         </span>
+        {renderBadge()}
         <span aria-hidden="true" className="nick-prism-sparkle" style={{ animationDelay: "0.75s" }}>
           ✦
         </span>
@@ -243,6 +315,7 @@ export function NickDisplay({
               </span>
             );
           })}
+          {renderBadge()}
         </span>
       );
     }
@@ -266,13 +339,19 @@ export function NickDisplay({
           />
         ) : null}
         <span>{name}</span>
+        {renderBadge()}
       </span>
     );
   }
 
   if (effectId) {
     const effect = nickEffectClass(effectId);
-    return <span className={cn(effect, className)}>{name}</span>;
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <span className={cn(effect, className)}>{name}</span>
+        {renderBadge()}
+      </span>
+    );
   }
 
   const palette = customPalette
@@ -310,6 +389,7 @@ export function NickDisplay({
           <span className="nick-prism-crown" title="Modo Prismático Creator">
             <PrismaticCrownIcon />
           </span>
+          {renderBadge()}
         </span>
       );
     }
@@ -328,44 +408,56 @@ export function NickDisplay({
           <span className="nick-prism-crown" title="Modo Prismático Creator">
             <PrismaticCrownIcon />
           </span>
+          {renderBadge()}
         </span>
       );
     }
 
     if (palette.mode === "gradient") {
       return (
-        <span
-          className={cn(
-            "nick-palette-gradient font-bold",
-            palette.pulse ? "nick-palette-pulse" : "",
-            className,
-          )}
-          style={{
-            backgroundImage: `linear-gradient(90deg, ${palette.color1}, ${palette.color2}, ${palette.color1})`,
-            filter: palette.glow ? `drop-shadow(0 0 9px ${palette.color1}99)` : undefined,
-          }}
-        >
-          {name}
+        <span className="inline-flex flex-wrap items-center gap-1">
+          <span
+            className={cn(
+              "nick-palette-gradient font-bold",
+              palette.pulse ? "nick-palette-pulse" : "",
+              className,
+            )}
+            style={{
+              backgroundImage: `linear-gradient(90deg, ${palette.color1}, ${palette.color2}, ${palette.color1})`,
+              filter: palette.glow ? `drop-shadow(0 0 9px ${palette.color1}99)` : undefined,
+            }}
+          >
+            {name}
+          </span>
+          {renderBadge()}
         </span>
       );
     }
 
     return (
-      <span
-        className={cn("font-bold", palette.pulse ? "nick-palette-pulse" : "", className)}
-        style={{
-          color: palette.color1,
-          textShadow: palette.glow
-            ? `0 0 10px ${palette.color1}, 0 0 20px ${palette.color1}66`
-            : undefined,
-        }}
-      >
-        {name}
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <span
+          className={cn("font-bold", palette.pulse ? "nick-palette-pulse" : "", className)}
+          style={{
+            color: palette.color1,
+            textShadow: palette.glow
+              ? `0 0 10px ${palette.color1}, 0 0 20px ${palette.color1}66`
+              : undefined,
+          }}
+        >
+          {name}
+        </span>
+        {renderBadge()}
       </span>
     );
   }
 
-  return <span className={className}>{name}</span>;
+  return (
+    <span className={cn("inline-flex flex-wrap items-center gap-1", className)}>
+      <span>{name}</span>
+      {renderBadge()}
+    </span>
+  );
 }
 
 /** Tag especial equipada, ao lado do nome, com suporte às Tags padrão, Creator Prismático e Tags do Estúdio. */

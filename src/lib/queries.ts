@@ -37,6 +37,12 @@ import {
   type StudioApprovalRequest,
   type StudioItem,
 } from "@/lib/studio";
+import {
+  DEFAULT_MAP_EVENT_SNAPSHOT,
+  ensureEventRewardsRegistered,
+  readCachedMapEvent,
+  type MapEventSnapshot,
+} from "@/lib/map-events";
 
 export async function rpcCall<T = unknown>(
   fn: string,
@@ -102,6 +108,8 @@ async function fetchMe() {
     supabase.from("avisos_eb").select("dados").eq("tipo", "custom_division"),
     supabase.from("avisos_eb").select("dados").eq("tipo", "global_config").limit(1),
   ]);
+
+  ensureEventRewardsRegistered();
 
   if (!studioRowsRes.error && studioRowsRes.data) {
     const items = studioRowsRes.data
@@ -479,6 +487,7 @@ async function fetchShop() {
     fetchStudioData(),
     fetchDeletedShopIds(),
   ]);
+  ensureEventRewardsRegistered();
   return {
     settings: must(settings),
     items: must(items),
@@ -495,6 +504,34 @@ async function fetchShop() {
 export type Shop = Awaited<ReturnType<typeof fetchShop>>;
 export type VipProduct = Shop["products"][number];
 export const shopQuery = queryOptions({ queryKey: ["shop"], queryFn: fetchShop });
+
+export const mapEventQuery = queryOptions({
+  queryKey: ["map-event"],
+  queryFn: async (): Promise<MapEventSnapshot> => {
+    ensureEventRewardsRegistered();
+    try {
+      const { data, error } = await supabase
+        .from("avisos_eb")
+        .select("dados")
+        .eq("tipo", "roblox_map_event")
+        .order("criado_em", { ascending: false })
+        .limit(1);
+      if (!error && data?.[0]?.dados && typeof data[0].dados === "object") {
+        const parsed = data[0].dados as Partial<MapEventSnapshot>;
+        if (parsed.themeKey) {
+          return {
+            ...DEFAULT_MAP_EVENT_SNAPSHOT,
+            ...parsed,
+          };
+        }
+      }
+    } catch {
+      // Fallback para cache local caso tabela ou conexão oscile
+    }
+    return readCachedMapEvent() ?? DEFAULT_MAP_EVENT_SNAPSHOT;
+  },
+  staleTime: 60_000,
+});
 
 function parseTickets(
   rows: Array<{

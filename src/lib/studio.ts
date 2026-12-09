@@ -403,7 +403,7 @@ export function sanitizeStudioImageUrl(raw: string | null | undefined): string |
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-    return trimmed.length <= 450_000 ? trimmed : null;
+    return trimmed.length <= 1_800_000 ? trimmed : null;
   }
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
     return trimmed;
@@ -450,13 +450,16 @@ export function sanitizePaymentUrl(raw: string | null | undefined): string | nul
   return null;
 }
 
-/** Comprime uma imagem local em DataURL Base64 segura e leve para sincronização global. */
-export async function compressImageFileToDataUrl(file: File, maxDim = 360): Promise<string> {
+/**
+ * Converte uma imagem/GIF da galeria em DataURL Base64 preservando 100% da animação em GIFs
+ * e a fidelidade original de fotos abaixo de ~900 KB. Comprime apenas fotos muito pesadas.
+ */
+export async function compressImageFileToDataUrl(file: File, maxDim = 640): Promise<string> {
   if (!file.type.startsWith("image/")) {
     throw new Error("Selecione um arquivo de imagem válido (PNG, JPG, WebP ou GIF).");
   }
   if (file.type === "image/svg+xml") {
-    throw new Error("Arquivos SVG externos não são permitidos; envie PNG, JPG ou WebP.");
+    throw new Error("Arquivos SVG externos não são permitidos; envie PNG, JPG, WebP ou GIF.");
   }
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -464,13 +467,30 @@ export async function compressImageFileToDataUrl(file: File, maxDim = 360): Prom
     reader.onerror = () => reject(new Error("Não foi possível ler a imagem."));
     reader.readAsDataURL(file);
   });
+
+  // GIFs animados nunca devem passar por canvas (perderiam os frames da animação)
+  if (file.type === "image/gif") {
+    if (rawDataUrl.length > 1_800_000) {
+      throw new Error(
+        "Esse GIF ultrapassa 1,3 MB. Envie um GIF menor ou cole o link direto da imagem.",
+      );
+    }
+    return rawDataUrl;
+  }
+
+  // Preserva fotos normais sem perda visual
+  if (rawDataUrl.length <= 900_000) {
+    return rawDataUrl;
+  }
+
   if (typeof Image === "undefined" || typeof document === "undefined") {
     return rawDataUrl;
   }
   return await new Promise<string>((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const targetDim = Math.max(maxDim, 640);
+      const ratio = Math.min(1, targetDim / Math.max(img.width || 1, img.height || 1));
       const w = Math.max(1, Math.round(img.width * ratio));
       const h = Math.max(1, Math.round(img.height * ratio));
       const canvas = document.createElement("canvas");
@@ -482,9 +502,9 @@ export async function compressImageFileToDataUrl(file: File, maxDim = 360): Prom
         return;
       }
       ctx.drawImage(img, 0, 0, w, h);
-      const webp = canvas.toDataURL("image/webp", 0.84);
+      const webp = canvas.toDataURL("image/webp", 0.9);
       const result = webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
-      resolve(result);
+      resolve(result.length <= 1_800_000 ? result : rawDataUrl.slice(0, 1_800_000));
     };
     img.onerror = () => resolve(rawDataUrl);
     img.src = rawDataUrl;
@@ -614,6 +634,16 @@ export function studioInnerBackground(item: {
 
 const studioById = new Map<string, StudioItem>();
 const studioByReward = new Map<string, StudioItem>();
+const eventRewardById = new Map<string, StudioItem>();
+
+export function registerEventStudioItems(items: readonly StudioItem[]): void {
+  for (const item of items) {
+    eventRewardById.set(item.id, item);
+    if (item.rewardValue) {
+      eventRewardById.set(item.rewardValue, item);
+    }
+  }
+}
 
 export function registerStudioItems(items: readonly StudioItem[]): void {
   studioById.clear();
@@ -643,11 +673,23 @@ export function removeStudioItemFromRegistry(id: string): void {
 
 export function getStudioItem(idOrReward: string | null | undefined): StudioItem | null {
   if (!idOrReward) return null;
-  return studioById.get(idOrReward) ?? studioByReward.get(idOrReward) ?? null;
+  return (
+    studioById.get(idOrReward) ??
+    studioByReward.get(idOrReward) ??
+    eventRewardById.get(idOrReward) ??
+    null
+  );
 }
 
 export function getAllStudioItems(): StudioItem[] {
-  return Array.from(studioById.values());
+  const merged = new Map<string, StudioItem>();
+  for (const item of eventRewardById.values()) {
+    merged.set(item.id, item);
+  }
+  for (const item of studioById.values()) {
+    merged.set(item.id, item);
+  }
+  return Array.from(merged.values());
 }
 
 export function getStudioItemsByKind(kind: StudioItemKind): StudioItem[] {

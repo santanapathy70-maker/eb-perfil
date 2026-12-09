@@ -5,12 +5,15 @@ import { useState } from "react";
 import {
   Award,
   Bot,
+  Brain,
   CheckCircle2,
   Coins,
   Crown,
   Download,
   Eye,
+  Gamepad2,
   Globe,
+  ImagePlus,
   Layers,
   Lock,
   Megaphone,
@@ -22,17 +25,41 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  Users,
   Wrench,
   X,
   Zap,
 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { generateUniversalPackage } from "@/lib/ai.functions";
+import { generateCreatorStructure, generateUniversalPackage } from "@/lib/ai.functions";
+import { syncRobloxMapEvent } from "@/lib/roblox.functions";
+import {
+  MAP_EVENT_THEMES,
+  MAP_EXPERIENCE_NAME,
+  MAP_UNIVERSE_ID,
+  saveCachedMapEvent,
+  type MapEventThemeKey,
+} from "@/lib/map-events";
+import { RANK_NAMES } from "@/lib/ranks";
+import { DIVISION_CODES } from "@/lib/divisions";
 import { MechanicPanelSection } from "@/components/mechanic-panel-section";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
-import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import {
+  CreatorVerifiedBadge,
+  MemberAvatar,
+  NickDisplay,
+  TagBadge,
+} from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
-import { creatorCommandQuery, meQuery, shopQuery, studioQuery } from "@/lib/queries";
+import {
+  creatorCommandQuery,
+  mapEventQuery,
+  meQuery,
+  rpcCall,
+  shopQuery,
+  studioQuery,
+} from "@/lib/queries";
 import {
   bigCoinsToSafeNumber,
   formatBigCoinsFull,
@@ -43,6 +70,7 @@ import {
 } from "@/lib/format";
 import { actionError, LIMITED_SHOP_ITEMS } from "@/lib/shop";
 import {
+  compressImageFileToDataUrl,
   deriveAutoAnimations,
   parseStudioCommandAndGenerate,
   sanitizeStudioImageUrl,
@@ -69,6 +97,7 @@ export const Route = createFileRoute("/_authenticated/creator")({
   loader: async ({ context }) => {
     await context.queryClient.ensureQueryData(meQuery);
     await context.queryClient.ensureQueryData(creatorCommandQuery);
+    await context.queryClient.ensureQueryData(mapEventQuery);
   },
   component: CreatorPanelPage,
 });
@@ -78,9 +107,14 @@ function CreatorPanelPage() {
   const { data: cmdData } = useQuery(creatorCommandQuery);
   const { data: studioData } = useQuery(studioQuery);
   const { data: shopData } = useQuery(shopQuery);
+  const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
   const runUniversalAi = useServerFn(generateUniversalPackage);
+  const runStructureAi = useServerFn(generateCreatorStructure);
+  const runMapEventSync = useServerFn(syncRobloxMapEvent);
 
   const [activeTab, setActiveTab] = useState("geral");
+  const [aiReasoningMode, setAiReasoningMode] = useState<"fast" | "balanced">("fast");
+  const [manualEventTheme, setManualEventTheme] = useState<MapEventThemeKey>(mapEvent.themeKey);
 
   // State: Coin Manager
   const [targetQuery, setTargetQuery] = useState("");
@@ -143,19 +177,27 @@ function CreatorPanelPage() {
 
   const generateStructureAction = useAction(
     async () => {
-      const { data, error } = await supabase.rpc("generate_creator_structure", {
-        _theme: aiStructurePrompt,
+      const existingRanks = [...RANK_NAMES, ...(cmdData?.customRanks?.map((r) => r.name) ?? [])];
+      const existingDivisions = [
+        ...DIVISION_CODES,
+        ...(cmdData?.customDivisions?.map((d) => d.code) ?? []),
+      ];
+      return runStructureAi({
+        data: {
+          theme: aiStructurePrompt,
+          groupId: 739314350,
+          existingRanks,
+          existingDivisions,
+          reasoningMode: aiReasoningMode,
+          callerRobloxId: me.profile.roblox_id,
+          callerNick: me.profile.nick,
+        },
       });
-      if (error) throw actionError(error, "Falha ao gerar estrutura com IA.");
-      return data;
     },
     {
       refresh: ["creator-command"],
-      success: (res: Record<string, unknown>) => {
-        const ranks = res?.ranks as unknown[] | undefined;
-        const divisions = res?.divisions as unknown[] | undefined;
-        return `IA gerou ${ranks?.length ?? 0} patentes e ${divisions?.length ?? 0} divisões!`;
-      },
+      success: (res) =>
+        `IA gerou ${res.ranks.length} patentes e ${res.divisions.length} divisões (${res.modelUsed})!`,
     },
   );
 
@@ -210,6 +252,7 @@ function CreatorPanelPage() {
             prompt: cleanPrompt,
             defaultDestination: universalDest,
             defaultMaxStock: stockExact,
+            reasoningMode: aiReasoningMode,
           },
         });
         const drafts: StudioDraftPayload[] = res.items.map((item) => {
@@ -352,10 +395,79 @@ function CreatorPanelPage() {
       return data;
     },
     {
-      refresh: ["me", "creator-command"],
+      refresh: ["me", "creator-command", "directory", "community-chat"],
       success: () => "Configurações globais salvas com sucesso!",
     },
   );
+
+  const syncMapEventNowAction = useAction(
+    async () => {
+      const snapshot = await runMapEventSync({ data: { syncedByNick: me.profile.nick } });
+      saveCachedMapEvent(snapshot);
+      setManualEventTheme(snapshot.themeKey);
+      try {
+        await rpcCall("creator_save_map_event", { _snapshot: snapshot });
+      } catch {
+        // fallback já salvo no cache local
+      }
+      return snapshot;
+    },
+    {
+      refresh: ["map-event", "creator-command", "militares", "community-chat"],
+      success: (snap) =>
+        `Mapa sincronizado: ${MAP_EVENT_THEMES[snap.themeKey].badgeEmoji} ${snap.eventTitle}`,
+    },
+  );
+
+  const applyManualEventThemeAction = useAction(
+    async (themeKey: MapEventThemeKey) => {
+      const meta = MAP_EVENT_THEMES[themeKey];
+      const snapshot = {
+        ...mapEvent,
+        themeKey,
+        eventTitle: meta.eventTitle,
+        eventSubtitle: meta.description,
+        manualOverride: true,
+        source: "manual" as const,
+        syncedAt: new Date().toISOString(),
+        syncedByNick: me.profile.nick,
+      };
+      saveCachedMapEvent(snapshot);
+      try {
+        await rpcCall("creator_save_map_event", { _snapshot: snapshot });
+      } catch {
+        // fallback já salvo no cache local
+      }
+      return snapshot;
+    },
+    {
+      refresh: ["map-event", "creator-command", "militares", "community-chat"],
+      success: (snap) =>
+        `Tema do evento alterado para ${MAP_EVENT_THEMES[snap.themeKey].badgeEmoji} ${MAP_EVENT_THEMES[snap.themeKey].label}!`,
+    },
+  );
+
+  async function handleDraftGalleryUpload(idx: number, file: File | undefined) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setUniversalPreview((prev) =>
+        prev
+          ? {
+              ...prev,
+              drafts: prev.drafts.map((d, i) => (i === idx ? { ...d, imageUrl: dataUrl } : d)),
+            }
+          : null,
+      );
+      toast.success(
+        file.type === "image/gif"
+          ? "GIF animado carregado na prévia!"
+          : "Foto da galeria carregada na prévia!",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao carregar imagem da galeria.");
+    }
+  }
 
   const runAutopilotAction = useAction(
     async () => {
@@ -571,7 +683,10 @@ function CreatorPanelPage() {
                 </span>
                 <Crown className="size-5 text-amber-400" />
               </div>
-              <h2 className="font-display text-xl font-bold">rip_zio850</h2>
+              <h2 className="flex items-center gap-2 font-display text-xl font-bold">
+                <span>rip_zio850</span>
+                <CreatorVerifiedBadge />
+              </h2>
               <p className="text-xs text-muted-foreground">
                 UID Roblox: <strong className="text-foreground">5858801016</strong>
                 <br />
@@ -756,28 +871,49 @@ function CreatorPanelPage() {
                   crie uma nova estrutura tática em segundos.
                 </p>
               </div>
-              <Button
-                className="btn-glow font-bold"
-                disabled={generateStructureAction.isPending}
-                onClick={() => {
-                  generateStructureAction.mutate(undefined, {
-                    onSuccess: (res: Record<string, unknown>) => {
-                      const ranks = res?.ranks as Array<Record<string, unknown>> | undefined;
-                      const divisions = res?.divisions as
-                        Array<Record<string, unknown>> | undefined;
-                      if (ranks && divisions) {
-                        applyAiStructureAction.mutate({
-                          ranks,
-                          divisions,
-                        });
-                      }
-                    },
-                  });
-                }}
-              >
-                <Sparkles className="size-4 mr-2" />{" "}
-                {generateStructureAction.isPending ? "Gerando..." : "Gerar e Aplicar no Automático"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={aiReasoningMode === "fast" ? "default" : "ghost"}
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setAiReasoningMode("fast")}
+                  >
+                    <Zap className="size-3.5" /> Rápido
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={aiReasoningMode === "balanced" ? "default" : "ghost"}
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setAiReasoningMode("balanced")}
+                  >
+                    <Brain className="size-3.5" /> Balanceado
+                  </Button>
+                </div>
+                <Button
+                  className="btn-glow font-bold"
+                  disabled={generateStructureAction.isPending}
+                  onClick={() => {
+                    generateStructureAction.mutate(undefined, {
+                      onSuccess: (res) => {
+                        if (res.ranks && res.divisions) {
+                          applyAiStructureAction.mutate({
+                            ranks: res.ranks as unknown as Array<Record<string, unknown>>,
+                            divisions: res.divisions as unknown as Array<Record<string, unknown>>,
+                          });
+                        }
+                      },
+                    });
+                  }}
+                >
+                  <Sparkles className="size-4 mr-2" />{" "}
+                  {generateStructureAction.isPending
+                    ? "Gerando..."
+                    : "Gerar e Aplicar no Automático"}
+                </Button>
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -952,6 +1088,32 @@ function CreatorPanelPage() {
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Modo de Raciocínio da IA
+                </span>
+                <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={aiReasoningMode === "fast" ? "default" : "ghost"}
+                    className="h-7 px-2.5 text-xs font-semibold"
+                    onClick={() => setAiReasoningMode("fast")}
+                  >
+                    <Zap className="size-3.5" /> Raciocínio Rápido (Baixa Latência)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={aiReasoningMode === "balanced" ? "default" : "ghost"}
+                    className="h-7 px-2.5 text-xs font-semibold"
+                    onClick={() => setAiReasoningMode("balanced")}
+                  >
+                    <Brain className="size-3.5" /> Balanceado
+                  </Button>
+                </div>
+              </div>
+
               <Button
                 className="btn-glow w-full font-bold uppercase tracking-wider py-6"
                 disabled={generateUniversalAction.isPending}
@@ -1087,11 +1249,17 @@ function CreatorPanelPage() {
                         ) : draft.kind === "tag" ? (
                           <div className="flex items-center gap-2 rounded-lg border border-border bg-background/60 p-3">
                             <TagBadge tag={null} studioTagOverride={previewItem} />
-                            <span className="text-xs font-bold">@rip_zio850</span>
+                            <span className="inline-flex items-center gap-1 text-xs font-bold">
+                              @rip_zio850 <CreatorVerifiedBadge compact />
+                            </span>
                           </div>
                         ) : draft.kind === "nick_effect" ? (
                           <div className="rounded-lg border border-border bg-background/60 p-3 font-display text-xl font-bold">
-                            <NickDisplay name="rip_zio850" studioEffectOverride={previewItem} />
+                            <NickDisplay
+                              name="rip_zio850"
+                              studioEffectOverride={previewItem}
+                              showCreatorBadge
+                            />
                           </div>
                         ) : draft.kind === "division" ? (
                           <div className="rounded-lg border border-border bg-background/60 p-3">
@@ -1104,23 +1272,38 @@ function CreatorPanelPage() {
                         )}
 
                         <div className="grid gap-2 pt-1">
-                          <Input
-                            value={draft.imageUrl ?? ""}
-                            onChange={(e) =>
-                              setUniversalPreview((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      drafts: prev.drafts.map((d, i) =>
-                                        i === idx ? { ...d, imageUrl: e.target.value } : d,
-                                      ),
-                                    }
-                                  : null,
-                              )
-                            }
-                            placeholder="Colar URL de Imagem/GIF Real (Google/Pinterest)"
-                            className="h-9 text-xs"
-                          />
+                          <div className="flex items-center gap-2">
+                            <Input
+                              value={draft.imageUrl ?? ""}
+                              onChange={(e) =>
+                                setUniversalPreview((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        drafts: prev.drafts.map((d, i) =>
+                                          i === idx ? { ...d, imageUrl: e.target.value } : d,
+                                        ),
+                                      }
+                                    : null,
+                                )
+                              }
+                              placeholder="Colar URL de Imagem/GIF Real ou usar Galeria"
+                              className="h-9 flex-1 text-xs"
+                            />
+                            <label className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-2.5 text-xs font-bold text-primary hover:bg-primary/25">
+                              <ImagePlus className="size-3.5" /> Galeria / GIF
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  e.target.value = "";
+                                  void handleDraftGalleryUpload(idx, f);
+                                }}
+                              />
+                            </label>
+                          </div>
                           <Input
                             value={draft.videoUrl ?? ""}
                             onChange={(e) =>
@@ -1135,7 +1318,7 @@ function CreatorPanelPage() {
                                   : null,
                               )
                             }
-                            placeholder="Colar URL de Vídeo / YouTube (opcional)"
+                            placeholder="Link YouTube / Shorts (https://youtube.com/shorts/...)"
                             className="h-9 text-xs"
                           />
                         </div>
@@ -1441,6 +1624,97 @@ function CreatorPanelPage() {
                 onClick={() => runAutopilotAction.mutate(undefined)}
               >
                 <RefreshCw className="size-4 mr-1.5" /> Executar Ciclo Agora
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 font-bold text-sm text-emerald-300">
+                  <Users className="size-4" /> 200 Contas Online 24/7 (Simulação Realista)
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  200 militares ativos 24/7 com skins únicas, patentes 3º Sargento–Marechal (máx. 2
+                  Marechais), divisões básicas/médias, rotina diária e auto-reparo individual.
+                </p>
+              </div>
+              <Button
+                variant={globalCfg?.simulatedOnlineEnabled !== false ? "default" : "outline"}
+                className="font-bold"
+                disabled={saveGlobalConfigAction.isPending}
+                onClick={() => {
+                  saveGlobalConfigAction.mutate({
+                    ...globalCfg,
+                    simulatedOnlineEnabled: globalCfg?.simulatedOnlineEnabled === false,
+                  });
+                }}
+              >
+                {globalCfg?.simulatedOnlineEnabled !== false
+                  ? "🟢 Ativo (Desativar 200 Contas)"
+                  : "⚪ Desativado (Ativar 200 Contas)"}
+              </Button>
+            </div>
+          </div>
+
+          {/* Detecção Automática de Eventos do Mapa Roblox */}
+          <div className="rounded-2xl border border-primary/50 bg-card p-6 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
+                  <Gamepad2 className="size-5 text-primary" /> Evento Automático do Mapa Roblox
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Jogo vinculado: <strong className="text-foreground">{MAP_EXPERIENCE_NAME}</strong>{" "}
+                  · Universe ID <strong className="text-primary">{MAP_UNIVERSE_ID}</strong>
+                </p>
+              </div>
+              <Button
+                className="btn-glow font-bold"
+                disabled={syncMapEventNowAction.isPending}
+                onClick={() => syncMapEventNowAction.mutate(undefined)}
+              >
+                <RefreshCw
+                  className={`size-4 mr-1.5 ${syncMapEventNowAction.isPending ? "animate-spin" : ""}`}
+                />
+                Sincronizar Evento do Mapa Agora
+              </Button>
+            </div>
+
+            <div className="rounded-xl border border-border bg-background/80 p-4 text-xs space-y-1">
+              <p className="font-bold text-sm text-foreground">
+                {MAP_EVENT_THEMES[mapEvent.themeKey].badgeEmoji} {mapEvent.eventTitle}
+              </p>
+              <p className="text-muted-foreground">{mapEvent.eventSubtitle}</p>
+              <p className="text-[11px] text-primary">
+                Tema ativo na aba Updates: {MAP_EVENT_THEMES[mapEvent.themeKey].label} · Fonte:{" "}
+                {mapEvent.source}
+              </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] items-end">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Forçar Tema de Evento Manualmente
+                </label>
+                <select
+                  className="h-10 w-full rounded-lg border border-border bg-background px-3 text-xs font-bold"
+                  value={manualEventTheme}
+                  onChange={(e) => setManualEventTheme(e.target.value as MapEventThemeKey)}
+                >
+                  {(Object.keys(MAP_EVENT_THEMES) as MapEventThemeKey[]).map((k) => (
+                    <option key={k} value={k}>
+                      {MAP_EVENT_THEMES[k].badgeEmoji} {MAP_EVENT_THEMES[k].label} —{" "}
+                      {MAP_EVENT_THEMES[k].eventTitle}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                variant="secondary"
+                className="font-bold"
+                disabled={applyManualEventThemeAction.isPending}
+                onClick={() => applyManualEventThemeAction.mutate(manualEventTheme)}
+              >
+                Aplicar Tema na Aba Updates
               </Button>
             </div>
           </div>

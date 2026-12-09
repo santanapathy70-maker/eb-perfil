@@ -227,7 +227,7 @@ export function ProfileBanner({
       return { type: "mp4", src: trimmed };
     }
     const ytMatch = trimmed.match(
-      /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/i,
+      /(?:youtube\.com\/(?:shorts\/|embed\/|v\/|.*[?&]v=)|youtu\.be\/)([A-Za-z0-9_-]{11})/i,
     );
     if (ytMatch && ytMatch[1]) {
       const videoId = ytMatch[1];
@@ -287,7 +287,7 @@ export function ProfileBanner({
       className={cn(
         "profile-banner-base rounded-xl border border-primary/40 shadow-inner",
         meta.className,
-        compact ? "h-16 px-3 py-2" : "h-26 px-4 py-3 sm:h-30",
+        compact ? "h-20 min-h-20 px-3 py-2" : "h-28 min-h-28 px-4 py-3 sm:h-32 sm:min-h-32",
         className,
       )}
     >
@@ -300,18 +300,18 @@ export function ProfileBanner({
             (e.currentTarget as HTMLImageElement).style.display = "none";
             reportHealError("Media", `Imagem quebrada no banner: ${safeImageUrl}`, meta.name);
           }}
-          className="pointer-events-none absolute inset-0 z-[0] size-full object-cover opacity-65"
+          className="pointer-events-none absolute inset-0 z-[0] size-full object-cover opacity-95"
         />
       ) : null}
 
       {mediaEmbed ? (
         <>
           {mediaEmbed.type === "youtube" ? (
-            <div className="pointer-events-none absolute inset-0 z-[1] size-full overflow-hidden opacity-85">
+            <div className="pointer-events-none absolute inset-0 z-[1] size-full overflow-hidden">
               <iframe
                 src={mediaEmbed.src}
                 title={`Vídeo do banner ${meta.name}`}
-                className="pointer-events-none absolute -inset-[25%] size-[150%] object-cover"
+                className="pointer-events-none absolute -inset-[20%] size-[140%] object-cover"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               />
             </div>
@@ -326,7 +326,7 @@ export function ProfileBanner({
                 (e.currentTarget as HTMLVideoElement).style.display = "none";
                 reportHealError("Media", `Vídeo quebrado no banner: ${mediaEmbed.src}`, meta.name);
               }}
-              className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-85"
+              className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-95"
             />
           ) : (
             <img
@@ -337,12 +337,12 @@ export function ProfileBanner({
                 (e.currentTarget as HTMLImageElement).style.display = "none";
                 reportHealError("Media", `Imagem quebrada no banner: ${mediaEmbed.src}`, meta.name);
               }}
-              className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-75"
+              className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-95"
             />
           )}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/75 via-black/35 to-black/20"
+            className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/55 via-transparent to-black/15"
           />
         </>
       ) : null}

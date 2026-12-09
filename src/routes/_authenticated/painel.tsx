@@ -76,7 +76,13 @@ import {
   PageHeader,
 } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
-import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import {
+  CreatorVerifiedBadge,
+  MemberAvatar,
+  NickDisplay,
+  TagBadge,
+  isCreatorIdentity,
+} from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { ConfettiBurst } from "@/components/confetti";
 import {
@@ -413,7 +419,12 @@ function PainelPage() {
                 allowCreatorPrismatic={isCreatorPrismatic}
               />
             </p>
-            <p className="mt-1 truncate text-sm text-muted-foreground">@{me.profile.nick}</p>
+            <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+              <span className="truncate">@{me.profile.nick}</span>
+              {isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank) ? (
+                <CreatorVerifiedBadge />
+              ) : null}
+            </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
               {rankInfo(me.profile.rank).studioItem ? (
                 <StudioRankChip rank={me.profile.rank} />

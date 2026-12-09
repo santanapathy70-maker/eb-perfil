@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
-import { Bot, Send, Sparkles } from "lucide-react";
+import { Bot, Brain, Send, Sparkles, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { askMemberAi } from "@/lib/ai.functions";
@@ -55,6 +55,7 @@ function MemberAiPage() {
     },
   ]);
   const [input, setInput] = useState("");
+  const [reasoningMode, setReasoningMode] = useState<"fast" | "balanced">("fast");
   const [sending, setSending] = useState(false);
 
   async function sendText(raw: string) {
@@ -70,7 +71,7 @@ function MemberAiPage() {
     setInput("");
     setSending(true);
     try {
-      const res = await ask({ data: { message: text, history } });
+      const res = await ask({ data: { message: text, history, reasoningMode } });
       setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "model", text: res.reply }]);
       void rpcCall("track_mission_event", { _event: "consult_ai" }).then(() =>
         queryClient.invalidateQueries({ queryKey: ["me"] }),
@@ -98,10 +99,36 @@ function MemberAiPage() {
 
   return (
     <>
-      <PageHeader
-        title="🤖 IA do EB"
-        subtitle="Atendimento de texto sobre o Exército Brasileiro, patentes, treinos e dicas."
-      />
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <PageHeader
+          title="🤖 IA do EB"
+          subtitle="Atendimento de texto sobre o Exército Brasileiro, patentes, treinos e dicas."
+        />
+        <div
+          role="group"
+          aria-label="Modo de raciocínio da IA"
+          className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-1"
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant={reasoningMode === "fast" ? "default" : "ghost"}
+            className="h-7 px-2.5 text-xs font-semibold"
+            onClick={() => setReasoningMode("fast")}
+          >
+            <Zap className="size-3.5" /> Raciocínio Rápido
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={reasoningMode === "balanced" ? "default" : "ghost"}
+            className="h-7 px-2.5 text-xs font-semibold"
+            onClick={() => setReasoningMode("balanced")}
+          >
+            <Brain className="size-3.5" /> Balanceado
+          </Button>
+        </div>
+      </div>
 
       <div className="mb-4 flex flex-wrap gap-2">
         {QUICK_PROMPTS.map((q) => (

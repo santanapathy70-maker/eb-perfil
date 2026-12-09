@@ -6,6 +6,7 @@ import { CalendarDays, Handshake, MapPin, MessageSquare, Plus, Send } from "luci
 import {
   communityChatQuery,
   communityEventsQuery,
+  mapEventQuery,
   meQuery,
   rpcCall,
   shopQuery,
@@ -14,9 +15,16 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { useAction } from "@/hooks/use-action";
 import type { CustomNickPalette } from "@/lib/app-types";
+import { getSimulatedChatMessages } from "@/lib/simulated-army";
 import { hasCreatorPrismaticAccess, isCreatorExclusiveCosmetic } from "@/lib/shop";
 import { PageHeader } from "@/components/brand";
-import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import {
+  CreatorVerifiedBadge,
+  MemberAvatar,
+  NickDisplay,
+  TagBadge,
+  isCreatorIdentity,
+} from "@/components/member-avatar";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +51,7 @@ export const Route = createFileRoute("/_authenticated/comunidade")({
       context.queryClient.ensureQueryData(communityChatQuery),
       context.queryClient.ensureQueryData(tradeOffersQuery),
       context.queryClient.ensureQueryData(shopQuery),
+      context.queryClient.ensureQueryData(mapEventQuery),
     ]),
   component: ComunidadePage,
   errorComponent: RouteError,
@@ -58,6 +67,17 @@ function ComunidadePage() {
   const { data: chat } = useSuspenseQuery(communityChatQuery);
   const { data: trades } = useSuspenseQuery(tradeOffersQuery);
   const { data: shop } = useSuspenseQuery(shopQuery);
+  const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
+
+  const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
+  const simChat = getSimulatedChatMessages({
+    enabled: simEnabled,
+    activeEventTheme: mapEvent.themeKey,
+    activeEventTitle: mapEvent.eventTitle,
+  });
+  const mergedChat = [...simChat, ...chat].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  );
 
   return (
     <>
@@ -74,7 +94,7 @@ function ComunidadePage() {
         </TabsList>
 
         <TabsContent value="chat" className="mt-4">
-          <CommunityChat messages={chat} />
+          <CommunityChat messages={mergedChat} />
         </TabsContent>
 
         <TabsContent value="eventos" className="mt-4 space-y-4">
@@ -104,6 +124,7 @@ function CommunityChat({
     isCreatorSender?: boolean;
     message: string;
     createdAt: string;
+    avatarDataUrl?: string;
   }>;
 }) {
   const [text, setText] = useState("");
@@ -150,7 +171,12 @@ function CommunityChat({
                 key={m.id}
                 className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3"
               >
-                <MemberAvatar robloxId={null} frame={safeFrame} className="size-10" />
+                <MemberAvatar
+                  robloxId={null}
+                  avatarDataUrl={m.avatarDataUrl ?? null}
+                  frame={safeFrame}
+                  className="size-10"
+                />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-semibold text-sm">
@@ -159,6 +185,10 @@ function CommunityChat({
                         effectId={safeNickEffect}
                         customPalette={m.nickPalette ?? null}
                         allowCreatorPrismatic={Boolean(m.isCreatorSender || senderIsCreator)}
+                        showCreatorBadge={
+                          isCreatorIdentity(null, m.nick, m.rank) ||
+                          Boolean(m.isCreatorSender || senderIsCreator)
+                        }
                       />
                     </span>
                     <span className="text-xs font-medium text-primary">{m.rank}</span>
@@ -314,7 +344,10 @@ function CommunityEvents({
                 <span className="rounded-md bg-primary/15 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
                   {ev.category}
                 </span>
-                <span className="text-xs text-muted-foreground">Por @{ev.authorNick}</span>
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  Por @{ev.authorNick}
+                  {isCreatorIdentity(null, ev.authorNick) ? <CreatorVerifiedBadge compact /> : null}
+                </span>
               </div>
               <h3 className="mt-2 font-display text-xl font-bold uppercase tracking-wide">
                 {ev.title}
@@ -495,7 +528,10 @@ function TradeCenter({
           {trades.map((tr) => (
             <li key={tr.id} className="rounded-xl border border-border bg-card p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold">@{tr.fromNick}</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  @{tr.fromNick}
+                  {isCreatorIdentity(null, tr.fromNick) ? <CreatorVerifiedBadge compact /> : null}
+                </span>
                 <span className="text-xs text-muted-foreground">
                   {tr.status === "open"
                     ? "🟢 Aberta"

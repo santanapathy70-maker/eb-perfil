@@ -4,6 +4,7 @@ import { z } from "zod";
 import { rankForGroupRole, syncTrainingStatusForRank } from "./ranks";
 import {
   bioHasCode,
+  fetchRobloxMapEventSnapshot,
   findRobloxUser,
   getGroupRole,
   getRobloxAvatar,
@@ -249,3 +250,19 @@ export const verifyAdminShortcut = createServerFn({ method: "POST" })
 export const getAvatarUrl = createServerFn({ method: "GET" })
   .inputValidator((d) => z.object({ robloxId: z.number().int().positive() }).parse(d))
   .handler(({ data }) => getRobloxAvatar(data.robloxId));
+
+/** Sincroniza detalhes e evento ativo do mapa oficial EB Exército Do Emperador [s10] (Universe 5950655344). */
+export const syncRobloxMapEvent = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        syncedByNick: z.string().trim().max(40).optional(),
+      })
+      .optional()
+      .parse(d),
+  )
+  .handler(({ data }) =>
+    fetchRobloxMapEventSnapshot({
+      syncedByNick: data?.syncedByNick,
+    }),
+  );

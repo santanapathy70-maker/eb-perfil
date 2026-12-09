@@ -40,6 +40,7 @@ import { useAction } from "@/hooks/use-action";
 import { BrandMark } from "@/components/brand";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { CUSTOM_SYSTEM_ICONS } from "@/components/custom-system-view";
+import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
 import { RouteError } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -411,8 +412,18 @@ function AppLayout() {
                 <BrandMark className="size-6" />
                 Atalhos EB Perfil
               </SheetTitle>
-              <SheetDescription className="text-xs">
-                @{me.profile.nick} · {formatCompactCoins(me.profile.coins)} coins
+              <SheetDescription className="flex flex-wrap items-center gap-1 text-xs">
+                <span>@{me.profile.nick}</span>
+                {isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank) ? (
+                  <CreatorVerifiedBadge compact />
+                ) : null}
+                <span>· {formatCompactCoins(me.profile.coins)} coins</span>
+                {me.globalConfig?.simulatedOnlineEnabled !== false ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                    <span className="size-1.5 rounded-full bg-emerald-400" />
+                    200+ Online
+                  </span>
+                ) : null}
               </SheetDescription>
             </SheetHeader>
             <div className="mt-3">
@@ -521,7 +532,12 @@ function AppLayout() {
               <p className="truncate font-display text-sm font-bold uppercase tracking-wider text-primary">
                 EB Perfil
               </p>
-              <p className="truncate text-[0.7rem] text-muted-foreground">@{me.profile.nick}</p>
+              <p className="flex items-center gap-1 truncate text-[0.7rem] text-muted-foreground">
+                <span className="truncate">@{me.profile.nick}</span>
+                {isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank) ? (
+                  <CreatorVerifiedBadge compact />
+                ) : null}
+              </p>
             </div>
           </div>
 
@@ -541,6 +557,12 @@ function AppLayout() {
               <Coins className="size-4" />
               {formatCompactCoins(me.profile.coins)}
             </p>
+            {me.globalConfig?.simulatedOnlineEnabled !== false ? (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 text-[0.68rem] font-bold text-emerald-300">
+                <span className="size-2 rounded-full bg-emerald-400" />
+                200+ Militares Online 24/7
+              </p>
+            ) : null}
           </div>
         </aside>
 
@@ -555,8 +577,11 @@ function AppLayout() {
                 <p className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-primary">
                   <Megaphone className="size-4 shrink-0 icon-pulse" />
                   {activeAnnouncement.title}
-                  <span className="rounded bg-primary/20 px-1.5 py-0.5 text-[0.62rem]">
+                  <span className="inline-flex items-center gap-1 rounded bg-primary/20 px-1.5 py-0.5 text-[0.62rem]">
                     @{activeAnnouncement.authorNick}
+                    {isCreatorIdentity(null, activeAnnouncement.authorNick) ? (
+                      <CreatorVerifiedBadge compact />
+                    ) : null}
                   </span>
                 </p>
                 <p className="mt-1 text-xs text-foreground/95">{activeAnnouncement.message}</p>

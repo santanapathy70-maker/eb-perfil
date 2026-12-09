@@ -8,6 +8,8 @@ const TurnSchema = z.object({
   text: z.string().min(1).max(4000),
 });
 
+const ReasoningModeSchema = z.enum(["fast", "balanced"]).default("fast");
+
 /** IA dos Membros: estritamente texto, sem anexos e sem geração de imagens. */
 export const askMemberAi = createServerFn({ method: "POST" })
   .inputValidator((d) =>
@@ -15,6 +17,7 @@ export const askMemberAi = createServerFn({ method: "POST" })
       .object({
         message: z.string().trim().min(1).max(2000),
         history: z.array(TurnSchema).max(16).default([]),
+        reasoningMode: ReasoningModeSchema,
       })
       .parse(d),
   )
@@ -22,6 +25,7 @@ export const askMemberAi = createServerFn({ method: "POST" })
     return runMemberAi({
       message: data.message,
       history: data.history,
+      reasoningMode: data.reasoningMode,
     });
   });
 
@@ -45,6 +49,7 @@ export const askAdminAi = createServerFn({ method: "POST" })
         history: z.array(TurnSchema).max(16).default([]),
         attachments: z.array(AttachmentSchema).max(3).default([]),
         generateArt: z.boolean().default(false),
+        reasoningMode: ReasoningModeSchema,
         callerUserId: z.string().min(1),
         callerRobloxId: z.number().nullable().default(null),
         callerRank: z.string().default(""),
@@ -81,6 +86,7 @@ export const askAdminAi = createServerFn({ method: "POST" })
       history: data.history,
       attachments: data.attachments,
       generateArt: data.generateArt,
+      reasoningMode: data.reasoningMode,
     });
   });
 
@@ -93,6 +99,7 @@ export const generateCreatorStructure = createServerFn({ method: "POST" })
         groupId: z.number().int().positive().default(739314350),
         existingRanks: z.array(z.string()).max(120).default([]),
         existingDivisions: z.array(z.string()).max(120).default([]),
+        reasoningMode: ReasoningModeSchema,
         callerRobloxId: z.number().nullable().default(null),
         callerNick: z.string().default(""),
       })
@@ -107,6 +114,7 @@ export const generateCreatorStructure = createServerFn({ method: "POST" })
       groupId: data.groupId,
       existingRanks: data.existingRanks,
       existingDivisions: data.existingDivisions,
+      reasoningMode: data.reasoningMode,
     });
   });
 
@@ -120,6 +128,7 @@ export const generateUniversalPackage = createServerFn({ method: "POST" })
           .enum(["coin_shop", "limited_shop", "real_money", "all_shops", "inventory_creator"])
           .default("coin_shop"),
         defaultMaxStock: z.union([z.number(), z.string()]).default("50"),
+        reasoningMode: ReasoningModeSchema,
       })
       .parse(d),
   )
@@ -128,5 +137,6 @@ export const generateUniversalPackage = createServerFn({ method: "POST" })
       prompt: data.prompt,
       defaultDestination: data.defaultDestination,
       defaultMaxStock: data.defaultMaxStock,
+      reasoningMode: data.reasoningMode,
     });
   });

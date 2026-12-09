@@ -17,13 +17,21 @@ import {
 } from "@/lib/ranks";
 import { parseExtraData } from "@/lib/app-types";
 import { formatDate } from "@/lib/format";
+import { getSimulatedMemberById } from "@/lib/simulated-army";
 import {
   SUPREME_CREATOR_BANNER_ID,
   hasCreatorPrismaticAccess,
   hasSupremeCreatorBannerAccess,
   isCreatorExclusiveCosmetic,
 } from "@/lib/shop";
-import { DiscordBadge, MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import {
+  CreatorVerifiedBadge,
+  DiscordBadge,
+  MemberAvatar,
+  NickDisplay,
+  TagBadge,
+  isCreatorIdentity,
+} from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
@@ -38,11 +46,13 @@ export const Route = createFileRoute("/_authenticated/militares/$id")({
     ],
   }),
   loader: async ({ context, params }) => {
-    const [members] = await Promise.all([
+    const [members, me] = await Promise.all([
       context.queryClient.ensureQueryData(directoryQuery),
       context.queryClient.ensureQueryData(meQuery),
     ]);
-    if (!members.some((m) => m.id === params.id)) throw notFound();
+    const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
+    const foundSim = simEnabled ? getSimulatedMemberById(params.id) : null;
+    if (!members.some((m) => m.id === params.id) && !foundSim) throw notFound();
   },
   component: FichaPage,
   errorComponent: RouteError,
@@ -71,7 +81,10 @@ function FichaPage() {
   const { id } = Route.useParams();
   const { data: members } = useSuspenseQuery(directoryQuery);
   const { data: me } = useSuspenseQuery(meQuery);
-  const member = members.find((m) => m.id === id);
+  const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
+  const realMember = members.find((m) => m.id === id);
+  const simMember = !realMember && simEnabled ? getSimulatedMemberById(id) : null;
+  const member = realMember ?? simMember;
   if (!member) return <EmptyState>Militar não encontrado.</EmptyState>;
 
   const isSelf = member.id === me.id;
@@ -139,7 +152,11 @@ function FichaPage() {
           </div>
         ) : null}
         <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
-          <MemberAvatar robloxId={member.roblox_id} frame={safeFrame} />
+          <MemberAvatar
+            robloxId={member.roblox_id}
+            avatarDataUrl={simMember?.avatarDataUrl ?? null}
+            frame={safeFrame}
+          />
           <div className="min-w-0">
             <p className="truncate font-display text-2xl font-bold leading-none tracking-wide">
               <NickDisplay
@@ -147,9 +164,23 @@ function FichaPage() {
                 effectId={safeNickEffect}
                 customPalette={extra.nick_palette ?? null}
                 allowCreatorPrismatic={memberIsCreator}
+                showCreatorBadge={
+                  isCreatorIdentity(member.roblox_id, member.nick, member.rank) || memberIsCreator
+                }
               />
             </p>
-            <p className="mt-1 truncate text-sm text-muted-foreground">@{member.nick}</p>
+            <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+              <span className="truncate">@{member.nick}</span>
+              {isCreatorIdentity(member.roblox_id, member.nick, member.rank) ? (
+                <CreatorVerifiedBadge />
+              ) : null}
+              {simMember ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  <span className="size-1.5 rounded-full bg-emerald-400" />
+                  Online 24/7
+                </span>
+              ) : null}
+            </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <DivisionBadge code={member.division} />
               {member.discord_username ? (

@@ -35,6 +35,8 @@ import {
   nickEffectInfo,
   tagInfo,
 } from "@/lib/shop";
+import { ensureEventRewardsRegistered } from "@/lib/map-events";
+import { getAllStudioItems } from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
@@ -210,13 +212,21 @@ function InventarioPage() {
     shop.owned,
   );
 
+  ensureEventRewardsRegistered();
+  const allInventoryStudioItems = [
+    ...shop.studioItems,
+    ...getAllStudioItems().filter(
+      (st) => st.id.startsWith("evt_") && !shop.studioItems.some((s) => s.id === st.id),
+    ),
+  ];
+
   const ownsStudio = (st: { id: string; rewardValue: string; destination: string }) =>
     (st.destination === "inventory_creator" && isCreator) ||
     shop.owned.includes(st.id) ||
     (st.rewardValue ? shop.owned.includes(st.rewardValue) : false);
 
-  // 1. Banners possuídos ou desbloqueados (+ Estúdio)
-  const studioBanners = shop.studioItems
+  // 1. Banners possuídos ou desbloqueados (+ Estúdio + Eventos)
+  const studioBanners = allInventoryStudioItems
     .filter((s) => s.kind === "banner" && ownsStudio(s))
     .map((s) => bannerInfo(s.id))
     .filter((b): b is NonNullable<typeof b> => Boolean(b));
@@ -230,8 +240,8 @@ function InventarioPage() {
     ...studioBanners,
   ];
 
-  // 2. Molduras possuídas ou desbloqueadas (+ Estúdio)
-  const studioFrameIds = shop.studioItems
+  // 2. Molduras possuídas ou desbloqueadas (+ Estúdio + Eventos)
+  const studioFrameIds = allInventoryStudioItems
     .filter((s) => s.kind === "frame" && ownsStudio(s))
     .map((s) => s.id);
 
@@ -250,8 +260,8 @@ function InventarioPage() {
     .map((id) => frameInfo(id))
     .filter((f): f is NonNullable<typeof f> => Boolean(f));
 
-  // 3. Tags possuídas ou desbloqueadas (+ Estúdio)
-  const studioTags = shop.studioItems
+  // 3. Tags possuídas ou desbloqueadas (+ Estúdio + Eventos)
+  const studioTags = allInventoryStudioItems
     .filter((s) => s.kind === "tag" && ownsStudio(s))
     .map((s) => tagInfo(s.id))
     .filter((t): t is NonNullable<typeof t> => Boolean(t));

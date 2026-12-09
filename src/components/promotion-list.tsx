@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Promotion } from "@/lib/queries";
 import { formatDate } from "@/lib/format";
 import { DivisionBadge } from "@/components/division-badge";
+import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -41,8 +42,9 @@ export function PromotionList({ promotions }: { promotions: Promotion[] }) {
         {promotions.map((p) => (
           <li key={p.id} className="rounded-xl border border-border bg-card p-4">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
-              <p className="truncate font-display text-xl font-bold tracking-wide">
-                {p.player_nick}
+              <p className="flex items-center gap-1.5 truncate font-display text-xl font-bold tracking-wide">
+                <span className="truncate">{p.player_nick}</span>
+                {isCreatorIdentity(null, p.player_nick) ? <CreatorVerifiedBadge compact /> : null}
               </p>
               <time className="shrink-0 text-xs text-muted-foreground" dateTime={p.created_at}>
                 {formatDate(p.created_at)}
@@ -72,8 +74,11 @@ export function PromotionList({ promotions }: { promotions: Promotion[] }) {
             )}
             <p className="mt-2 text-sm text-muted-foreground">{p.reason}</p>
             <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-              <p className="truncate text-xs text-muted-foreground">
-                Registrado por {p.instructor?.nick ?? "instrutor"}
+              <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+                <span className="truncate">Registrado por {p.instructor?.nick ?? "instrutor"}</span>
+                {isCreatorIdentity(null, p.instructor?.nick) ? (
+                  <CreatorVerifiedBadge compact />
+                ) : null}
               </p>
               {p.proof_path === STORE_PROOF ? (
                 <span className="shrink-0 text-xs font-semibold text-primary">Loja</span>

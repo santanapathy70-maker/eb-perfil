@@ -675,11 +675,42 @@ function EstudioPage() {
     if (!file) return;
     setUploadingImage(true);
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 360);
+      const dataUrl = await compressImageFileToDataUrl(file, 640);
       setImageUrl(dataUrl);
-      toast.success("Imagem carregada e otimizada para o Estúdio!");
+      toast.success(
+        file.type === "image/gif"
+          ? "GIF animado carregado da galeria sem alterações!"
+          : "Imagem carregada da galeria com sucesso!",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Falha ao processar imagem.");
+    } finally {
+      setUploadingImage(false);
+      e.target.value = "";
+    }
+  }
+
+  async function handleDraftFileUpload(idx: number, e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImage(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 640);
+      setGeneratedPreview((prev) =>
+        prev
+          ? {
+              ...prev,
+              drafts: prev.drafts.map((d, i) => (i === idx ? { ...d, imageUrl: dataUrl } : d)),
+            }
+          : null,
+      );
+      toast.success(
+        file.type === "image/gif"
+          ? "GIF animado aplicado na prévia!"
+          : "Foto da galeria aplicada na prévia!",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Falha ao ler arquivo.");
     } finally {
       setUploadingImage(false);
       e.target.value = "";
@@ -1235,23 +1266,35 @@ function EstudioPage() {
                                 robloxId={me.profile.roblox_id}
                               />
                               <div className="grid gap-1.5 pt-1">
-                                <Input
-                                  value={draft.imageUrl ?? ""}
-                                  onChange={(e) =>
-                                    setGeneratedPreview((prev) =>
-                                      prev
-                                        ? {
-                                            ...prev,
-                                            drafts: prev.drafts.map((d, i) =>
-                                              i === idx ? { ...d, imageUrl: e.target.value } : d,
-                                            ),
-                                          }
-                                        : null,
-                                    )
-                                  }
-                                  placeholder="Colar link de Imagem/GIF Real"
-                                  className="h-8 text-xs"
-                                />
+                                <div className="flex items-center gap-1.5">
+                                  <Input
+                                    value={draft.imageUrl ?? ""}
+                                    onChange={(e) =>
+                                      setGeneratedPreview((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              drafts: prev.drafts.map((d, i) =>
+                                                i === idx ? { ...d, imageUrl: e.target.value } : d,
+                                              ),
+                                            }
+                                          : null,
+                                      )
+                                    }
+                                    placeholder="Colar link de Imagem/GIF Real"
+                                    className="h-8 flex-1 text-xs"
+                                  />
+                                  <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-primary/50 bg-primary/15 px-2.5 text-[11px] font-bold text-primary hover:bg-primary/25">
+                                    <ImagePlus className="size-3.5" />
+                                    Galeria
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={(e) => void handleDraftFileUpload(idx, e)}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                </div>
                                 <Input
                                   value={draft.videoUrl ?? ""}
                                   onChange={(e) =>
@@ -1266,7 +1309,7 @@ function EstudioPage() {
                                         : null,
                                     )
                                   }
-                                  placeholder="Colar link de Vídeo do YouTube / MP4"
+                                  placeholder="Colar link de Vídeo do YouTube / Shorts / MP4"
                                   className="h-8 text-xs"
                                 />
                               </div>
@@ -1322,25 +1365,37 @@ function EstudioPage() {
                   <div className="grid gap-2.5 pt-2 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label htmlFor="live-img-url" className="text-xs font-semibold">
-                        Colar link de Imagem / GIF (Google/Pinterest)
+                        Imagem / GIF da Galeria ou Link (Google/Pinterest)
                       </Label>
-                      <Input
-                        id="live-img-url"
-                        value={imageUrl}
-                        onChange={(e) => setImageUrl(e.target.value)}
-                        placeholder="https://... (.jpg, .png, .gif, pinimg)"
-                        className="min-h-10 text-xs"
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          id="live-img-url"
+                          value={imageUrl}
+                          onChange={(e) => setImageUrl(e.target.value)}
+                          placeholder="https://... (.jpg, .png, .gif, pinimg)"
+                          className="min-h-10 flex-1 text-xs"
+                        />
+                        <label className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/50 bg-primary/15 px-3 text-xs font-bold text-primary hover:bg-primary/25">
+                          <ImagePlus className="size-3.5" />
+                          {uploadingImage ? "..." : "Galeria / GIF"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => void handleFileUpload(e)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="live-vid-url" className="text-xs font-semibold">
-                        Colar link de Vídeo do YouTube / MP4
+                        Colar link de Vídeo do YouTube / Shorts / MP4
                       </Label>
                       <Input
                         id="live-vid-url"
                         value={videoUrl}
                         onChange={(e) => setVideoUrl(e.target.value)}
-                        placeholder="https://youtube.com/watch?v=... ou .mp4"
+                        placeholder="https://youtube.com/watch?v=... ou /shorts/... ou .mp4"
                         className="min-h-10 text-xs"
                       />
                     </div>
