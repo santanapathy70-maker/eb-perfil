@@ -1083,7 +1083,7 @@ function EstudioPage() {
                       onClick={() => handleRunGenerator()}
                       className="btn-glow min-h-11 shrink-0 gap-1.5 font-bold"
                     >
-                      <Zap className="size-4" /> Gerar Agora
+                      <Zap className="size-4" /> 1. GERAR PRÉVIA AO VIVO
                     </Button>
                   </div>
 
@@ -1137,10 +1137,10 @@ function EstudioPage() {
                             onClick={() => publishGeneratedBatch.mutate(generatedPreview.drafts)}
                             className="btn-glow font-bold"
                           >
-                            <Sparkles className="size-3.5" />
+                            <Sparkles className="size-3.5 mr-1" />
                             {publishGeneratedBatch.isPending
-                              ? "Publicando Lote..."
-                              : `Publicar Tudo Agora (${generatedPreview.drafts.length})`}
+                              ? "Publicando..."
+                              : "2. PUBLICAR AGORA NA LOJA"}
                           </Button>
                         </div>
                       </div>
