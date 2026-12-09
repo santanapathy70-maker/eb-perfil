@@ -10,6 +10,7 @@ import {
   Layers,
   ShieldAlert,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -23,7 +24,12 @@ import {
   specialDivisionByItemId,
 } from "@/lib/divisions";
 import { MAX_SLOTS, SLOT_COIN_PRICE, readSlotsFromExtra } from "@/lib/ranks";
-import { formatCompactCoins, formatDate } from "@/lib/format";
+import {
+  formatCompactCoins,
+  formatDate,
+  formatStockDisplay,
+  subtractStockBigInt,
+} from "@/lib/format";
 import { uploadReceipt } from "@/lib/proof-upload";
 import {
   LIMITED_SHOP_ITEMS,
@@ -272,28 +278,39 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
     () => rpcCall("unlock_slot_coins", {}, "Não foi possível desbloquear o slot."),
     { refresh: ["me", "admin"], success: () => "🎉 Novo slot desbloqueado com sucesso!" },
   );
+  const deleteShopItem = useAction(
+    (id: string) =>
+      rpcCall("creator_delete_shop_item", { _id: id }, "Não foi possível excluir o item."),
+    {
+      refresh: ["shop", "studio", "creator-command", "me"],
+      success: () => "🗑️ Item excluído da loja!",
+    },
+  );
 
-  const busy = buy.isPending || equip.isPending || unlockSlot.isPending;
+  const busy = buy.isPending || equip.isPending || unlockSlot.isPending || deleteShopItem.isPending;
 
-  const bannerItems = shop.items.filter((item) => {
+  const deletedSet = new Set(shop.deletedShopIds ?? []);
+  const visibleItems = shop.items.filter((item) => !deletedSet.has(item.id));
+
+  const bannerItems = visibleItems.filter((item) => {
     if (item.kind !== "banner") return false;
     if (item.id === SECRET_BANNER_ID) return canSeeSecretBanner;
     if (item.id === SUPREME_CREATOR_BANNER_ID) return canUseSupremeCreatorBanner;
     return true;
   });
-  const frameItems = shop.items.filter(
+  const frameItems = visibleItems.filter(
     (item) => item.kind === "frame" && !isCreatorExclusiveCosmetic(item.id),
   );
-  const tagItems = shop.items.filter(
+  const tagItems = visibleItems.filter(
     (item) => item.kind === "tag" && !isCreatorExclusiveCosmetic(item.id),
   );
-  const specialDivItems = shop.items.filter(
+  const specialDivItems = visibleItems.filter(
     (item) => item.kind === "division_special" || item.kind === "division",
   );
-  const nickEffectItems = shop.items.filter(
+  const nickEffectItems = visibleItems.filter(
     (item) => item.kind === "nick_effect" && !isCreatorExclusiveCosmetic(item.id),
   );
-  const studioRankItems = shop.items.filter(
+  const studioRankItems = visibleItems.filter(
     (item) => item.kind === "rank" && !isCreatorExclusiveCosmetic(item.id),
   );
 
@@ -408,28 +425,41 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                         )}
                       </p>
                     </div>
-                    {owned ? (
-                      <Button
-                        size="sm"
-                        variant={equipped ? "outline" : "secondary"}
-                        className="btn-glow shrink-0"
-                        disabled={busy}
-                        onClick={() =>
-                          equip.mutate({ kind: "banner", item: equipped ? null : item.id })
-                        }
-                      >
-                        {equipped ? "Desequipar" : "Equipar"}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        className="btn-glow shrink-0"
-                        disabled={busy || me.profile.coins < cost}
-                        onClick={() => buy.mutate(item.id)}
-                      >
-                        Comprar
-                      </Button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {owned ? (
+                        <Button
+                          size="sm"
+                          variant={equipped ? "outline" : "secondary"}
+                          className="btn-glow shrink-0"
+                          disabled={busy}
+                          onClick={() =>
+                            equip.mutate({ kind: "banner", item: equipped ? null : item.id })
+                          }
+                        >
+                          {equipped ? "Desequipar" : "Equipar"}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          className="btn-glow shrink-0"
+                          disabled={busy || me.profile.coins < cost}
+                          onClick={() => buy.mutate(item.id)}
+                        >
+                          Comprar
+                        </Button>
+                      )}
+                      {me.isCreator ? (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          aria-label={`Excluir ${item.name}`}
+                          disabled={busy}
+                          onClick={() => deleteShopItem.mutate(item.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </li>
               );
@@ -473,26 +503,39 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                       )}
                     </p>
                   </div>
-                  {owned ? (
-                    <Button
-                      size="sm"
-                      variant={equipped ? "outline" : "secondary"}
-                      disabled={busy}
-                      onClick={() =>
-                        equip.mutate({ kind: "frame", item: equipped ? null : item.id })
-                      }
-                    >
-                      {equipped ? "Desequipar" : "Equipar"}
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      disabled={busy || me.profile.coins < cost}
-                      onClick={() => buy.mutate(item.id)}
-                    >
-                      Comprar
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {owned ? (
+                      <Button
+                        size="sm"
+                        variant={equipped ? "outline" : "secondary"}
+                        disabled={busy}
+                        onClick={() =>
+                          equip.mutate({ kind: "frame", item: equipped ? null : item.id })
+                        }
+                      >
+                        {equipped ? "Desequipar" : "Equipar"}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        disabled={busy || me.profile.coins < cost}
+                        onClick={() => buy.mutate(item.id)}
+                      >
+                        Comprar
+                      </Button>
+                    )}
+                    {me.isCreator ? (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        aria-label={`Excluir ${item.name}`}
+                        disabled={busy}
+                        onClick={() => deleteShopItem.mutate(item.id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -533,24 +576,39 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                       )}
                     </p>
                   </div>
-                  {owned ? (
-                    <Button
-                      size="sm"
-                      variant={equipped ? "outline" : "secondary"}
-                      disabled={busy}
-                      onClick={() => equip.mutate({ kind: "tag", item: equipped ? null : item.id })}
-                    >
-                      {equipped ? "Desequipar" : "Equipar"}
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      disabled={busy || me.profile.coins < cost}
-                      onClick={() => buy.mutate(item.id)}
-                    >
-                      Comprar
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {owned ? (
+                      <Button
+                        size="sm"
+                        variant={equipped ? "outline" : "secondary"}
+                        disabled={busy}
+                        onClick={() =>
+                          equip.mutate({ kind: "tag", item: equipped ? null : item.id })
+                        }
+                      >
+                        {equipped ? "Desequipar" : "Equipar"}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        disabled={busy || me.profile.coins < cost}
+                        onClick={() => buy.mutate(item.id)}
+                      >
+                        Comprar
+                      </Button>
+                    )}
+                    {me.isCreator ? (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        aria-label={`Excluir ${item.name}`}
+                        disabled={busy}
+                        onClick={() => deleteShopItem.mutate(item.id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -596,29 +654,42 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                     <p className="truncate font-semibold text-sm">
                       {divDef?.name ?? studioDiv?.name ?? item.name}
                     </p>
-                    {owned ? (
-                      <Button
-                        size="sm"
-                        variant={equipped ? "outline" : "secondary"}
-                        disabled={busy}
-                        onClick={() =>
-                          equip.mutate({
-                            kind: studioDiv ? "division" : "division_special",
-                            item: equipped ? null : item.id,
-                          })
-                        }
-                      >
-                        {equipped ? "Desequipar" : "Equipar"}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        disabled={busy || me.profile.coins < cost}
-                        onClick={() => buy.mutate(item.id)}
-                      >
-                        Comprar
-                      </Button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {owned ? (
+                        <Button
+                          size="sm"
+                          variant={equipped ? "outline" : "secondary"}
+                          disabled={busy}
+                          onClick={() =>
+                            equip.mutate({
+                              kind: studioDiv ? "division" : "division_special",
+                              item: equipped ? null : item.id,
+                            })
+                          }
+                        >
+                          {equipped ? "Desequipar" : "Equipar"}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={busy || me.profile.coins < cost}
+                          onClick={() => buy.mutate(item.id)}
+                        >
+                          Comprar
+                        </Button>
+                      )}
+                      {me.isCreator ? (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          aria-label={`Excluir ${item.name}`}
+                          disabled={busy}
+                          onClick={() => deleteShopItem.mutate(item.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </li>
               );
@@ -666,29 +737,42 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                   <p className="text-xs text-muted-foreground">{meta?.description ?? item.name}</p>
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-semibold">{item.name}</span>
-                    {owned ? (
-                      <Button
-                        size="sm"
-                        variant={equipped ? "outline" : "secondary"}
-                        disabled={busy}
-                        onClick={() =>
-                          equip.mutate({
-                            kind: "nick_effect",
-                            item: equipped ? null : item.id,
-                          })
-                        }
-                      >
-                        {equipped ? "Desequipar" : "Equipar"}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        disabled={busy || me.profile.coins < cost}
-                        onClick={() => buy.mutate(item.id)}
-                      >
-                        Comprar
-                      </Button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {owned ? (
+                        <Button
+                          size="sm"
+                          variant={equipped ? "outline" : "secondary"}
+                          disabled={busy}
+                          onClick={() =>
+                            equip.mutate({
+                              kind: "nick_effect",
+                              item: equipped ? null : item.id,
+                            })
+                          }
+                        >
+                          {equipped ? "Desequipar" : "Equipar"}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={busy || me.profile.coins < cost}
+                          onClick={() => buy.mutate(item.id)}
+                        >
+                          Comprar
+                        </Button>
+                      )}
+                      {me.isCreator ? (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          aria-label={`Excluir ${item.name}`}
+                          disabled={busy}
+                          onClick={() => deleteShopItem.mutate(item.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </li>
               );
@@ -734,29 +818,42 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
                   ) : null}
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-semibold">{item.name}</span>
-                    {owned ? (
-                      <Button
-                        size="sm"
-                        variant={equipped ? "outline" : "secondary"}
-                        disabled={busy}
-                        onClick={() =>
-                          equip.mutate({
-                            kind: "rank",
-                            item: equipped ? null : rankName,
-                          })
-                        }
-                      >
-                        {equipped ? "Desequipar" : "Equipar"}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        disabled={busy || me.profile.coins < cost}
-                        onClick={() => buy.mutate(item.id)}
-                      >
-                        Comprar
-                      </Button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {owned ? (
+                        <Button
+                          size="sm"
+                          variant={equipped ? "outline" : "secondary"}
+                          disabled={busy}
+                          onClick={() =>
+                            equip.mutate({
+                              kind: "rank",
+                              item: equipped ? null : rankName,
+                            })
+                          }
+                        >
+                          {equipped ? "Desequipar" : "Equipar"}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={busy || me.profile.coins < cost}
+                          onClick={() => buy.mutate(item.id)}
+                        >
+                          Comprar
+                        </Button>
+                      )}
+                      {me.isCreator ? (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          aria-label={`Excluir ${item.name}`}
+                          disabled={busy}
+                          onClick={() => deleteShopItem.mutate(item.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </li>
               );
@@ -777,6 +874,14 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
       success: () => "🔥 Item Limitado adquirido e equipado permanentemente!",
     },
   );
+  const deleteLimited = useAction(
+    (id: string) =>
+      rpcCall("creator_delete_shop_item", { _id: id }, "Não foi possível excluir o item limitado."),
+    {
+      refresh: ["shop", "studio", "creator-command", "me"],
+      success: () => "🗑️ Item limitado excluído da loja!",
+    },
+  );
 
   type LimitedDisplayItem = {
     id: string;
@@ -785,13 +890,19 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
     description: string;
     priceCoins: number;
     maxStock: number;
+    maxStockExact?: string | null;
     rewardValue: string;
     tierLabel: string;
     studioItem?: StudioItem;
   };
 
+  const deletedSet = new Set(shop.deletedShopIds ?? []);
   const studioLimited: LimitedDisplayItem[] = shop.studioItems
-    .filter((st) => st.destination === "limited_shop" || st.destination === "all_shops")
+    .filter(
+      (st) =>
+        !deletedSet.has(st.id) &&
+        (st.destination === "limited_shop" || st.destination === "all_shops"),
+    )
     .map((st) => ({
       id: st.id,
       kind: st.kind,
@@ -799,12 +910,16 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
       description: st.subtitle || `Criação Exclusiva por @${st.createdByNick}`,
       priceCoins: st.priceCoins,
       maxStock: st.maxStock,
+      maxStockExact: st.maxStockExact ?? String(st.maxStock),
       rewardValue: st.rewardValue || st.id,
       tierLabel: "Estúdio Limitado",
       studioItem: st,
     }));
 
-  const combinedLimited: LimitedDisplayItem[] = [...LIMITED_SHOP_ITEMS, ...studioLimited];
+  const combinedLimited: LimitedDisplayItem[] = [
+    ...LIMITED_SHOP_ITEMS.filter((it) => !deletedSet.has(it.id)),
+    ...studioLimited,
+  ];
 
   return (
     <div className="space-y-4">
@@ -814,7 +929,7 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
           Only)
         </p>
         <p className="mt-1 text-xs text-foreground/90">
-          Edições limitadas com estoque global contado (incluindo criações limitadas do Estúdio).
+          Edições limitadas com estoque global contado (suporta de 1 até 100000000000000000+ un.).
           Quando o estoque acabar, o item fecha para novos compradores!
         </p>
       </div>
@@ -822,9 +937,10 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
       <ul className="grid gap-3 md:grid-cols-2">
         {combinedLimited.map((item) => {
           const claimedCount = shop.limitedClaims[item.id] ?? 0;
-          const remaining = Math.max(0, item.maxStock - claimedCount);
+          const totalStockSource = item.maxStockExact ?? item.maxStock;
+          const remainingExact = subtractStockBigInt(totalStockSource, claimedCount);
           const alreadyOwned = shop.owned.includes(item.id);
-          const soldOut = remaining <= 0;
+          const soldOut = remainingExact <= 0n;
           const canAfford = me.profile.coins >= item.priceCoins;
 
           return (
@@ -843,7 +959,9 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
                       soldOut ? "bg-destructive/20 text-destructive" : "bg-primary/15 text-primary",
                     )}
                   >
-                    {soldOut ? "ESGOTADO" : `Restam ${remaining}/${item.maxStock}`}
+                    {soldOut
+                      ? "ESGOTADO"
+                      : `Restam ${formatStockDisplay(remainingExact)}/${formatStockDisplay(totalStockSource)}`}
                   </span>
                 </div>
 
@@ -906,28 +1024,40 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3">
+              <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-3">
                 <p
                   title={`${item.priceCoins.toLocaleString("pt-BR")} coins`}
                   className="font-display text-xl font-bold text-primary tabular-nums"
                 >
                   🪙 {formatCompactCoins(item.priceCoins)}
                 </p>
-                <Button
-                  size="sm"
-                  variant={alreadyOwned ? "outline" : "default"}
-                  className="btn-glow shrink-0 font-semibold"
-                  disabled={buyLimited.isPending || alreadyOwned || soldOut || !canAfford}
-                  onClick={() => buyLimited.mutate(item.id)}
-                >
-                  {alreadyOwned
-                    ? "Já Adquirido"
-                    : soldOut
-                      ? "Esgotado"
-                      : !canAfford
-                        ? "Coins insuficientes"
-                        : "Comprar Limitado"}
-                </Button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    size="sm"
+                    variant={alreadyOwned ? "outline" : "default"}
+                    className="btn-glow shrink-0 font-semibold"
+                    disabled={buyLimited.isPending || alreadyOwned || soldOut || !canAfford}
+                    onClick={() => buyLimited.mutate(item.id)}
+                  >
+                    {alreadyOwned
+                      ? "Já Adquirido"
+                      : soldOut
+                        ? "Esgotado"
+                        : !canAfford
+                          ? "Coins insuficientes"
+                          : "Comprar Limitado"}
+                  </Button>
+                  {me.isCreator ? (
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={deleteLimited.isPending}
+                      onClick={() => deleteLimited.mutate(item.id)}
+                    >
+                      <Trash2 className="size-3.5 mr-1" /> Excluir
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             </li>
           );
@@ -956,8 +1086,23 @@ function EventShop({ me, shop }: { me: Me; shop: Shop }) {
       success: () => "🎪 Item de Evento adquirido com sucesso!",
     },
   );
+  const deleteEventItem = useAction(
+    (id: string) =>
+      rpcCall(
+        "creator_delete_shop_item",
+        { _id: id },
+        "Não foi possível excluir o item de evento.",
+      ),
+    {
+      refresh: ["shop", "admin", "creator-command"],
+      success: () => "🗑️ Item de evento excluído!",
+    },
+  );
 
-  if (shop.eventItems.length === 0) {
+  const deletedSet = new Set(shop.deletedShopIds ?? []);
+  const visibleEventItems = shop.eventItems.filter((it) => !deletedSet.has(it.id));
+
+  if (visibleEventItems.length === 0) {
     return (
       <section className="rounded-xl border border-border bg-card p-6 text-center">
         <Sparkles className="mx-auto size-10 text-muted-foreground" />
@@ -979,7 +1124,7 @@ function EventShop({ me, shop }: { me: Me; shop: Shop }) {
         <strong>Emperor Coins</strong>.
       </p>
       <ul className="grid gap-3 md:grid-cols-2">
-        {shop.eventItems.map((item) => (
+        {visibleEventItems.map((item) => (
           <li
             key={item.id}
             className="flex flex-col justify-between gap-3 rounded-xl border border-primary/40 bg-card p-4"
@@ -999,13 +1144,25 @@ function EventShop({ me, shop }: { me: Me; shop: Shop }) {
                 🪙 {formatCompactCoins(item.priceCoins)} coins
               </p>
             </div>
-            <Button
-              className="btn-glow w-full font-semibold"
-              disabled={buyEvent.isPending || me.profile.coins < item.priceCoins}
-              onClick={() => buyEvent.mutate(item.id)}
-            >
-              Comprar com Coins
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                className="btn-glow flex-1 font-semibold"
+                disabled={buyEvent.isPending || me.profile.coins < item.priceCoins}
+                onClick={() => buyEvent.mutate(item.id)}
+              >
+                Comprar com Coins
+              </Button>
+              {me.isCreator ? (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={deleteEventItem.isPending}
+                  onClick={() => deleteEventItem.mutate(item.id)}
+                >
+                  <Trash2 className="size-3.5 mr-1" /> Excluir
+                </Button>
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>
@@ -1044,10 +1201,34 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
       success: (equipped) => (equipped ? "Item equipado!" : "Item desequipado."),
     },
   );
+  const deleteThemePackage = useAction(
+    (themeTitle: string) =>
+      rpcCall(
+        "studio_delete_batch",
+        { _theme_name: themeTitle },
+        "Não foi possível excluir o pacote inteiro.",
+      ),
+    {
+      refresh: ["shop", "studio", "creator-command", "me"],
+      success: () => "🗑️ Pacote inteiro excluído das lojas!",
+    },
+  );
+  const deleteStudioShopItem = useAction(
+    (id: string) =>
+      rpcCall("creator_delete_shop_item", { _id: id }, "Não foi possível excluir o item."),
+    {
+      refresh: ["shop", "studio", "creator-command", "me"],
+      success: () => "🗑️ Item excluído da loja temática!",
+    },
+  );
 
+  const deletedSet = new Set(shop.deletedShopIds ?? []);
   const themedGroups = Array.from(
     shop.studioItems
-      .filter((st) => Boolean(st.themeName) && st.destination !== "inventory_creator")
+      .filter(
+        (st) =>
+          !deletedSet.has(st.id) && Boolean(st.themeName) && st.destination !== "inventory_creator",
+      )
       .reduce((acc, st) => {
         const key = st.themeName!;
         const list = acc.get(key) ?? [];
@@ -1072,7 +1253,12 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
     );
   }
 
-  const busy = buyCoin.isPending || buyLimited.isPending || equip.isPending;
+  const busy =
+    buyCoin.isPending ||
+    buyLimited.isPending ||
+    equip.isPending ||
+    deleteThemePackage.isPending ||
+    deleteStudioShopItem.isPending;
 
   return (
     <div className="space-y-6">
@@ -1090,6 +1276,16 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
                 Coleção coordenada com {items.length} item(ns) exclusivos
               </p>
             </div>
+            {me.isCreator ? (
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={busy}
+                onClick={() => deleteThemePackage.mutate(themeTitle)}
+              >
+                <Trash2 className="size-3.5 mr-1" /> Excluir Pacote Inteiro
+              </Button>
+            ) : null}
           </div>
 
           <ul className="grid gap-3 md:grid-cols-2">
@@ -1099,10 +1295,11 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
                 (st.rewardValue ? shop.owned.includes(st.rewardValue) : false);
               const cost = discounted(st.priceCoins, pct);
               const stockUsed = shop.limitedClaims[st.id] ?? 0;
-              const stockRemaining = Math.max(0, st.maxStock - stockUsed);
+              const stockTotal = st.maxStockExact ?? st.maxStock;
+              const stockRemainingExact = subtractStockBigInt(stockTotal, stockUsed);
               const soldOut =
                 (st.destination === "limited_shop" || st.destination === "all_shops") &&
-                stockRemaining <= 0;
+                stockRemainingExact <= 0n;
               const vipProd =
                 (st.destination === "real_money" || st.destination === "all_shops") &&
                 st.vipProductId
@@ -1119,7 +1316,7 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
                       <p className="truncate font-semibold text-foreground">{st.name}</p>
                       <span className="shrink-0 rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[0.65rem] font-bold uppercase text-primary">
                         {st.destination === "limited_shop"
-                          ? `🔥 ${stockRemaining}/${st.maxStock} un.`
+                          ? `🔥 ${formatStockDisplay(stockRemainingExact)}/${formatStockDisplay(stockTotal)} un.`
                           : st.destination === "real_money"
                             ? formatBRL(discounted(st.priceCents, vipPct))
                             : st.destination === "all_shops"
@@ -1159,34 +1356,52 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
                     ) : null}
                   </div>
 
-                  {owned ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        equip.mutate({
-                          kind: st.kind,
-                          item: st.kind === "rank" ? st.rewardValue : st.id,
-                        })
-                      }
-                    >
-                      Equipar no Perfil
-                    </Button>
-                  ) : st.destination === "limited_shop" ? (
-                    <Button
-                      size="sm"
-                      disabled={busy || soldOut || me.profile.coins < st.priceCoins}
-                      onClick={() => buyLimited.mutate(st.id)}
-                    >
-                      {soldOut ? "Esgotado" : "Comprar Limitado"}
-                    </Button>
-                  ) : st.destination === "real_money" && vipProd ? (
-                    <Button size="sm" onClick={() => setBuyingPix(vipProd)}>
-                      Comprar via Pix ({formatBRL(discounted(st.priceCents, vipPct))})
-                    </Button>
-                  ) : st.destination === "all_shops" ? (
-                    <div className="flex flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    {owned ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="flex-1"
+                        disabled={busy}
+                        onClick={() =>
+                          equip.mutate({
+                            kind: st.kind,
+                            item: st.kind === "rank" ? st.rewardValue : st.id,
+                          })
+                        }
+                      >
+                        Equipar no Perfil
+                      </Button>
+                    ) : st.destination === "limited_shop" ? (
+                      <Button
+                        size="sm"
+                        className="flex-1"
+                        disabled={busy || soldOut || me.profile.coins < st.priceCoins}
+                        onClick={() => buyLimited.mutate(st.id)}
+                      >
+                        {soldOut ? "Esgotado" : "Comprar Limitado"}
+                      </Button>
+                    ) : st.destination === "real_money" && vipProd ? (
+                      <Button size="sm" className="flex-1" onClick={() => setBuyingPix(vipProd)}>
+                        Comprar via Pix ({formatBRL(discounted(st.priceCents, vipPct))})
+                      </Button>
+                    ) : st.destination === "all_shops" ? (
+                      <div className="flex flex-1 flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          className="flex-1"
+                          disabled={busy || me.profile.coins < cost}
+                          onClick={() => buyCoin.mutate(st.id)}
+                        >
+                          Comprar ({formatCompactCoins(cost)} coins)
+                        </Button>
+                        {vipProd ? (
+                          <Button size="sm" variant="outline" onClick={() => setBuyingPix(vipProd)}>
+                            Pix ({formatBRL(discounted(st.priceCents, vipPct))})
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
                       <Button
                         size="sm"
                         className="flex-1"
@@ -1195,21 +1410,19 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
                       >
                         Comprar ({formatCompactCoins(cost)} coins)
                       </Button>
-                      {vipProd ? (
-                        <Button size="sm" variant="outline" onClick={() => setBuyingPix(vipProd)}>
-                          Pix ({formatBRL(discounted(st.priceCents, vipPct))})
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <Button
-                      size="sm"
-                      disabled={busy || me.profile.coins < cost}
-                      onClick={() => buyCoin.mutate(st.id)}
-                    >
-                      Comprar ({formatCompactCoins(cost)} coins)
-                    </Button>
-                  )}
+                    )}
+
+                    {me.isCreator ? (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={busy}
+                        onClick={() => deleteStudioShopItem.mutate(st.id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -1230,6 +1443,25 @@ const ORDER_STATUS: Record<string, string> = {
 function VipShop({ me, shop }: { me: Me; shop: Shop }) {
   const pct = shop.settings.vip_discount;
   const [buying, setBuying] = useState<VipProduct | null>(null);
+  const deleteVipStudioItem = useAction(
+    (id: string) =>
+      rpcCall("creator_delete_shop_item", { _id: id }, "Não foi possível excluir o item VIP."),
+    {
+      refresh: ["shop", "studio", "creator-command", "me"],
+      success: () => "🗑️ Item excluído da Loja VIP!",
+    },
+  );
+  const deletedSet = new Set(shop.deletedShopIds ?? []);
+  const visibleProducts = shop.products.filter((product) => {
+    if (deletedSet.has(product.id)) return false;
+    if (product.kind === "studio_real_money") {
+      const studioMatch = shop.studioItems.find(
+        (st) => st.vipProductId === product.id || `vip_${st.id}` === product.id,
+      );
+      if (studioMatch && deletedSet.has(studioMatch.id)) return false;
+    }
+    return true;
+  });
 
   return (
     <>
@@ -1254,7 +1486,7 @@ function VipShop({ me, shop }: { me: Me; shop: Shop }) {
       </section>
 
       <ul className="grid gap-3 md:grid-cols-2">
-        {shop.products.map((product) => {
+        {visibleProducts.map((product) => {
           const studioMatch =
             product.kind === "studio_real_money"
               ? shop.studioItems.find(
@@ -1333,18 +1565,30 @@ function VipShop({ me, shop }: { me: Me; shop: Shop }) {
                     </a>
                   </Button>
                 ) : null}
-                <Button
-                  className="btn-glow w-full font-semibold"
-                  variant={alreadyOwned ? "outline" : "default"}
-                  disabled={alreadyOwned}
-                  onClick={() => setBuying(product)}
-                >
-                  {alreadyOwned
-                    ? "Já Adquirido no Inventário"
-                    : studioMatch?.paymentUrl
-                      ? "Enviar Comprovante (Pix/Link)"
-                      : "Comprar via Pix"}
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    className="btn-glow flex-1 font-semibold"
+                    variant={alreadyOwned ? "outline" : "default"}
+                    disabled={alreadyOwned}
+                    onClick={() => setBuying(product)}
+                  >
+                    {alreadyOwned
+                      ? "Já Adquirido no Inventário"
+                      : studioMatch?.paymentUrl
+                        ? "Enviar Comprovante (Pix/Link)"
+                        : "Comprar via Pix"}
+                  </Button>
+                  {me.isCreator && studioMatch ? (
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={deleteVipStudioItem.isPending}
+                      onClick={() => deleteVipStudioItem.mutate(studioMatch.id)}
+                    >
+                      <Trash2 className="size-3.5 mr-1" /> Excluir
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             </li>
           );

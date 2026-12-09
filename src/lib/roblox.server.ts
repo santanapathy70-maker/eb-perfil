@@ -48,6 +48,25 @@ export async function verifyChallenge(secret: string, token: string, now: number
   return { robloxId: Number(id), code };
 }
 
+/** Assina um token persistente de reconexão rápida vinculado ao RobloxId verificado na bio. */
+export async function signQuickReconnectToken(secret: string, robloxId: number, nick: string) {
+  const body = `${robloxId}.${nick.toLowerCase()}`;
+  return `${body}.${await hmacHex(secret, `quick:${body}`)}`;
+}
+
+export async function verifyQuickReconnectToken(secret: string, token: string) {
+  const parts = token.split(".");
+  if (parts.length < 3) return null;
+  const signature = parts[parts.length - 1]!;
+  const robloxIdStr = parts[0]!;
+  const nickLower = parts.slice(1, -1).join(".");
+  const body = `${robloxIdStr}.${nickLower}`;
+  if (!sameString(await hmacHex(secret, `quick:${body}`), signature)) return null;
+  const robloxId = Number(robloxIdStr);
+  if (!Number.isFinite(robloxId) || robloxId <= 0) return null;
+  return { robloxId, nick: nickLower };
+}
+
 export function bioHasCode(bio: string, code: string) {
   return bio.toUpperCase().includes(code.toUpperCase());
 }

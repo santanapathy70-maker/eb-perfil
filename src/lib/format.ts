@@ -176,3 +176,49 @@ export function formatCompactCoins(value: number | bigint | string): string {
 
   return `${sign}${formatBigCoinsFull(absBi)}`;
 }
+
+/**
+ * Faz parsing seguro de estoques ilimitados (1 até 100000000000000000+) usando BigInt.
+ */
+export function parseStockBigInt(
+  value: number | bigint | string | null | undefined,
+  fallback = 50n,
+): bigint {
+  if (typeof value === "bigint") return value >= 1n ? value : fallback;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 1) return fallback;
+    return BigInt(Math.trunc(value));
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return fallback;
+    const big = parseBigCoinInput(trimmed);
+    if (big !== null && big >= 1n) return big;
+    const digitsOnly = trimmed.replace(/\D+/g, "");
+    if (digitsOnly) {
+      try {
+        const parsed = BigInt(digitsOnly);
+        return parsed >= 1n ? parsed : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+  }
+  return fallback;
+}
+
+export function subtractStockBigInt(
+  maxStock: number | bigint | string | null | undefined,
+  claimedCount: number | bigint,
+): bigint {
+  const maxBi = parseStockBigInt(maxStock, 0n);
+  const usedBi = typeof claimedCount === "bigint" ? claimedCount : toBigIntCoins(claimedCount);
+  if (maxBi <= usedBi) return 0n;
+  return maxBi - usedBi;
+}
+
+export function formatStockDisplay(value: number | bigint | string | null | undefined): string {
+  const bi = parseStockBigInt(value, 0n);
+  if (bi < 1_000_000n) return formatBigCoinsFull(bi);
+  return formatCompactCoins(bi);
+}

@@ -38,7 +38,12 @@ import {
   parseCustomSystemPrompt,
   type CustomSystemBlueprint,
 } from "@/lib/custom-systems";
-import { formatCompactCoins } from "@/lib/format";
+import {
+  bigCoinsToSafeNumber,
+  formatCompactCoins,
+  formatStockDisplay,
+  parseStockBigInt,
+} from "@/lib/format";
 import { CREATOR_ROBLOX_ID } from "@/lib/ranks";
 import { formatBRL, parseBRL, PIX_KEY } from "@/lib/shop";
 import {
@@ -48,6 +53,7 @@ import {
   parseStudioCommandAndGenerate,
   PRISM_PALETTE,
   sanitizeStudioImageUrl,
+  sanitizeStudioVideoUrl,
   STUDIO_COLORS,
   STUDIO_DESTINATION_LABELS,
   STUDIO_INTERNAL_EFFECTS,
@@ -283,7 +289,7 @@ function EstudioPage() {
   const { data: adminData } = useQuery({ ...adminQuery, enabled: me.isCreator });
 
   const [tab, setTab] = useState<StudioTab>("criar");
-  const [creationType, setCreationType] = useState<"system" | "visual">("system");
+  const [creationType, setCreationType] = useState<"system" | "visual">("visual");
 
   // Construtor Inteligente de Sistemas Completos (Opção A — 100% TypeScript interno)
   const [systemPrompt, setSystemPrompt] = useState("");
@@ -312,6 +318,7 @@ function EstudioPage() {
   const [borderColor, setBorderColor] = useState<StudioColorId>("ciano");
   const [borderCustomHex, setBorderCustomHex] = useState("#06b6d4");
   const [imageUrl, setImageUrl] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
   const [internalIcon, setInternalIcon] = useState<StudioInternalIconId>("none");
   const [internalEffect, setInternalEffect] = useState<StudioInternalEffectId>("none");
   const [nickTextStyle, setNickTextStyle] = useState<StudioNickTextStyle>("prismatic");
@@ -344,6 +351,7 @@ function EstudioPage() {
     setSubtitle("");
     setThemeName("");
     setImageUrl("");
+    setVideoUrl("");
     setInternalIcon("none");
     setInternalEffect("none");
   }
@@ -360,6 +368,7 @@ function EstudioPage() {
     setBorderColor(draft.borderColor);
     setBorderCustomHex(draft.borderCustomHex ?? "#06b6d4");
     setImageUrl(draft.imageUrl ?? "");
+    setVideoUrl(draft.videoUrl ?? "");
     setInternalIcon(draft.internalIcon ?? "none");
     setInternalEffect(draft.internalEffect ?? "none");
     setNickTextStyle(draft.nickTextStyle);
@@ -368,7 +377,7 @@ function EstudioPage() {
     );
     setDestination(draft.destination);
     setPriceCoins(String(draft.priceCoins || 25000));
-    setMaxStock(String(draft.maxStock || 10));
+    setMaxStock(draft.maxStockExact ?? String(draft.maxStock || 10));
     setPriceBRL((Math.max(100, draft.priceCents || 1990) / 100).toFixed(2).replace(".", ","));
     setPaymentUrl(draft.paymentUrl ?? "");
     setTab("criar");
@@ -379,7 +388,8 @@ function EstudioPage() {
       const cleanName = name.trim();
       if (cleanName.length < 2) throw new Error("Informe o nome/texto do item.");
       const parsedCoins = Math.max(0, Math.floor(Number(priceCoins.replace(/[^\d]/g, "") || 0)));
-      const parsedStock = Math.max(1, Math.floor(Number(maxStock || 1)));
+      const stockBI = parseStockBigInt(maxStock, 1n);
+      const parsedStock = Math.max(1, bigCoinsToSafeNumber(stockBI));
       const parsedCents = parseBRL(priceBRL) ?? 0;
 
       if (
@@ -405,6 +415,7 @@ function EstudioPage() {
         _border_color: borderColor,
         _border_custom_hex: borderColor === "custom" ? borderCustomHex : null,
         _image_url: imageUrl.trim() || null,
+        _video_url: videoUrl.trim() || null,
         _internal_icon: internalIcon,
         _internal_effect: internalEffect,
         _nick_text_style: nickTextStyle,
@@ -412,6 +423,7 @@ function EstudioPage() {
         _destination: destination,
         _price_coins: parsedCoins,
         _max_stock: parsedStock,
+        _max_stock_exact: stockBI.toString(),
         _price_cents: parsedCents,
         _payment_url:
           destination === "real_money" || destination === "all_shops"
@@ -625,6 +637,7 @@ function EstudioPage() {
     nickTextStyle,
   });
 
+  const liveStockBI = parseStockBigInt(maxStock, 5n);
   const livePreviewItem: StudioItem = {
     id: editingItemId ?? "studio_preview",
     kind,
@@ -636,6 +649,7 @@ function EstudioPage() {
     borderColor,
     borderCustomHex: borderColor === "custom" ? borderCustomHex : null,
     imageUrl: sanitizeStudioImageUrl(imageUrl),
+    videoUrl: sanitizeStudioVideoUrl(videoUrl),
     internalIcon,
     internalEffect,
     themeName: themeName.trim() || null,
@@ -644,7 +658,8 @@ function EstudioPage() {
     autoAnimations,
     destination,
     priceCoins: Number(priceCoins || 0),
-    maxStock: Number(maxStock || 5),
+    maxStock: Math.max(1, bigCoinsToSafeNumber(liveStockBI)),
+    maxStockExact: liveStockBI.toString(),
     priceCents: parseBRL(priceBRL) ?? 0,
     paymentUrl: paymentUrl.trim() || null,
     vipProductId: null,
@@ -1150,11 +1165,13 @@ function EstudioPage() {
                           const previewRow: StudioItem = {
                             id: `gen_prev_${idx}`,
                             ...draft,
+                            imageUrl: sanitizeStudioImageUrl(draft.imageUrl),
+                            videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
                             autoAnimations: deriveAutoAnimations({
                               kind: draft.kind,
                               innerColor: draft.innerColor,
                               borderColor: draft.borderColor,
-                              hasImage: Boolean(draft.imageUrl),
+                              hasImage: Boolean(sanitizeStudioImageUrl(draft.imageUrl)),
                               nickTextStyle: draft.nickTextStyle,
                             }),
                             vipProductId: null,
@@ -1167,7 +1184,7 @@ function EstudioPage() {
                           return (
                             <div
                               key={`${draft.name}-${idx}`}
-                              className="space-y-2 rounded-xl border border-border/80 bg-card/80 p-3"
+                              className="space-y-2.5 rounded-xl border border-border/80 bg-card/80 p-3"
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
@@ -1184,20 +1201,75 @@ function EstudioPage() {
                                         : `${formatCompactCoins(draft.priceCoins)} coins`}
                                   </p>
                                 </div>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => loadDraftIntoEditor(draft, null)}
-                                >
-                                  <Pencil className="size-3.5" /> Ajustar
-                                </Button>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => loadDraftIntoEditor(draft, null)}
+                                  >
+                                    <Pencil className="size-3.5" /> Ajustar
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="destructive"
+                                    onClick={() =>
+                                      setGeneratedPreview((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              drafts: prev.drafts.filter((_, i) => i !== idx),
+                                            }
+                                          : null,
+                                      )
+                                    }
+                                  >
+                                    <Trash2 className="size-3.5" /> Excluir
+                                  </Button>
+                                </div>
                               </div>
                               <StudioItemPreviewCard
                                 item={previewRow}
                                 nickPreview={nickSample}
                                 robloxId={me.profile.roblox_id}
                               />
+                              <div className="grid gap-1.5 pt-1">
+                                <Input
+                                  value={draft.imageUrl ?? ""}
+                                  onChange={(e) =>
+                                    setGeneratedPreview((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            drafts: prev.drafts.map((d, i) =>
+                                              i === idx ? { ...d, imageUrl: e.target.value } : d,
+                                            ),
+                                          }
+                                        : null,
+                                    )
+                                  }
+                                  placeholder="Colar link de Imagem/GIF Real"
+                                  className="h-8 text-xs"
+                                />
+                                <Input
+                                  value={draft.videoUrl ?? ""}
+                                  onChange={(e) =>
+                                    setGeneratedPreview((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            drafts: prev.drafts.map((d, i) =>
+                                              i === idx ? { ...d, videoUrl: e.target.value } : d,
+                                            ),
+                                          }
+                                        : null,
+                                    )
+                                  }
+                                  placeholder="Colar link de Vídeo do YouTube / MP4"
+                                  className="h-8 text-xs"
+                                />
+                              </div>
                             </div>
                           );
                         })}
@@ -1212,8 +1284,8 @@ function EstudioPage() {
                       ✏️ Editando Item Existente
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Altere texto, cores, imagem, ícone ou efeito interno e salve para atualizar na
-                      loja imediatamente.
+                      Altere texto, cores, imagem, vídeo, ícone ou efeito interno e salve para
+                      atualizar na loja imediatamente.
                     </p>
                   </div>
                   <Button type="button" size="sm" variant="outline" onClick={resetManualForm}>
@@ -1223,11 +1295,11 @@ function EstudioPage() {
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
-                {/* Prévia Ao Vivo */}
-                <section className="rounded-xl border border-primary/40 bg-card p-4 shadow-sm">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                {/* Caixa Grande de Prévia ao Vivo */}
+                <section className="space-y-3 rounded-xl border-2 border-primary/55 bg-card p-4 shadow-md">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-primary">
-                      <Sparkles className="size-4" /> Prévia Ao Vivo + Animações Automáticas
+                      <Sparkles className="size-4" /> Prévia ao Vivo + Animações Automáticas
                     </h2>
                     <div className="flex flex-wrap gap-1">
                       {autoAnimations.map((anim) => (
@@ -1246,6 +1318,48 @@ function EstudioPage() {
                     nickPreview={nickSample}
                     robloxId={me.profile.roblox_id}
                   />
+
+                  <div className="grid gap-2.5 pt-2 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="live-img-url" className="text-xs font-semibold">
+                        Colar link de Imagem / GIF (Google/Pinterest)
+                      </Label>
+                      <Input
+                        id="live-img-url"
+                        value={imageUrl}
+                        onChange={(e) => setImageUrl(e.target.value)}
+                        placeholder="https://... (.jpg, .png, .gif, pinimg)"
+                        className="min-h-10 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="live-vid-url" className="text-xs font-semibold">
+                        Colar link de Vídeo do YouTube / MP4
+                      </Label>
+                      <Input
+                        id="live-vid-url"
+                        value={videoUrl}
+                        onChange={(e) => setVideoUrl(e.target.value)}
+                        placeholder="https://youtube.com/watch?v=... ou .mp4"
+                        className="min-h-10 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <Button
+                      type="submit"
+                      className="btn-glow min-h-11 font-bold uppercase tracking-wide"
+                      disabled={saveManualItem.isPending}
+                    >
+                      <CheckCircle2 className="size-4 mr-1.5" />
+                      {saveManualItem.isPending
+                        ? "Publicando..."
+                        : editingItemId
+                          ? "Salvar Alterações na Loja"
+                          : "2. PUBLICAR AGORA NA LOJA"}
+                    </Button>
+                  </div>
                 </section>
 
                 {/* 1. O que criar */}
@@ -1674,16 +1788,23 @@ function EstudioPage() {
                         </div>
                       </div>
                       <div className="space-y-1.5">
-                        <Label htmlFor="studio-max-stock">Quantidade Máxima (Estoque)</Label>
+                        <Label htmlFor="studio-max-stock">
+                          Quantidade Máxima (Estoque Sem Limite: 1 a 100000000000000000+)
+                        </Label>
                         <Input
                           id="studio-max-stock"
-                          type="number"
-                          min={1}
-                          max={10000}
+                          inputMode="numeric"
+                          placeholder="Ex: 50 ou 100000000000000000"
                           value={maxStock}
-                          onChange={(e) => setMaxStock(e.target.value)}
-                          className="min-h-11"
+                          onChange={(e) => setMaxStock(e.target.value.replace(/[^\d]/g, ""))}
+                          className="min-h-11 font-mono"
                         />
+                        <p className="text-[0.68rem] text-muted-foreground">
+                          Exibição na loja:{" "}
+                          <strong className="text-primary">
+                            {formatStockDisplay(liveStockBI)} un.
+                          </strong>
+                        </p>
                       </div>
                     </div>
                   ) : null}
@@ -1722,10 +1843,10 @@ function EstudioPage() {
                   >
                     <Eye className="size-4" />
                     {saveManualItem.isPending
-                      ? "Salvando no Construtor…"
+                      ? "Publicando no Construtor…"
                       : editingItemId
                         ? "Salvar Alterações no Item"
-                        : "Visualizar Prévia Real Ao Vivo"}
+                        : "2. PUBLICAR AGORA NA LOJA"}
                   </Button>
                 </section>
               </form>
@@ -1766,12 +1887,12 @@ function EstudioPage() {
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="destructive"
                           disabled={deleteBatch.isPending}
                           onClick={() => deleteBatch.mutate({ theme: tName })}
-                          className="min-h-10 text-destructive hover:bg-destructive/15"
+                          className="min-h-10 font-bold"
                         >
-                          <Trash2 className="size-3.5" /> Excluir Loja
+                          <Trash2 className="size-3.5 mr-1" /> Excluir Pacote Inteiro
                         </Button>
                       ) : null}
                     </div>
@@ -1884,7 +2005,9 @@ function EstudioPage() {
                       {item.destination === "coin_shop" || item.destination === "limited_shop" ? (
                         <span className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-1 text-xs font-bold text-primary">
                           <Coins className="size-3.5" /> {formatCompactCoins(item.priceCoins)}
-                          {item.destination === "limited_shop" ? ` (${item.maxStock} un.)` : ""}
+                          {item.destination === "limited_shop"
+                            ? ` (${formatStockDisplay(item.maxStockExact ?? item.maxStock)} un.)`
+                            : ""}
                         </span>
                       ) : item.destination === "real_money" ? (
                         <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-xs font-bold text-emerald-300">
@@ -1907,13 +2030,12 @@ function EstudioPage() {
                           </Button>
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="destructive"
                             size="sm"
                             disabled={deleteItem.isPending}
                             onClick={() => deleteItem.mutate(item.id)}
-                            className="text-destructive hover:bg-destructive/15"
                           >
-                            <Trash2 className="size-4" />
+                            <Trash2 className="size-3.5 mr-1" /> Excluir
                           </Button>
                         </>
                       ) : null}
@@ -2263,7 +2385,7 @@ function EstudioPage() {
                   <strong>Preço em Moedas:</strong> {formatCompactCoins(Number(priceCoins || 0))}{" "}
                   coins
                   {destination === "limited_shop" || destination === "all_shops"
-                    ? ` · Estoque: ${maxStock} un.`
+                    ? ` · Estoque: ${formatStockDisplay(liveStockBI)} un.`
                     : ""}
                 </p>
               ) : null}

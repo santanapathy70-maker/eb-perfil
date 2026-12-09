@@ -23,6 +23,7 @@ import {
   type StudioItem,
 } from "@/lib/studio";
 import { cn } from "@/lib/utils";
+import { reportHealError } from "@/lib/self-healing";
 import { BrandMark } from "@/components/brand";
 import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
 import type { CustomNickPalette } from "@/lib/app-types";
@@ -105,7 +106,15 @@ export function MemberAvatar({
       ) : null}
       <div className="relative z-10 grid size-full place-items-center overflow-hidden rounded-xl bg-background">
         {url ? (
-          <img src={url} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
+          <img
+            src={url}
+            alt=""
+            className="size-full object-cover"
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+            }}
+          />
         ) : (
           <BrandMark className="size-2/3" />
         )}
@@ -121,6 +130,14 @@ export function MemberAvatar({
           src={safeFrameImage}
           alt=""
           referrerPolicy="no-referrer"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).style.display = "none";
+            reportHealError(
+              "Media",
+              `Imagem de moldura quebrada: ${safeFrameImage}`,
+              studioItem?.name ?? "Moldura",
+            );
+          }}
           className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 size-5 rounded-full border border-background object-cover shadow-md"
         />
       ) : studioItem?.internalIcon && studioItem.internalIcon !== "none" ? (
@@ -388,6 +405,10 @@ export function TagBadge({
             src={safeImg}
             alt=""
             referrerPolicy="no-referrer"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+              reportHealError("Media", `Imagem de tag quebrada: ${safeImg}`, label);
+            }}
             className="relative z-10 size-3.5 shrink-0 rounded-sm object-cover"
           />
         ) : (

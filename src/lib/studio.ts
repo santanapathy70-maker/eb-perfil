@@ -23,7 +23,15 @@ export type StudioInternalIconId =
   | "target";
 
 export type StudioInternalEffectId =
-  "none" | "embers" | "frost" | "matrix" | "nebula" | "lightning" | "rays" | "waves";
+  | "none"
+  | "embers"
+  | "frost"
+  | "matrix"
+  | "nebula"
+  | "lightning"
+  | "rays"
+  | "waves"
+  | "sandevistan";
 
 export type StudioColorId =
   | "vermelho"
@@ -204,6 +212,7 @@ export const STUDIO_INTERNAL_EFFECTS: ReadonlyArray<{
   { id: "lightning", label: "Descarga Elétrica" },
   { id: "rays", label: "Raios Imperiais" },
   { id: "waves", label: "Ondas Neon" },
+  { id: "sandevistan", label: "⚡ Sandevistan (Afterimages)" },
 ];
 
 export type StudioItem = {
@@ -217,6 +226,7 @@ export type StudioItem = {
   borderColor: StudioColorId;
   borderCustomHex: string | null;
   imageUrl: string | null;
+  videoUrl?: string | null;
   internalIcon?: StudioInternalIconId | null;
   internalEffect?: StudioInternalEffectId | null;
   themeName?: string | null;
@@ -227,6 +237,7 @@ export type StudioItem = {
   destination: StudioDestination;
   priceCoins: number;
   maxStock: number;
+  maxStockExact?: string | null;
   priceCents: number;
   paymentUrl: string | null;
   vipProductId: string | null;
@@ -249,6 +260,7 @@ export type StudioDraftPayload = {
   borderColor: StudioColorId;
   borderCustomHex: string | null;
   imageUrl: string | null;
+  videoUrl?: string | null;
   internalIcon?: StudioInternalIconId | null;
   internalEffect?: StudioInternalEffectId | null;
   themeName?: string | null;
@@ -258,6 +270,7 @@ export type StudioDraftPayload = {
   destination: StudioDestination;
   priceCoins: number;
   maxStock: number;
+  maxStockExact?: string | null;
   priceCents: number;
   paymentUrl: string | null;
 };
@@ -395,6 +408,22 @@ export function sanitizeStudioImageUrl(raw: string | null | undefined): string |
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
     return trimmed;
   }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Garante apenas URLs de vídeo seguras (YouTube, MP4/WebM/Mov via http/https). */
+export function sanitizeStudioVideoUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
@@ -949,6 +978,39 @@ const STUDIO_THEME_TEMPLATES: readonly ThemeTemplate[] = [
     ],
     tagShort: "IMPERIAL",
     divisionCode: "IMP-EB",
+  },
+  {
+    key: "sandevistan",
+    label: "Sandevistan Cyber",
+    keywords: [
+      "sandevistan",
+      "david",
+      "martinez",
+      "edgerunners",
+      "cyberpunk",
+      "cyberware",
+      "afterimage",
+      "velocidade",
+      "militech",
+    ],
+    innerColor: "preto",
+    innerCustomHex: null,
+    borderColor: "dourado",
+    borderCustomHex: null,
+    internalIcon: "zap",
+    internalEffect: "sandevistan",
+    nickTextStyle: "split_letters",
+    letterColors: ["#facc15", "#06b6d4", "#22c55e", "#fde047"],
+    prefixes: [
+      "Sandevistan Mk.V",
+      "David Martinez",
+      "Edgerunner Spine",
+      "Vulto Neural",
+      "Sinal Apogee",
+      "Cyber Velocidade",
+    ],
+    tagShort: "SANDEVISTAN",
+    divisionCode: "SAND-V5",
   },
 ];
 

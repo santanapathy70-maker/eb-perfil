@@ -79,6 +79,7 @@ import {
   formatCompactCoins,
   getProfileBigCoins,
   parseBigCoinInput,
+  parseStockBigInt,
   toBigIntCoins,
 } from "@/lib/format";
 import {
@@ -99,6 +100,7 @@ import {
   sanitizeNickPalette,
   sanitizePaymentUrl,
   sanitizeStudioImageUrl,
+  sanitizeStudioVideoUrl,
   type StudioApprovalRequest,
   type StudioColorId,
   type StudioDestination,
@@ -1408,6 +1410,7 @@ function publishStudioItemToStore(
     borderColor: draft.borderColor,
     borderCustomHex: draft.borderCustomHex,
     imageUrl: draft.imageUrl,
+    videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
     internalIcon: sanitizeStudioInternalIcon(draft.internalIcon),
     internalEffect: sanitizeStudioInternalEffect(draft.internalEffect),
     themeName: draft.themeName ? String(draft.themeName).trim().slice(0, 40) : null,
@@ -1418,6 +1421,7 @@ function publishStudioItemToStore(
     destination: draft.destination,
     priceCoins: draft.priceCoins,
     maxStock: draft.maxStock,
+    maxStockExact: draft.maxStockExact ?? String(draft.maxStock),
     priceCents: draft.priceCents,
     paymentUrl: draft.paymentUrl,
     vipProductId,
@@ -2284,7 +2288,10 @@ export function createMockSupabaseClient() {
             const builtInLim = limitedItemInfo(itemId);
             const studioLim = !builtInLim ? getStudioItem(itemId) : null;
             const limSource = builtInLim
-              ? builtInLim
+              ? {
+                  ...builtInLim,
+                  maxStockExact: String(builtInLim.maxStock),
+                }
               : studioLim &&
                   (studioLim.destination === "limited_shop" ||
                     studioLim.destination === "all_shops")
@@ -2294,6 +2301,7 @@ export function createMockSupabaseClient() {
                     name: studioLim.name,
                     priceCoins: studioLim.priceCoins,
                     maxStock: studioLim.maxStock,
+                    maxStockExact: studioLim.maxStockExact ?? String(studioLim.maxStock),
                     rewardValue: studioLim.rewardValue || studioLim.id,
                   }
                 : null;
@@ -2312,7 +2320,8 @@ export function createMockSupabaseClient() {
             ) {
               throw { code: "P0001", message: "Você já adquiriu este item limitado." };
             }
-            if (!isCreator && claims.length >= limSource.maxStock) {
+            const maxStockBI = parseStockBigInt(limSource.maxStockExact ?? limSource.maxStock, 1n);
+            if (!isCreator && BigInt(claims.length) >= maxStockBI) {
               throw { code: "P0001", message: "Estoque esgotado para este item limitado!" };
             }
             const curBI = getProfileCoinsBI(p);
@@ -4594,6 +4603,9 @@ export function createMockSupabaseClient() {
             const imageUrl = sanitizeStudioImageUrl(
               args["_image_url"] ? String(args["_image_url"]) : null,
             );
+            const videoUrl = sanitizeStudioVideoUrl(
+              args["_video_url"] ? String(args["_video_url"]) : null,
+            );
             const nickTextStyle = String(
               args["_nick_text_style"] ?? "solid",
             ) as StudioNickTextStyle;
@@ -4604,7 +4616,12 @@ export function createMockSupabaseClient() {
                   .slice(0, 12)
               : [];
             const priceCoins = Math.max(0, Math.floor(Number(args["_price_coins"] ?? 0)));
-            const maxStock = Math.max(1, Math.floor(Number(args["_max_stock"] ?? 5)));
+            const stockBI = parseStockBigInt(
+              args["_max_stock_exact"] ?? args["_max_stock"] ?? 5,
+              5n,
+            );
+            const maxStock = Math.max(1, bigCoinsToSafeNumber(stockBI));
+            const maxStockExact = stockBI.toString();
             const priceCents = Math.max(0, Math.floor(Number(args["_price_cents"] ?? 0)));
             const rawPaymentUrl = args["_payment_url"] ? String(args["_payment_url"]).trim() : null;
             const paymentUrl = rawPaymentUrl ? sanitizePaymentUrl(rawPaymentUrl) : null;
@@ -4645,6 +4662,7 @@ export function createMockSupabaseClient() {
               borderColor,
               borderCustomHex,
               imageUrl,
+              videoUrl,
               internalIcon,
               internalEffect,
               themeName,
@@ -4654,6 +4672,7 @@ export function createMockSupabaseClient() {
               destination,
               priceCoins,
               maxStock,
+              maxStockExact,
               priceCents,
               paymentUrl,
             };
@@ -4789,7 +4808,9 @@ export function createMockSupabaseClient() {
                 throw { code: "P0001", message: `Destino inválido no lote: ${destination}` };
               }
               const priceCoins = Math.max(0, Math.floor(Number(d["priceCoins"] ?? 0)));
-              const maxStock = Math.max(1, Math.floor(Number(d["maxStock"] ?? 5)));
+              const stockBI = parseStockBigInt(d["maxStockExact"] ?? d["maxStock"] ?? 5, 5n);
+              const maxStock = Math.max(1, bigCoinsToSafeNumber(stockBI));
+              const maxStockExact = stockBI.toString();
               const priceCents = Math.max(0, Math.floor(Number(d["priceCents"] ?? 0)));
               const rawPaymentUrl = d["paymentUrl"] ? String(d["paymentUrl"]).trim() : null;
               const paymentUrl = rawPaymentUrl ? sanitizePaymentUrl(rawPaymentUrl) : null;
@@ -4818,6 +4839,7 @@ export function createMockSupabaseClient() {
                 borderColor: String(d["borderColor"] ?? "preto") as StudioColorId,
                 borderCustomHex: d["borderCustomHex"] ? String(d["borderCustomHex"]).trim() : null,
                 imageUrl: sanitizeStudioImageUrl(d["imageUrl"] ? String(d["imageUrl"]) : null),
+                videoUrl: sanitizeStudioVideoUrl(d["videoUrl"] ? String(d["videoUrl"]) : null),
                 internalIcon: sanitizeStudioInternalIcon(d["internalIcon"]),
                 internalEffect: sanitizeStudioInternalEffect(d["internalEffect"]),
                 themeName: d["themeName"] ? String(d["themeName"]).trim().slice(0, 40) : null,
@@ -4832,6 +4854,7 @@ export function createMockSupabaseClient() {
                 destination,
                 priceCoins,
                 maxStock,
+                maxStockExact,
                 priceCents,
                 paymentUrl,
               };
@@ -4992,6 +5015,10 @@ export function createMockSupabaseClient() {
               args["_image_url"] !== undefined
                 ? sanitizeStudioImageUrl(args["_image_url"] ? String(args["_image_url"]) : null)
                 : current.imageUrl;
+            const videoUrl =
+              args["_video_url"] !== undefined
+                ? sanitizeStudioVideoUrl(args["_video_url"] ? String(args["_video_url"]) : null)
+                : (current.videoUrl ?? null);
             const internalIcon =
               args["_internal_icon"] !== undefined
                 ? sanitizeStudioInternalIcon(args["_internal_icon"])
@@ -5019,10 +5046,15 @@ export function createMockSupabaseClient() {
               0,
               Math.floor(Number(args["_price_coins"] ?? current.priceCoins)),
             );
-            const maxStock = Math.max(
-              1,
-              Math.floor(Number(args["_max_stock"] ?? current.maxStock)),
+            const stockBI = parseStockBigInt(
+              args["_max_stock_exact"] ??
+                args["_max_stock"] ??
+                current.maxStockExact ??
+                current.maxStock,
+              1n,
             );
+            const maxStock = Math.max(1, bigCoinsToSafeNumber(stockBI));
+            const maxStockExact = stockBI.toString();
             const priceCents = Math.max(
               0,
               Math.floor(Number(args["_price_cents"] ?? current.priceCents)),
@@ -5072,6 +5104,7 @@ export function createMockSupabaseClient() {
               borderColor,
               borderCustomHex,
               imageUrl,
+              videoUrl,
               internalIcon,
               internalEffect,
               themeName,
@@ -5081,6 +5114,7 @@ export function createMockSupabaseClient() {
               destination,
               priceCoins,
               maxStock,
+              maxStockExact,
               priceCents,
               paymentUrl,
               vipProductId: nextVipProductId,
@@ -5330,6 +5364,63 @@ export function createMockSupabaseClient() {
             );
             saveStore(store);
             return { data: { deletedCount: targetIds.size }, error: null };
+          }
+          case "creator_delete_shop_item": {
+            const creator = assertCreator(store);
+            const itemId = String(args["_id"] ?? "").trim();
+            if (!itemId) {
+              throw { code: "P0001", message: "Informe o ID do item para exclusão." };
+            }
+
+            const studioRow = store.avisos_eb.find(
+              (a) => a.id === itemId && a.tipo === "studio_item",
+            );
+            if (studioRow) {
+              const st = studioRow.dados as unknown as StudioItem;
+              store.avisos_eb = store.avisos_eb.filter(
+                (a) => !(a.id === itemId && a.tipo === "studio_item"),
+              );
+              if (st?.vipProductId) {
+                store.vip_products = store.vip_products.filter((v) => v.id !== st.vipProductId);
+              }
+              removeStudioItemFromRegistry(itemId);
+            }
+
+            store.avisos_eb = store.avisos_eb.filter(
+              (a) => !(a.id === itemId && a.tipo === "event_shop"),
+            );
+            store.shop_items = store.shop_items.filter((s) => s.id !== itemId);
+            store.vip_products = store.vip_products.filter((v) => v.id !== itemId);
+
+            if (limitedItemInfo(itemId)) {
+              const alreadyTombstoned = store.avisos_eb.some(
+                (a) =>
+                  a.tipo === "deleted_shop_item" &&
+                  ((a.dados ?? {}) as Record<string, unknown>)["itemId"] === itemId,
+              );
+              if (!alreadyTombstoned) {
+                store.avisos_eb.unshift({
+                  id: makeUuid(),
+                  titulo: itemId,
+                  mensagem: `Item limitado removido da loja pelo Creator (${itemId})`,
+                  categoria: "shop_admin",
+                  autor_nick: creator.nick,
+                  criado_em: new Date().toISOString(),
+                  tipo: "deleted_shop_item",
+                  dados: { itemId },
+                });
+              }
+            }
+
+            writeAuditLog(
+              store,
+              creator.id,
+              "Creator: Item Removido da Loja",
+              itemId,
+              "Item removido imediatamente da loja e do banco global.",
+            );
+            saveStore(store);
+            return { data: { deletedId: itemId }, error: null };
           }
           case "creator_manage_vip_subscription": {
             const actor = getCurrentProfile(store);
@@ -6640,21 +6731,55 @@ export function createMockSupabaseClient() {
           }
 
           case "creator_run_autopilot_cycle": {
-            const creator = assertCreator(store);
-            const creatorId = creator.id;
+            const actor = getCurrentProfile(store);
             const nowIso = new Date().toISOString();
+            const repairedIssues: string[] = [];
 
-            // Rebalanceia itens limitados e adiciona rotação se necessário
-            const auditDetails = `Ciclo executado com sucesso. Lojas sincronizadas, economia e cotas calibradas.`;
+            // 1. Repara moedas e slots corrompidos em todos os perfis
+            for (const p of store.profiles) {
+              if (!Number.isFinite(p.coins) || Number.isNaN(p.coins) || p.coins < 0) {
+                p.coins = 0;
+                repairedIssues.push(`Saldo corrigido em ${p.nick}`);
+              }
+              const extra = parseExtraData(p.extra_data);
+              const { slots } = readSlotsFromExtra(
+                extra,
+                p.rank,
+                p.division,
+                typeof extra["equipped_banner"] === "string" ? extra["equipped_banner"] : null,
+                p.equipped_tag,
+              );
+              if (slots.length > MAX_SLOTS && !isCreatorAccount(p.roblox_id, p.nick)) {
+                repairedIssues.push(`Slots normalizados em ${p.nick}`);
+              }
+            }
+
+            // 2. Valida BigInt de estoque e limpa URLs falsas em itens do Estúdio
+            for (const row of store.avisos_eb) {
+              if (row.tipo !== "studio_item" || !row.dados || typeof row.dados !== "object")
+                continue;
+              const st = row.dados as unknown as StudioItem;
+              const stockBI = parseStockBigInt(st.maxStockExact ?? st.maxStock, 1n);
+              const exactStr = stockBI.toString();
+              if (st.maxStockExact !== exactStr || !Number.isFinite(st.maxStock)) {
+                st.maxStock = Math.max(1, bigCoinsToSafeNumber(stockBI));
+                st.maxStockExact = exactStr;
+                repairedIssues.push(`Estoque BigInt normalizado em ${st.name}`);
+              }
+            }
+
+            const auditDetails =
+              repairedIssues.length > 0
+                ? `Auto-reparo executado: ${repairedIssues.join("; ")}`
+                : "Ciclo executado com sucesso. Lojas, slots 1-10 e BigInt 100% íntegros.";
             writeAuditLog(
               store,
-              creatorId,
-              "Creator: Ciclo do Piloto Automático",
-              "Economia & Lojas",
+              actor.id,
+              "Mecânico: Ciclo de Auto-Reparo",
+              "Economia, Lojas & Slots",
               auditDetails,
             );
 
-            // Atualiza timestamp
             const globalRow = store.avisos_eb.find((a) => a.tipo === "global_config");
             if (globalRow && globalRow.dados) {
               (globalRow.dados as unknown as GlobalSystemConfig).lastBalancedAt = nowIso;
@@ -6662,7 +6787,12 @@ export function createMockSupabaseClient() {
 
             saveStore(store);
             return {
-              data: { status: "success", executedAt: nowIso, details: auditDetails },
+              data: {
+                status: "success",
+                executedAt: nowIso,
+                details: auditDetails,
+                repairedIssues,
+              },
               error: null,
             };
           }

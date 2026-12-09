@@ -119,7 +119,7 @@ export const generateUniversalPackage = createServerFn({ method: "POST" })
         defaultDestination: z
           .enum(["coin_shop", "limited_shop", "real_money", "all_shops", "inventory_creator"])
           .default("coin_shop"),
-        defaultMaxStock: z.number().int().min(1).max(1000).default(50),
+        defaultMaxStock: z.union([z.number(), z.string()]).default("50"),
       })
       .parse(d),
   )

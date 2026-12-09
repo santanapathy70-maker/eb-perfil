@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import {
   Award,
@@ -8,6 +9,7 @@ import {
   Coins,
   Crown,
   Download,
+  Eye,
   Globe,
   Layers,
   Lock,
@@ -21,13 +23,35 @@ import {
   Sparkles,
   Trash2,
   Wrench,
+  X,
   Zap,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { generateUniversalPackage } from "@/lib/ai.functions";
 import { MechanicPanelSection } from "@/components/mechanic-panel-section";
-import { creatorCommandQuery, meQuery } from "@/lib/queries";
-import { formatBigCoinsFull, parseBigCoinInput } from "@/lib/format";
-import { actionError } from "@/lib/shop";
+import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
+import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import { ProfileBanner } from "@/components/profile-banner";
+import { creatorCommandQuery, meQuery, shopQuery, studioQuery } from "@/lib/queries";
+import {
+  bigCoinsToSafeNumber,
+  formatBigCoinsFull,
+  formatCompactCoins,
+  formatStockDisplay,
+  parseBigCoinInput,
+  parseStockBigInt,
+} from "@/lib/format";
+import { actionError, LIMITED_SHOP_ITEMS } from "@/lib/shop";
+import {
+  deriveAutoAnimations,
+  parseStudioCommandAndGenerate,
+  sanitizeStudioImageUrl,
+  sanitizeStudioVideoUrl,
+  STUDIO_DESTINATION_LABELS,
+  STUDIO_KIND_LABELS,
+  type StudioDraftPayload,
+  type StudioItem,
+} from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +76,9 @@ export const Route = createFileRoute("/_authenticated/creator")({
 function CreatorPanelPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: cmdData } = useQuery(creatorCommandQuery);
+  const { data: studioData } = useQuery(studioQuery);
+  const { data: shopData } = useQuery(shopQuery);
+  const runUniversalAi = useServerFn(generateUniversalPackage);
 
   const [activeTab, setActiveTab] = useState("geral");
 
@@ -66,15 +93,22 @@ function CreatorPanelPage() {
     "Criar hierarquia militar avançada de Elite para o Grupo 739314350",
   );
 
-  // State: Universal Search Generator (Estúdio)
+  // State: Universal Search Generator (Estúdio - Prévia ao Vivo em 2 Etapas)
   const [universalPrompt, setUniversalPrompt] = useState(
     "Pacote cósmico de limitados do Sandevistan com tema Cyberpunk",
   );
   const [universalDest, setUniversalDest] = useState<
     "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator"
   >("limited_shop");
-  const [universalMaxStock, setUniversalMaxStock] = useState(50);
-  const [universalResult, setUniversalResult] = useState<Record<string, unknown> | null>(null);
+  const [universalMaxStock, setUniversalMaxStock] = useState("50");
+  const [universalPreview, setUniversalPreview] = useState<{
+    themeLabel: string;
+    summary: string;
+    modelUsed: string;
+    searchSources: Array<{ title?: string; uri?: string }>;
+    drafts: StudioDraftPayload[];
+  } | null>(null);
+  const [publishedBannerMsg, setPublishedBannerMsg] = useState<string | null>(null);
 
   // State: Slot Inspector & Mass Edit
   const [slotInspectNick, setSlotInspectNick] = useState("");
@@ -140,19 +174,153 @@ function CreatorPanelPage() {
     { refresh: ["creator-command"], success: () => "Estrutura aplicada globalmente com sucesso!" },
   );
 
-  const generateUniversalAction = useAction(
-    async () => {
-      const { data, error } = await supabase.rpc("generate_universal_package", {
-        _prompt: universalPrompt,
-        _default_destination: universalDest,
-        _default_max_stock: universalMaxStock,
-      });
-      if (error) throw actionError(error, "Falha na IA Universal com Pesquisa Google.");
-      return data;
+  const deleteRankAction = useAction(
+    async (idOrName: string) => {
+      const { error } = await supabase.rpc("creator_delete_rank", { _id_or_name: idOrName });
+      if (error) throw actionError(error, "Falha ao excluir patente.");
     },
     {
-      refresh: ["creator-command", "loja"],
-      success: () => "Pacote gerado e publicado com sucesso!",
+      refresh: ["creator-command", "me", "studio", "shop"],
+      success: () => "Patente excluída do banco global!",
+    },
+  );
+
+  const deleteDivisionAction = useAction(
+    async (idOrCode: string) => {
+      const { error } = await supabase.rpc("creator_delete_division", { _id_or_code: idOrCode });
+      if (error) throw actionError(error, "Falha ao excluir divisão.");
+    },
+    {
+      refresh: ["creator-command", "me", "studio", "shop"],
+      success: () => "Divisão excluída do banco global!",
+    },
+  );
+
+  const generateUniversalAction = useAction(
+    async () => {
+      const cleanPrompt = universalPrompt.trim();
+      if (!cleanPrompt) throw new Error("Digite um tema ou pedido para gerar a prévia.");
+      const stockBI = parseStockBigInt(universalMaxStock, 50n);
+      const stockExact = stockBI.toString();
+      const stockSafe = Math.max(1, bigCoinsToSafeNumber(stockBI));
+
+      try {
+        const res = await runUniversalAi({
+          data: {
+            prompt: cleanPrompt,
+            defaultDestination: universalDest,
+            defaultMaxStock: stockExact,
+          },
+        });
+        const drafts: StudioDraftPayload[] = res.items.map((item) => {
+          const itemStockBI =
+            stockBI > 50n
+              ? stockBI
+              : parseStockBigInt(item.maxStockExact ?? item.maxStock ?? stockExact, stockBI);
+          return {
+            kind: item.kind,
+            name: item.name,
+            shortText: item.shortText,
+            subtitle: item.subtitle,
+            innerColor: item.innerColor,
+            innerCustomHex: item.innerCustomHex ?? null,
+            borderColor: item.borderColor,
+            borderCustomHex: item.borderCustomHex ?? null,
+            imageUrl: item.imageUrl ?? null,
+            videoUrl: item.videoUrl ?? null,
+            internalIcon: item.internalIcon,
+            internalEffect: item.internalEffect,
+            themeName: res.themeLabel,
+            nickTextStyle: item.nickTextStyle,
+            nickLetterColors: item.nickLetterColors ?? [],
+            destination: universalDest,
+            priceCoins:
+              universalDest === "real_money" || universalDest === "inventory_creator"
+                ? 0
+                : item.priceCoins,
+            maxStock: Math.max(1, bigCoinsToSafeNumber(itemStockBI)),
+            maxStockExact: itemStockBI.toString(),
+            priceCents:
+              universalDest === "real_money" || universalDest === "all_shops" ? item.priceCents : 0,
+            paymentUrl: null,
+          };
+        });
+        return {
+          themeLabel: res.themeLabel,
+          summary: res.summary,
+          modelUsed: res.modelUsed,
+          searchSources: res.searchSources ?? [],
+          drafts,
+        };
+      } catch {
+        const localRes = parseStudioCommandAndGenerate(cleanPrompt, { isCreator: true });
+        const drafts = localRes.drafts.map((d) => ({
+          ...d,
+          destination: universalDest,
+          maxStock: stockSafe,
+          maxStockExact: stockExact,
+          themeName: localRes.themeName ?? localRes.themeLabel,
+        }));
+        return {
+          themeLabel: localRes.themeLabel,
+          summary: `${localRes.summary} (Engine local de contingência ativada)`,
+          modelUsed: "eb-local-engine",
+          searchSources: [],
+          drafts,
+        };
+      }
+    },
+    {
+      success: (res) => {
+        setPublishedBannerMsg(null);
+        setUniversalPreview(res);
+        return `Prévia ao vivo gerada (${res.drafts.length} itens)! Edite links ou clique em "2. PUBLICAR AGORA NA LOJA".`;
+      },
+    },
+  );
+
+  const publishUniversalBatchAction = useAction(
+    async (drafts: StudioDraftPayload[]) => {
+      if (drafts.length === 0) throw new Error("Nenhum item na prévia para publicar.");
+      const { data, error } = await supabase.rpc("studio_create_batch", { _drafts: drafts });
+      if (error) throw actionError(error, "Falha ao publicar pacote na loja.");
+      return data as { publishedCount?: number };
+    },
+    {
+      refresh: ["creator-command", "studio", "shop", "me", "admin"],
+      success: (res) => {
+        const count = res?.publishedCount ?? universalPreview?.drafts.length ?? 0;
+        setPublishedBannerMsg(
+          `✅ ${count} item(ns) do tema "${universalPreview?.themeLabel ?? ""}" publicados nas lojas!`,
+        );
+        setUniversalPreview(null);
+        return `🚀 ${count} item(ns) publicados agora na loja!`;
+      },
+    },
+  );
+
+  const deleteThemePackageAction = useAction(
+    async (themeName: string) => {
+      const { data, error } = await supabase.rpc("studio_delete_batch", {
+        _theme_name: themeName,
+      });
+      if (error) throw actionError(error, "Não foi possível excluir o pacote inteiro.");
+      return data as { deletedCount?: number };
+    },
+    {
+      refresh: ["creator-command", "studio", "shop", "me", "admin"],
+      success: (res) => `🗑️ Pacote inteiro excluído (${res?.deletedCount ?? 0} itens removidos)!`,
+    },
+  );
+
+  const deleteShopItemAction = useAction(
+    async (itemId: string) => {
+      const { error } = await supabase.rpc("creator_delete_shop_item", { _id: itemId });
+      if (error) throw actionError(error, "Não foi possível excluir o item da loja.");
+    },
+    {
+      refresh: ["creator-command", "studio", "shop", "me", "admin"],
+      success: () => "🗑️ Item excluído permanentemente da loja e do banco!",
     },
   );
 
@@ -262,6 +430,19 @@ function CreatorPanelPage() {
   const customRanks = cmdData?.customRanks ?? [];
   const customDivisions = cmdData?.customDivisions ?? [];
   const globalCfg = cmdData?.globalConfig;
+  const studioItems = studioData?.items ?? [];
+  const deletedShopIds = new Set(shopData?.deletedShopIds ?? []);
+  const activeLimitedBuiltins = LIMITED_SHOP_ITEMS.filter((it) => !deletedShopIds.has(it.id));
+  const themePackages = Array.from(
+    studioItems.reduce((acc, st) => {
+      if (st.themeName) {
+        const list = acc.get(st.themeName) ?? [];
+        list.push(st);
+        acc.set(st.themeName, list);
+      }
+      return acc;
+    }, new Map<string, StudioItem[]>()),
+  );
 
   return (
     <div className="space-y-6 pb-12">
@@ -635,20 +816,16 @@ function CreatorPanelPage() {
                       </p>
                     </div>
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-destructive hover:bg-destructive/10"
+                      variant="destructive"
+                      size="sm"
+                      disabled={deleteRankAction.isPending}
                       onClick={() => {
                         if (window.confirm(`Excluir patente ${r.name as string}?`)) {
-                          supabase
-                            .rpc("creator_delete_rank", { _id_or_name: r.id as string })
-                            .then(() => {
-                              window.location.reload();
-                            });
+                          deleteRankAction.mutate(r.id as string);
                         }
                       }}
                     >
-                      <Trash2 className="size-4" />
+                      <Trash2 className="size-3.5 mr-1" /> Excluir
                     </Button>
                   </div>
                 ))}
@@ -679,20 +856,16 @@ function CreatorPanelPage() {
                       </p>
                     </div>
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-destructive hover:bg-destructive/10"
+                      variant="destructive"
+                      size="sm"
+                      disabled={deleteDivisionAction.isPending}
                       onClick={() => {
                         if (window.confirm(`Excluir divisão ${d.code as string}?`)) {
-                          supabase
-                            .rpc("creator_delete_division", { _id_or_code: d.id as string })
-                            .then(() => {
-                              window.location.reload();
-                            });
+                          deleteDivisionAction.mutate(d.id as string);
                         }
                       }}
                     >
-                      <Trash2 className="size-4" />
+                      <Trash2 className="size-3.5 mr-1" /> Excluir
                     </Button>
                   </div>
                 ))}
@@ -701,7 +874,7 @@ function CreatorPanelPage() {
           </div>
         </TabsContent>
 
-        {/* TAB 4: ESTÚDIO & IA UNIVERSAL (GOOGLE SEARCH GROUNDING) */}
+        {/* TAB 4: ESTÚDIO & IA UNIVERSAL (PRÉVIA AO VIVO EM 2 ETAPAS + GESTÃO DE EXCLUSÃO) */}
         <TabsContent value="estudio" className="space-y-6">
           <div className="rounded-2xl border border-primary/50 bg-card p-6 shadow-xl space-y-5">
             <div className="flex items-center gap-3">
@@ -710,12 +883,12 @@ function CreatorPanelPage() {
               </div>
               <div>
                 <h2 className="font-display text-2xl font-bold">
-                  IA Universal com Pesquisa no Google Grounding
+                  Estúdio IA Universal · Pesquisa Real &amp; Prévia ao Vivo
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Digite qualquer pedido (animes, elementos da natureza, ideias malucas ou temas
-                  futuristas). A IA pesquisa no Google em tempo real e cria um pacote completo de
-                  itens com links e citações verificadas.
+                  A IA busca imagens reais no Google/Pinterest e vídeos no YouTube para montar uma
+                  Prévia ao Vivo editável antes de publicar nas lojas (estoque até
+                  100000000000000000+).
                 </p>
               </div>
             </div>
@@ -726,7 +899,7 @@ function CreatorPanelPage() {
                   O que você quer criar? (Qualquer tema)
                 </label>
                 <Input
-                  placeholder="Ex: David Martinez Sandevistan, Capivara de Lava, Galáxia Quântica, etc."
+                  placeholder="Ex: David Martinez Sandevistan, Capivara de Lava, Galáxia Quântica..."
                   value={universalPrompt}
                   onChange={(e) => setUniversalPrompt(e.target.value)}
                 />
@@ -752,7 +925,7 @@ function CreatorPanelPage() {
                     }
                   >
                     <option value="limited_shop">
-                      Loja de Limitados (Com Estoque &amp; Timer)
+                      Loja de Limitados (Estoque Ilimitado 1 a 100000000000000000+)
                     </option>
                     <option value="coin_shop">Loja de Moedas</option>
                     <option value="real_money">Loja de Eventos / Pix</option>
@@ -762,66 +935,345 @@ function CreatorPanelPage() {
                 </div>
                 <div className="space-y-2">
                   <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Estoque Máximo (Se Limitado)
+                    Estoque Máximo (BigInt Sem Limite)
                   </label>
                   <Input
-                    type="number"
-                    min={1}
-                    max={500}
+                    inputMode="numeric"
+                    placeholder="Ex: 50 ou 100000000000000000"
                     value={universalMaxStock}
-                    onChange={(e) => setUniversalMaxStock(Number(e.target.value) || 50)}
+                    onChange={(e) => setUniversalMaxStock(e.target.value.replace(/[^\d]/g, ""))}
                   />
+                  <p className="text-[0.68rem] text-muted-foreground">
+                    Exibição na loja:{" "}
+                    <strong className="text-primary">
+                      {formatStockDisplay(parseStockBigInt(universalMaxStock, 50n))} un.
+                    </strong>
+                  </p>
                 </div>
               </div>
 
               <Button
                 className="btn-glow w-full font-bold uppercase tracking-wider py-6"
                 disabled={generateUniversalAction.isPending}
-                onClick={() => {
-                  generateUniversalAction.mutate(undefined, {
-                    onSuccess: (res: unknown) => setUniversalResult(res as Record<string, unknown>),
-                  });
-                }}
+                onClick={() => generateUniversalAction.mutate(undefined)}
               >
-                <Sparkles className="size-5 mr-2" />{" "}
+                <Eye className="size-5 mr-2" />
                 {generateUniversalAction.isPending
-                  ? "Pesquisando no Google e Criando..."
-                  : "Pesquisar no Google & Publicar Tudo Agora"}
+                  ? "Buscando Referências Reais e Montando Prévia..."
+                  : "1. GERAR PRÉVIA AO VIVO"}
               </Button>
             </div>
 
-            {universalResult && (
-              <div className="mt-6 rounded-xl border border-primary/40 bg-background/80 p-5 space-y-3 animate-fade-in">
-                <h3 className="font-display text-lg font-bold text-primary flex items-center gap-2">
-                  <CheckCircle2 className="size-5" /> Pacote Publicado com Sucesso!
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Modelo Utilizado: {universalResult.modelUsed as string}
-                </p>
-                <p className="text-xs font-bold text-foreground">
-                  Resumo: {universalResult.summary as string}
-                </p>
-                {Array.isArray(universalResult.searchSources) &&
-                  universalResult.searchSources.length > 0 && (
-                    <div className="text-[0.7rem] text-muted-foreground space-y-1 pt-2 border-t border-border">
-                      <p className="font-bold text-primary">Fontes da Pesquisa Google Grounding:</p>
-                      {(universalResult.searchSources as Array<Record<string, unknown>>).map(
-                        (s: Record<string, unknown>, i: number) => (
-                          <a
-                            key={i}
-                            href={s.uri as string}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="block truncate text-primary hover:underline"
-                          >
-                            🔗 {s.title as string} ({s.uri as string})
-                          </a>
-                        ),
-                      )}
-                    </div>
-                  )}
+            {publishedBannerMsg && !universalPreview && (
+              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs font-bold text-emerald-300 flex items-center gap-2">
+                <CheckCircle2 className="size-4 shrink-0" />
+                <span>{publishedBannerMsg}</span>
               </div>
             )}
+
+            {/* CAIXA GRANDE DE PRÉVIA AO VIVO (ANTES DE PUBLICAR) */}
+            {universalPreview && (
+              <div className="mt-6 rounded-2xl border-2 border-primary/70 bg-background/90 p-5 space-y-5 shadow-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+                  <div>
+                    <p className="font-display text-xl font-bold uppercase tracking-wide text-primary flex items-center gap-2">
+                      <Sparkles className="size-5" /> Prévia ao Vivo · {universalPreview.themeLabel}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {universalPreview.summary} · Modelo: {universalPreview.modelUsed}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setUniversalPreview(null)}
+                    >
+                      <X className="size-3.5 mr-1" /> Descartar Prévia
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="btn-glow font-bold"
+                      disabled={
+                        publishUniversalBatchAction.isPending ||
+                        universalPreview.drafts.length === 0
+                      }
+                      onClick={() => publishUniversalBatchAction.mutate(universalPreview.drafts)}
+                    >
+                      <CheckCircle2 className="size-4 mr-1.5" />
+                      {publishUniversalBatchAction.isPending
+                        ? "Publicando na Loja..."
+                        : "2. PUBLICAR AGORA NA LOJA"}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  {universalPreview.drafts.map((draft, idx) => {
+                    const previewItem: StudioItem = {
+                      id: `creator_prev_${idx}`,
+                      ...draft,
+                      imageUrl: sanitizeStudioImageUrl(draft.imageUrl),
+                      videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
+                      autoAnimations: deriveAutoAnimations({
+                        kind: draft.kind,
+                        innerColor: draft.innerColor,
+                        borderColor: draft.borderColor,
+                        hasImage: Boolean(sanitizeStudioImageUrl(draft.imageUrl)),
+                        nickTextStyle: draft.nickTextStyle,
+                      }),
+                      vipProductId: null,
+                      rewardValue: draft.name,
+                      protectedApproved: true,
+                      createdById: me.id,
+                      createdByNick: me.profile.nick,
+                      createdAt: new Date().toISOString(),
+                    };
+
+                    return (
+                      <div
+                        key={`${draft.name}-${idx}`}
+                        className="rounded-xl border border-border bg-card p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate font-display text-base font-bold uppercase text-foreground">
+                              {draft.name}
+                            </p>
+                            <p className="text-[0.7rem] text-muted-foreground">
+                              {STUDIO_KIND_LABELS[draft.kind]} ·{" "}
+                              {STUDIO_DESTINATION_LABELS[draft.destination]} ·{" "}
+                              {draft.destination === "limited_shop"
+                                ? `Estoque: ${formatStockDisplay(draft.maxStockExact ?? draft.maxStock)} un.`
+                                : `${formatCompactCoins(draft.priceCoins)} coins`}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            onClick={() =>
+                              setUniversalPreview((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      drafts: prev.drafts.filter((_, i) => i !== idx),
+                                    }
+                                  : null,
+                              )
+                            }
+                          >
+                            <Trash2 className="size-3.5 mr-1" /> Excluir
+                          </Button>
+                        </div>
+
+                        {draft.kind === "banner" ? (
+                          <ProfileBanner
+                            bannerId={null}
+                            studioOverride={previewItem}
+                            previewLabel="Prévia Ao Vivo"
+                          />
+                        ) : draft.kind === "frame" ? (
+                          <div className="flex items-center gap-3 rounded-lg border border-border bg-background/60 p-3">
+                            <MemberAvatar
+                              robloxId={me.profile.roblox_id}
+                              frame={null}
+                              studioFrameOverride={previewItem}
+                            />
+                            <span className="text-xs text-muted-foreground">{draft.subtitle}</span>
+                          </div>
+                        ) : draft.kind === "tag" ? (
+                          <div className="flex items-center gap-2 rounded-lg border border-border bg-background/60 p-3">
+                            <TagBadge tag={null} studioTagOverride={previewItem} />
+                            <span className="text-xs font-bold">@rip_zio850</span>
+                          </div>
+                        ) : draft.kind === "nick_effect" ? (
+                          <div className="rounded-lg border border-border bg-background/60 p-3 font-display text-xl font-bold">
+                            <NickDisplay name="rip_zio850" studioEffectOverride={previewItem} />
+                          </div>
+                        ) : draft.kind === "division" ? (
+                          <div className="rounded-lg border border-border bg-background/60 p-3">
+                            <DivisionBadge code={null} studioOverride={previewItem} showFullName />
+                          </div>
+                        ) : (
+                          <div className="rounded-lg border border-border bg-background/60 p-3">
+                            <StudioRankChip rank={draft.name} studioOverride={previewItem} />
+                          </div>
+                        )}
+
+                        <div className="grid gap-2 pt-1">
+                          <Input
+                            value={draft.imageUrl ?? ""}
+                            onChange={(e) =>
+                              setUniversalPreview((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      drafts: prev.drafts.map((d, i) =>
+                                        i === idx ? { ...d, imageUrl: e.target.value } : d,
+                                      ),
+                                    }
+                                  : null,
+                              )
+                            }
+                            placeholder="Colar URL de Imagem/GIF Real (Google/Pinterest)"
+                            className="h-9 text-xs"
+                          />
+                          <Input
+                            value={draft.videoUrl ?? ""}
+                            onChange={(e) =>
+                              setUniversalPreview((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      drafts: prev.drafts.map((d, i) =>
+                                        i === idx ? { ...d, videoUrl: e.target.value } : d,
+                                      ),
+                                    }
+                                  : null,
+                              )
+                            }
+                            placeholder="Colar URL de Vídeo / YouTube (opcional)"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {universalPreview.searchSources.length > 0 && (
+                  <div className="text-[0.7rem] text-muted-foreground space-y-1 pt-2 border-t border-border">
+                    <p className="font-bold text-primary">Fontes Reais da Pesquisa Google:</p>
+                    {universalPreview.searchSources.map((s, i) => (
+                      <a
+                        key={i}
+                        href={s.uri}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block truncate text-primary hover:underline"
+                      >
+                        🔗 {s.title || s.uri}
+                      </a>
+                    ))}
+                  </div>
+                )}
+
+                <Button
+                  type="button"
+                  className="btn-glow w-full font-bold uppercase tracking-wider py-5"
+                  disabled={
+                    publishUniversalBatchAction.isPending || universalPreview.drafts.length === 0
+                  }
+                  onClick={() => publishUniversalBatchAction.mutate(universalPreview.drafts)}
+                >
+                  <CheckCircle2 className="size-5 mr-2" />
+                  {publishUniversalBatchAction.isPending
+                    ? "Publicando Tudo na Loja..."
+                    : "2. PUBLICAR AGORA NA LOJA"}
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {/* GESTÃO DE PACOTES E ITENS PUBLICADOS (BOTÕES VERMELHOS EXCLUIR) */}
+          <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-5">
+            <h3 className="font-display text-xl font-bold uppercase tracking-wide flex items-center gap-2">
+              <Trash2 className="size-5 text-destructive" /> Gerenciar Pacotes &amp; Itens das Lojas
+            </h3>
+
+            {themePackages.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Pacotes &amp; Lojas Temáticas Ativas ({themePackages.length})
+                </p>
+                <div className="grid gap-2 md:grid-cols-2">
+                  {themePackages.map(([themeTitle, items]) => (
+                    <div
+                      key={themeTitle}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-foreground">{themeTitle}</p>
+                        <p className="text-muted-foreground">{items.length} item(ns) no pacote</p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={deleteThemePackageAction.isPending}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Excluir pacote inteiro "${themeTitle}" (${items.length} itens)?`,
+                            )
+                          ) {
+                            deleteThemePackageAction.mutate(themeTitle);
+                          }
+                        }}
+                      >
+                        <Trash2 className="size-3.5 mr-1" /> Excluir Pacote Inteiro
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Itens Publicados no Estúdio &amp; Limitados (
+                {studioItems.length + activeLimitedBuiltins.length})
+              </p>
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                {studioItems.map((st) => (
+                  <div
+                    key={st.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-foreground">{st.name}</p>
+                      <p className="text-muted-foreground">
+                        {STUDIO_KIND_LABELS[st.kind]} · {STUDIO_DESTINATION_LABELS[st.destination]}
+                        {st.destination === "limited_shop"
+                          ? ` · Estoque: ${formatStockDisplay(st.maxStockExact ?? st.maxStock)}`
+                          : ""}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={deleteShopItemAction.isPending}
+                      onClick={() => deleteShopItemAction.mutate(st.id)}
+                    >
+                      <Trash2 className="size-3.5 mr-1" /> Excluir
+                    </Button>
+                  </div>
+                ))}
+                {activeLimitedBuiltins.map((lim) => (
+                  <div
+                    key={lim.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-background p-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-foreground">{lim.name}</p>
+                      <p className="text-muted-foreground">
+                        {lim.tierLabel} · Estoque: {lim.maxStock}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={deleteShopItemAction.isPending}
+                      onClick={() => deleteShopItemAction.mutate(lim.id)}
+                    >
+                      <Trash2 className="size-3.5 mr-1" /> Excluir
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </TabsContent>
 

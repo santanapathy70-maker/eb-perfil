@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
+import { bigCoinsToSafeNumber, parseStockBigInt } from "./format";
 
 export const AI_MODEL_CHAIN = [
   "gemini-4-hydrogen",
@@ -541,6 +542,7 @@ export type UniversalGeneratedItem = {
     | "custom";
   borderCustomHex: string | null;
   imageUrl: string | null;
+  videoUrl?: string | null;
   internalIcon:
     | "none"
     | "crown"
@@ -556,12 +558,21 @@ export type UniversalGeneratedItem = {
     | "star"
     | "target";
   internalEffect:
-    "none" | "embers" | "frost" | "matrix" | "nebula" | "lightning" | "rays" | "waves";
+    | "none"
+    | "embers"
+    | "frost"
+    | "matrix"
+    | "nebula"
+    | "lightning"
+    | "rays"
+    | "waves"
+    | "sandevistan";
   nickTextStyle: "solid" | "split_letters" | "neon" | "gold" | "prismatic";
   nickLetterColors: string[];
   destination: "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator";
   priceCoins: number;
   maxStock: number;
+  maxStockExact?: string | null;
   priceCents: number;
   rankLevel?: number;
   divisionCode?: string;
@@ -578,27 +589,64 @@ export type UniversalPackageResult = {
   items: UniversalGeneratedItem[];
 };
 
+function sanitizeDiscoveredMediaUrl(raw: unknown, kind: "image" | "video"): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Bloqueia URLs falsas / placeholders inventados
+  if (/placeholder|via\.placeholder|example\.com|dummyimage|fake|localhost/i.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (kind === "video") {
+      if (/youtube\.com|youtu\.be|\.(mp4|webm|mov)(\?|$)/i.test(parsed.href)) {
+        return parsed.toString();
+      }
+      return null;
+    }
+    if (
+      /\.(png|jpe?g|gif|webp)(\?|$)/i.test(parsed.pathname) ||
+      /i\.pinimg\.com|media\.tenor\.com|media\d*\.giphy\.com|static\.wikia\.nocookie\.net|upload\.wikimedia\.org|images\.unsplash\.com/i.test(
+        parsed.hostname,
+      )
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runUniversalSearchAi(params: {
   prompt: string;
   defaultDestination?:
     "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator";
-  defaultMaxStock?: number;
+  defaultMaxStock?: number | string;
 }): Promise<UniversalPackageResult> {
   const userRequest = params.prompt.trim();
   const defaultDest = params.defaultDestination ?? "coin_shop";
-  const defaultStock = params.defaultMaxStock ?? 25;
+  const defaultStockBI = parseStockBigInt(params.defaultMaxStock ?? 50, 50n);
+  const defaultStockSafe = Math.max(1, bigCoinsToSafeNumber(defaultStockBI));
+  const defaultStockExact = defaultStockBI.toString();
+  const wantsSandevistan = /sandevistan|david\s*martinez|edgerunner|cyberpunk|afterimage/i.test(
+    userRequest,
+  );
 
   const systemInstruction = [
     "Você é a IA Universal Criativa e Onisciente do EB Emperor (Grupo 739314350), equipada com Google Search Grounding.",
     "REGRAS DE OURO:",
-    "1. PESQUISA NO GOOGLE ATIVA: Pesquise no Google em tempo real para capturar a essência exata do pedido.",
-    "2. NUNCA RECUSAR: Aceite QUALQUER pedido que o usuário fizer: elementos (Fogo, Gelo, Galáxia, Raio, Sombra), personagens de animes/jogos (David Martinez / Sandevistan, Naruto, etc.), temas militares, ou até ideias malucas/aleatórias/sem sentido (ex: 'capivara ciborgue de lava', 'banana neon quântica', 'nuvem de pizza cósmica').",
-    "3. NUNCA USAR FALLBACK MILITAR GENÉRICO se o usuário pediu outro tema.",
-    "4. Gere um conjunto completo e equilibrado de 4 a 6 itens fiéis ao tema pedido, incluindo Banners Animados, Molduras, Tags, Estilos de Nick, Patente e Divisão.",
-    "5. Retorne SOMENTE um JSON válido com a seguinte estrutura:",
+    "1. PESQUISA NO GOOGLE ATIVA: Use o googleSearch para buscar referências reais, IMAGENS/GIFS REAIS existentes (Pinterest i.pinimg.com, Wikia/Fandom, Wikimedia, Tenor, Giphy) e VÍDEOS REAIS do YouTube relacionados ao pedido.",
+    "2. PROIBIDO INVENTAR URL FALSA: Só inclua 'imageUrl' ou 'videoUrl' se forem links HTTPS reais e verificados encontrados na pesquisa. Se não tiver link direto verificado de imagem (.jpg/.png/.gif/.webp) ou YouTube, retorne null para o campo.",
+    "3. NUNCA RECUSAR: Aceite QUALQUER pedido que o usuário fizer: elementos, personagens de animes/jogos (ex: David Martinez / Sandevistan), temas militares, ou ideias criativas.",
+    "4. SE O PEDIDO FOR SANDEVISTAN / CYBERPUNK / DAVID MARTINEZ / VELOCIDADE: use 'internalEffect': 'sandevistan' nos itens para ativar o efeito animado real de afterimages amarelas/ciano/verde.",
+    "5. Gere um conjunto completo e equilibrado de 4 a 6 itens fiéis ao tema pedido, incluindo Banners Animados, Molduras, Tags, Estilos de Nick, Patente e Divisão.",
+    "6. Retorne SOMENTE um JSON válido com a seguinte estrutura:",
     `{
-      "themeLabel": "Nome empolgante do tema (ex: Cyberpunk Sandevistan, Capivara de Lava, etc.)",
-      "summary": "Breve resumo sobre a pesquisa realizada e como os itens foram criados com base nas referências encontradas",
+      "themeLabel": "Nome empolgante do tema (ex: Cyberpunk Sandevistan, etc.)",
+      "summary": "Breve resumo sobre a pesquisa realizada no Google/Pinterest e os itens criados",
       "items": [
         {
           "kind": "banner | frame | tag | nick_effect | rank | division",
@@ -609,12 +657,14 @@ export async function runUniversalSearchAi(params: {
           "innerCustomHex": "#hex ou null",
           "borderColor": "vermelho | azul | verde | roxo | rosa | ciano | laranja | branco | preto | dourado | prismatico | custom",
           "borderCustomHex": "#hex ou null",
+          "imageUrl": "URL direta real encontrada (.jpg/.png/.gif/.webp/pinimg/wikia/tenor) ou null",
+          "videoUrl": "URL real do YouTube (https://www.youtube.com/watch?v=...) ou null",
           "internalIcon": "none | crown | flame | snowflake | sparkles | zap | shield | sword | trophy | cpu | moon | star | target",
-          "internalEffect": "none | embers | frost | matrix | nebula | lightning | rays | waves",
+          "internalEffect": "none | embers | frost | matrix | nebula | lightning | rays | waves | sandevistan",
           "nickTextStyle": "solid | split_letters | neon | gold | prismatic",
           "nickLetterColors": ["#hex1", "#hex2", "#hex3"],
           "priceCoins": 25000,
-          "maxStock": 50,
+          "maxStock": "${defaultStockExact}",
           "rankLevel": 85,
           "divisionCode": "SIGLA"
         }
@@ -622,7 +672,7 @@ export async function runUniversalSearchAi(params: {
     }`,
   ].join("\n");
 
-  const promptText = `Crie um pacote temático completo pesquisando no Google sobre: "${userRequest}". Não recuse e não use itens militares genéricos se não foi pedido militar.`;
+  const promptText = `Pesquise no Google Imagens, Pinterest e YouTube referências reais e gere um pacote temático completo para: "${userRequest}". Use internalEffect "sandevistan" se o tema envolver Sandevistan ou velocidade cibernética. Retorne apenas JSON válido.`;
 
   let responseText = "";
   let modelUsed = "gemini-4-hydrogen";
@@ -654,7 +704,7 @@ export async function runUniversalSearchAi(params: {
       }
     }
   } catch {
-    // 2. Fallback resiliente usando generateWithFallback caso o search grounding ou modelo 4 esteja temporariamente instável
+    // 2. Fallback resiliente usando generateWithFallback
     const fallbackRes = await generateWithFallback({
       contents: [{ role: "user" as const, parts: [{ text: promptText }] }],
       systemInstruction: `${systemInstruction}\nRetorne JSON puro.`,
@@ -678,7 +728,6 @@ export async function runUniversalSearchAi(params: {
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    // Se o JSON vier com pequenos truncamentos, tenta extrair bloco { ... }
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (match) {
       try {
@@ -693,6 +742,15 @@ export async function runUniversalSearchAi(params: {
   const summary = String(
     parsed.summary ?? `Pacote temático '${themeLabel}' gerado com pesquisa profunda na web.`,
   );
+
+  const fallbackFoundImage =
+    searchSources
+      .map((s) => sanitizeDiscoveredMediaUrl(s.uri, "image"))
+      .find((u): u is string => Boolean(u)) ?? null;
+  const fallbackFoundVideo =
+    searchSources
+      .map((s) => sanitizeDiscoveredMediaUrl(s.uri, "video"))
+      .find((u): u is string => Boolean(u)) ?? null;
 
   const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
   const validColors = [
@@ -733,6 +791,7 @@ export async function runUniversalSearchAi(params: {
     "lightning",
     "rays",
     "waves",
+    "sandevistan",
   ] as const;
   const validNickStyles = ["solid", "split_letters", "neon", "gold", "prismatic"] as const;
 
@@ -754,25 +813,27 @@ export async function runUniversalSearchAi(params: {
     const shortText = String(raw["shortText"] ?? name.slice(0, 18)).slice(0, 18);
     const subtitle = String(raw["subtitle"] ?? `Coleção ${themeLabel}`).slice(0, 120);
 
-    const innerColStr = String(raw["innerColor"] ?? "dourado");
+    const innerColStr = String(raw["innerColor"] ?? (wantsSandevistan ? "preto" : "dourado"));
     const innerColor = validColors.includes(innerColStr as (typeof validColors)[number])
       ? (innerColStr as UniversalGeneratedItem["innerColor"])
       : "custom";
 
-    const borderColStr = String(raw["borderColor"] ?? "ciano");
+    const borderColStr = String(raw["borderColor"] ?? (wantsSandevistan ? "dourado" : "ciano"));
     const borderColor = validColors.includes(borderColStr as (typeof validColors)[number])
       ? (borderColStr as UniversalGeneratedItem["borderColor"])
       : "custom";
 
-    const iconStr = String(raw["internalIcon"] ?? "none");
+    const iconStr = String(raw["internalIcon"] ?? (wantsSandevistan ? "zap" : "none"));
     const internalIcon = validIcons.includes(iconStr as (typeof validIcons)[number])
       ? (iconStr as UniversalGeneratedItem["internalIcon"])
       : "sparkles";
 
-    const effStr = String(raw["internalEffect"] ?? "none");
+    const effStr = String(raw["internalEffect"] ?? (wantsSandevistan ? "sandevistan" : "none"));
     const internalEffect = validEffects.includes(effStr as (typeof validEffects)[number])
       ? (effStr as UniversalGeneratedItem["internalEffect"])
-      : "nebula";
+      : wantsSandevistan
+        ? "sandevistan"
+        : "nebula";
 
     const styleStr = String(raw["nickTextStyle"] ?? "prismatic");
     const nickTextStyle = validNickStyles.includes(styleStr as (typeof validNickStyles)[number])
@@ -786,7 +847,23 @@ export async function runUniversalSearchAi(params: {
     const borderCustomHex = /^#[0-9a-fA-F]{6}$/.test(rawHex2) ? rawHex2 : null;
 
     const priceCoins = Math.max(1000, Number(raw["priceCoins"]) || 25000);
-    const maxStock = Math.max(1, Number(raw["maxStock"]) || defaultStock);
+    // Respeita o estoque exato passado pelo Creator/Construtor (ex: 100000000000000000) quando configurado acima do padrão
+    const rawStockCandidate =
+      defaultStockBI > 50n
+        ? defaultStockBI
+        : parseStockBigInt(
+            raw["maxStockExact"] ?? raw["maxStock"] ?? defaultStockExact,
+            defaultStockBI,
+          );
+    const maxStock = Math.max(1, bigCoinsToSafeNumber(rawStockCandidate));
+    const maxStockExact = rawStockCandidate.toString();
+
+    const imageUrl =
+      sanitizeDiscoveredMediaUrl(raw["imageUrl"], "image") ??
+      (kind === "banner" || kind === "frame" ? fallbackFoundImage : null);
+    const videoUrl =
+      sanitizeDiscoveredMediaUrl(raw["videoUrl"], "video") ??
+      (kind === "banner" ? fallbackFoundVideo : null);
 
     const item: UniversalGeneratedItem = {
       kind,
@@ -797,14 +874,18 @@ export async function runUniversalSearchAi(params: {
       innerCustomHex,
       borderColor,
       borderCustomHex,
-      imageUrl: null,
+      imageUrl,
+      videoUrl,
       internalIcon,
       internalEffect,
       nickTextStyle,
-      nickLetterColors: ["#eab308", "#38bdf8", "#ec4899", "#22c55e"],
+      nickLetterColors: wantsSandevistan
+        ? ["#facc15", "#06b6d4", "#22c55e", "#fde047"]
+        : ["#eab308", "#38bdf8", "#ec4899", "#22c55e"],
       destination: defaultDest,
       priceCoins,
       maxStock,
+      maxStockExact,
       priceCents: 1990,
       rankLevel:
         typeof raw["rankLevel"] === "number" ? Math.max(1, Math.min(100, raw["rankLevel"])) : 75,
@@ -820,7 +901,7 @@ export async function runUniversalSearchAi(params: {
     items.push(item);
   }
 
-  // Se por algum motivo o modelo retornou lista vazia, constrói pacote fiel ao tema
+  // Fallback temático se o modelo retornou lista vazia
   if (items.length === 0) {
     items.push(
       {
@@ -828,18 +909,22 @@ export async function runUniversalSearchAi(params: {
         name: `Banner Supremo ${themeLabel}`,
         shortText: themeLabel.slice(0, 18),
         subtitle: `Banner temático exclusivo ${themeLabel}`,
-        innerColor: "prismatico",
+        innerColor: wantsSandevistan ? "preto" : "prismatico",
         innerCustomHex: null,
         borderColor: "dourado",
         borderCustomHex: null,
-        imageUrl: null,
-        internalIcon: "sparkles",
-        internalEffect: "nebula",
+        imageUrl: fallbackFoundImage,
+        videoUrl: fallbackFoundVideo,
+        internalIcon: wantsSandevistan ? "zap" : "sparkles",
+        internalEffect: wantsSandevistan ? "sandevistan" : "nebula",
         nickTextStyle: "prismatic",
-        nickLetterColors: ["#f59e0b", "#38bdf8", "#ec4899"],
+        nickLetterColors: wantsSandevistan
+          ? ["#facc15", "#06b6d4", "#22c55e"]
+          : ["#f59e0b", "#38bdf8", "#ec4899"],
         destination: defaultDest,
         priceCoins: 35000,
-        maxStock: defaultStock,
+        maxStock: defaultStockSafe,
+        maxStockExact: defaultStockExact,
         priceCents: 2490,
       },
       {
@@ -847,18 +932,20 @@ export async function runUniversalSearchAi(params: {
         name: `Moldura Cósmica ${themeLabel}`,
         shortText: "Moldura",
         subtitle: `Moldura animada giratória ${themeLabel}`,
-        innerColor: "azul",
+        innerColor: wantsSandevistan ? "preto" : "azul",
         innerCustomHex: null,
-        borderColor: "ciano",
+        borderColor: wantsSandevistan ? "dourado" : "ciano",
         borderCustomHex: null,
-        imageUrl: null,
+        imageUrl: fallbackFoundImage,
+        videoUrl: null,
         internalIcon: "zap",
-        internalEffect: "lightning",
+        internalEffect: wantsSandevistan ? "sandevistan" : "lightning",
         nickTextStyle: "neon",
         nickLetterColors: ["#06b6d4", "#3b82f6"],
         destination: defaultDest,
         priceCoins: 28000,
-        maxStock: defaultStock,
+        maxStock: defaultStockSafe,
+        maxStockExact: defaultStockExact,
         priceCents: 1990,
       },
       {
@@ -866,18 +953,20 @@ export async function runUniversalSearchAi(params: {
         name: `Tag Lendária ${themeLabel}`,
         shortText: themeLabel.slice(0, 12),
         subtitle: `Tag holográfica cintilante ${themeLabel}`,
-        innerColor: "roxo",
+        innerColor: wantsSandevistan ? "preto" : "roxo",
         innerCustomHex: null,
         borderColor: "dourado",
         borderCustomHex: null,
         imageUrl: null,
-        internalIcon: "crown",
-        internalEffect: "rays",
+        videoUrl: null,
+        internalIcon: wantsSandevistan ? "zap" : "crown",
+        internalEffect: wantsSandevistan ? "sandevistan" : "rays",
         nickTextStyle: "gold",
         nickLetterColors: ["#a855f7", "#eab308"],
         destination: defaultDest,
         priceCoins: 20000,
-        maxStock: defaultStock,
+        maxStock: defaultStockSafe,
+        maxStockExact: defaultStockExact,
         priceCents: 1490,
       },
       {
@@ -885,18 +974,20 @@ export async function runUniversalSearchAi(params: {
         name: `Estilo Nick ${themeLabel}`,
         shortText: "Nick FX",
         subtitle: `Efeito de texto animado ${themeLabel}`,
-        innerColor: "prismatico",
+        innerColor: wantsSandevistan ? "dourado" : "prismatico",
         innerCustomHex: null,
-        borderColor: "prismatico",
+        borderColor: wantsSandevistan ? "ciano" : "prismatico",
         borderCustomHex: null,
         imageUrl: null,
+        videoUrl: null,
         internalIcon: "target",
-        internalEffect: "waves",
-        nickTextStyle: "prismatic",
-        nickLetterColors: ["#ef4444", "#eab308", "#22c55e", "#06b6d4"],
+        internalEffect: wantsSandevistan ? "sandevistan" : "waves",
+        nickTextStyle: wantsSandevistan ? "split_letters" : "prismatic",
+        nickLetterColors: ["#facc15", "#06b6d4", "#22c55e", "#eab308"],
         destination: defaultDest,
         priceCoins: 22000,
-        maxStock: defaultStock,
+        maxStock: defaultStockSafe,
+        maxStockExact: defaultStockExact,
         priceCents: 1490,
       },
     );

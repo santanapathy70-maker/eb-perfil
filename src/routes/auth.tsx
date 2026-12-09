@@ -3,11 +3,21 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Check, Copy, KeyRound, ShieldCheck, UserRound } from "lucide-react";
+import { Check, Copy, KeyRound, LogIn, ShieldCheck, Trash2, UserRound } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
-import { saveVerifiedSession } from "@/lib/auth-storage";
-import { connectRobloxAccount, lookupRobloxProfile } from "@/lib/roblox.functions";
+import {
+  readSavedAccounts,
+  removeSavedAccount,
+  saveVerifiedSession,
+  subscribeSavedAccounts,
+  type SavedAccount,
+} from "@/lib/auth-storage";
+import {
+  connectRobloxAccount,
+  lookupRobloxProfile,
+  reconnectSavedAccount,
+} from "@/lib/roblox.functions";
 import { BrandMark, GROUP_ID, GROUP_NAME } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,9 +61,19 @@ function ConnectPage() {
   const queryClient = useQueryClient();
   const lookup = useServerFn(lookupRobloxProfile);
   const connect = useServerFn(connectRobloxAccount);
+  const quickReconnect = useServerFn(reconnectSavedAccount);
   const [nick, setNick] = useState("");
   const [profile, setProfile] = useState<FoundProfile | null>(null);
   const [copied, setCopied] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => readSavedAccounts());
+  const [quickLoadingId, setQuickLoadingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setSavedAccounts(readSavedAccounts());
+    return subscribeSavedAccounts(() => {
+      setSavedAccounts(readSavedAccounts());
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -124,6 +144,8 @@ function ConnectPage() {
         fixedRank: result.fixedRank,
         trainingStatus: result.trainingStatus,
         accessToken: otpData.session?.access_token ?? `mock-access-${verifiedUser.id}`,
+        avatarUrl: result.avatarUrl ?? profile?.avatarUrl ?? null,
+        quickToken: result.quickToken,
         verifiedAt: new Date().toISOString(),
       });
     },
@@ -133,6 +155,65 @@ function ConnectPage() {
       await navigate({ to: "/painel", replace: true });
     },
     onError: (err) => toast.error(err.message),
+  });
+
+  const quickLogin = useMutation({
+    mutationFn: async (acc: SavedAccount) => {
+      setQuickLoadingId(acc.robloxId);
+      const result = await quickReconnect({
+        data: {
+          robloxId: acc.robloxId,
+          nick: acc.nick,
+          displayName: acc.displayName,
+          groupRole: acc.groupRole,
+          rank: acc.rank,
+          fixedRank: acc.fixedRank,
+          quickToken: acc.quickToken ?? null,
+        },
+      });
+      if (result.status !== "connected") {
+        if (result.status === "expired") {
+          throw new Error("Sessão salva expirada. Verifique seu Nick na Bio novamente.");
+        }
+        throw new Error("Não foi possível entrar direto agora. Tente verificar o Nick.");
+      }
+      const { data: otpData, error } = await supabase.auth.verifyOtp({
+        token_hash: result.tokenHash,
+        type: "magiclink",
+      });
+      if (error) throw new Error("Falha ao restaurar sessão desta conta.");
+
+      const verifiedUser = otpData.user ?? (await supabase.auth.getUser()).data.user;
+      if (!verifiedUser) throw new Error("Sessão não confirmada.");
+
+      saveVerifiedSession({
+        verified: true,
+        userId: verifiedUser.id,
+        email: verifiedUser.email ?? acc.email,
+        nick: result.nick,
+        robloxId: result.robloxId,
+        displayName: result.displayName,
+        groupRole: result.groupRole,
+        rank: result.rank,
+        fixedRank: result.fixedRank,
+        trainingStatus: result.trainingStatus,
+        accessToken:
+          otpData.session?.access_token ?? acc.accessToken ?? `mock-access-${verifiedUser.id}`,
+        avatarUrl: result.avatarUrl ?? acc.avatarUrl ?? null,
+        quickToken: result.quickToken,
+        verifiedAt: new Date().toISOString(),
+      });
+    },
+    onSuccess: async () => {
+      setQuickLoadingId(null);
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      toast.success("Entrada rápida concluída! Bem-vindo de volta.");
+      await navigate({ to: "/painel", replace: true });
+    },
+    onError: (err) => {
+      setQuickLoadingId(null);
+      toast.error(err.message);
+    },
   });
 
   function submitSearch(e: FormEvent) {
@@ -265,6 +346,85 @@ function ConnectPage() {
           </div>
         )}
       </section>
+
+      {savedAccounts.length > 0 && profile === null ? (
+        <section className="mt-5 rounded-xl border border-primary/30 bg-card/90 p-4 shadow-md">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold uppercase tracking-wide text-primary">
+              Suas Contas Verificadas (Entrar Direto)
+            </h2>
+            <span className="rounded bg-primary/15 px-2 py-0.5 text-[0.68rem] font-bold text-primary">
+              {savedAccounts.length}
+            </span>
+          </div>
+          <div className="space-y-2.5">
+            {savedAccounts.map((acc) => {
+              const busy = quickLogin.isPending && quickLoadingId === acc.robloxId;
+              return (
+                <div
+                  key={acc.robloxId}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background/80 p-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {acc.avatarUrl ? (
+                      <img
+                        src={acc.avatarUrl}
+                        alt={acc.displayName}
+                        width={42}
+                        height={42}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = "none";
+                        }}
+                        className="size-10 shrink-0 rounded-lg border border-border object-cover"
+                      />
+                    ) : (
+                      <div className="grid size-10 shrink-0 place-items-center rounded-lg border border-border bg-card">
+                        <UserRound className="size-5 text-primary" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate font-display text-base font-bold leading-tight">
+                        {acc.displayName}
+                      </p>
+                      <p className="truncate text-[0.7rem] text-muted-foreground">
+                        @{acc.nick} · ID {acc.robloxId}
+                      </p>
+                      <p className="truncate text-[0.68rem] font-semibold text-primary">
+                        {acc.rank}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      disabled={quickLogin.isPending}
+                      onClick={() => quickLogin.mutate(acc)}
+                      className="btn-glow gap-1 font-semibold"
+                    >
+                      <LogIn className="size-3.5" />
+                      {busy ? "Entrando..." : "Entrar Direto"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      title="Remover da lista"
+                      aria-label={`Remover ${acc.nick} da lista`}
+                      disabled={quickLogin.isPending}
+                      onClick={() => {
+                        removeSavedAccount(acc.robloxId);
+                        toast.success(`Conta ${acc.nick} removida do dispositivo.`);
+                      }}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <div className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
         <KeyRound className="size-3.5 text-primary" />

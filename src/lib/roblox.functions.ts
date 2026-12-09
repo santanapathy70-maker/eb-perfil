@@ -13,8 +13,10 @@ import {
   makeCode,
   setAdminShortcutSecret,
   signChallenge,
+  signQuickReconnectToken,
   verifyAdminShortcutSecret,
   verifyChallenge,
+  verifyQuickReconnectToken,
 } from "./roblox.server";
 
 function verifySecret() {
@@ -77,6 +79,8 @@ type ConnectResult =
   | {
       status: "connected";
       tokenHash: string;
+      quickToken: string;
+      avatarUrl: string | null;
       nick: string;
       displayName: string;
       robloxId: number;
@@ -96,20 +100,28 @@ export const connectRobloxAccount = createServerFn({ method: "POST" })
     try {
       const profile = await getRobloxProfile(challenge.robloxId);
       if (!bioHasCode(profile.bio, challenge.code)) return { status: "code_missing" };
-      const groupRole = await getGroupRole(challenge.robloxId);
+      const [groupRole, avatarUrl] = await Promise.all([
+        getGroupRole(challenge.robloxId),
+        getRobloxAvatar(challenge.robloxId),
+      ]);
       const groupRank = rankForGroupRole(groupRole);
       const rank = groupRank?.rank ?? "Recruta";
       const trainingStatus = syncTrainingStatusForRank(rank, groupRole);
-      const tokenHash = await issueSessionFor({
-        robloxId: challenge.robloxId,
-        name: profile.name,
-        displayName: profile.displayName,
-        groupRole,
-        groupRank,
-      });
+      const [tokenHash, quickToken] = await Promise.all([
+        issueSessionFor({
+          robloxId: challenge.robloxId,
+          name: profile.name,
+          displayName: profile.displayName,
+          groupRole,
+          groupRank,
+        }),
+        signQuickReconnectToken(verifySecret(), challenge.robloxId, profile.name),
+      ]);
       return {
         status: "connected",
         tokenHash,
+        quickToken,
+        avatarUrl,
         nick: profile.name,
         displayName: profile.displayName,
         robloxId: challenge.robloxId,
@@ -120,6 +132,90 @@ export const connectRobloxAccount = createServerFn({ method: "POST" })
       };
     } catch (error) {
       console.error("connectRobloxAccount failed", error);
+      return { status: "unavailable" };
+    }
+  });
+
+/** Entrada rápida com 1 clique para contas já verificadas neste dispositivo. */
+export const reconnectSavedAccount = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        robloxId: z.number().int().positive(),
+        nick: z.string().trim().min(2).max(32),
+        displayName: z.string().trim().max(64).optional(),
+        groupRole: z.string().nullable().optional(),
+        rank: z.string().trim().max(64).optional(),
+        fixedRank: z.boolean().optional(),
+        quickToken: z.string().nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }): Promise<ConnectResult> => {
+    const hasSupabase = Boolean(
+      process.env["SUPABASE_URL"] && process.env["SUPABASE_SERVICE_ROLE_KEY"],
+    );
+    const verifiedQuick = data.quickToken
+      ? await verifyQuickReconnectToken(verifySecret(), data.quickToken)
+      : null;
+
+    if (hasSupabase && (!verifiedQuick || verifiedQuick.robloxId !== data.robloxId)) {
+      return { status: "expired" };
+    }
+
+    try {
+      let groupRole = data.groupRole ?? null;
+      let nick = data.nick;
+      let displayName = data.displayName || data.nick;
+      let avatarUrl: string | null = null;
+
+      // Sincroniza dados atualizados do Roblox em background/best-effort sem bloquear login salvo
+      try {
+        const [profile, liveRole, liveAvatar] = await Promise.all([
+          getRobloxProfile(data.robloxId),
+          getGroupRole(data.robloxId),
+          getRobloxAvatar(data.robloxId),
+        ]);
+        nick = profile.name || nick;
+        displayName = profile.displayName || displayName;
+        groupRole = liveRole;
+        avatarUrl = liveAvatar;
+      } catch {
+        // Fallback silencioso para os dados salvos caso a API pública do Roblox oscile
+      }
+
+      const groupRank = rankForGroupRole(groupRole);
+      const effectiveRank = groupRank?.rank ?? data.rank ?? "Recruta";
+      const trainingStatus = syncTrainingStatusForRank(effectiveRank, groupRole);
+      const [tokenHash, quickToken] = await Promise.all([
+        issueSessionFor({
+          robloxId: data.robloxId,
+          name: nick,
+          displayName,
+          groupRole,
+          groupRank: groupRank ?? {
+            rank: effectiveRank,
+            fixed: Boolean(data.fixedRank),
+          },
+        }),
+        signQuickReconnectToken(verifySecret(), data.robloxId, nick),
+      ]);
+
+      return {
+        status: "connected",
+        tokenHash,
+        quickToken,
+        avatarUrl,
+        nick,
+        displayName,
+        robloxId: data.robloxId,
+        groupRole,
+        rank: effectiveRank,
+        fixedRank: Boolean(groupRank?.fixed ?? data.fixedRank),
+        trainingStatus,
+      };
+    } catch (error) {
+      console.error("reconnectSavedAccount failed", error);
       return { status: "unavailable" };
     }
   });

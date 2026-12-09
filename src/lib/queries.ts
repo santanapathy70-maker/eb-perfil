@@ -428,31 +428,57 @@ export const customSystemsQuery = queryOptions({
   refetchInterval: 10_000,
 });
 
+async function fetchDeletedShopIds(): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("avisos_eb")
+    .select("dados")
+    .eq("tipo", "deleted_shop_item");
+  if (error) return [];
+  const ids: string[] = [];
+  for (const row of data ?? []) {
+    const d = (row.dados ?? {}) as Record<string, unknown>;
+    const itemId = typeof d["itemId"] === "string" ? d["itemId"] : null;
+    if (itemId) ids.push(itemId);
+  }
+  return ids;
+}
+
 async function fetchShop() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Sessão expirada. Entre novamente.");
-  const [settings, items, owned, products, prizes, orders, eventItems, limitedClaims, studioData] =
-    await Promise.all([
-      supabase.from("app_settings").select("coin_discount, vip_discount").single(),
-      supabase.from("shop_items").select("id, kind, name, price").order("sort"),
-      supabase.from("user_items").select("item_id"),
-      supabase
-        .from("vip_products")
-        .select("id, kind, name, description, price_cents, spins")
-        .order("sort"),
-      supabase.from("roulette_prizes").select("rank, tier, weight"),
-      supabase
-        .from("pix_orders")
-        .select("id, product_name, division, amount_cents, status, created_at")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(20),
-      fetchEventShopItems(),
-      fetchLimitedClaims(),
-      fetchStudioData(),
-    ]);
+  const [
+    settings,
+    items,
+    owned,
+    products,
+    prizes,
+    orders,
+    eventItems,
+    limitedClaims,
+    studioData,
+    deletedShopIds,
+  ] = await Promise.all([
+    supabase.from("app_settings").select("coin_discount, vip_discount").single(),
+    supabase.from("shop_items").select("id, kind, name, price").order("sort"),
+    supabase.from("user_items").select("item_id"),
+    supabase
+      .from("vip_products")
+      .select("id, kind, name, description, price_cents, spins")
+      .order("sort"),
+    supabase.from("roulette_prizes").select("rank, tier, weight"),
+    supabase
+      .from("pix_orders")
+      .select("id, product_name, division, amount_cents, status, created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(20),
+    fetchEventShopItems(),
+    fetchLimitedClaims(),
+    fetchStudioData(),
+    fetchDeletedShopIds(),
+  ]);
   return {
     settings: must(settings),
     items: must(items),
@@ -463,6 +489,7 @@ async function fetchShop() {
     eventItems,
     limitedClaims,
     studioItems: studioData.items,
+    deletedShopIds,
   };
 }
 export type Shop = Awaited<ReturnType<typeof fetchShop>>;

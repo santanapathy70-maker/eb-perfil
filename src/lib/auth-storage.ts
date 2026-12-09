@@ -13,6 +13,8 @@ export type VerifiedSession = {
   fixedRank: boolean;
   trainingStatus: string;
   accessToken: string;
+  avatarUrl?: string | null;
+  quickToken?: string | null;
   verifiedAt: string;
 };
 
@@ -24,6 +26,11 @@ export type SavedAccount = {
   displayName: string;
   groupRole: string | null;
   rank: string;
+  avatarUrl?: string | null;
+  accessToken?: string | null;
+  quickToken?: string | null;
+  fixedRank?: boolean;
+  trainingStatus?: string;
   lastUsedAt: string;
 };
 
@@ -134,6 +141,9 @@ export function upsertSavedAccount(
   entry: Omit<SavedAccount, "lastUsedAt"> & { lastUsedAt?: string },
 ): SavedAccount[] {
   const existing = readSavedAccounts();
+  const prevMatch = existing.find(
+    (item) => item.robloxId === entry.robloxId || item.userId === entry.userId,
+  );
   const nextEntry: SavedAccount = {
     userId: entry.userId,
     email: entry.email,
@@ -142,6 +152,11 @@ export function upsertSavedAccount(
     displayName: entry.displayName || entry.nick,
     groupRole: entry.groupRole,
     rank: entry.rank || "Recruta",
+    avatarUrl: entry.avatarUrl ?? prevMatch?.avatarUrl ?? null,
+    accessToken: entry.accessToken ?? prevMatch?.accessToken ?? null,
+    quickToken: entry.quickToken ?? prevMatch?.quickToken ?? null,
+    fixedRank: entry.fixedRank ?? prevMatch?.fixedRank ?? false,
+    trainingStatus: entry.trainingStatus ?? prevMatch?.trainingStatus ?? "pendente",
     lastUsedAt: entry.lastUsedAt ?? new Date().toISOString(),
   };
   const next = [
@@ -150,6 +165,19 @@ export function upsertSavedAccount(
       (item) => item.robloxId !== nextEntry.robloxId && item.userId !== nextEntry.userId,
     ),
   ];
+  memorySavedAccounts = next;
+  if (typeof window !== "undefined") {
+    const serialized = JSON.stringify(next);
+    writeKeyToStorage(window.localStorage, SAVED_ACCOUNTS_KEY, serialized);
+    writeKeyToStorage(window.sessionStorage, SAVED_ACCOUNTS_KEY, serialized);
+  }
+  notifySavedAccounts();
+  return next;
+}
+
+export function removeSavedAccount(robloxId: number): SavedAccount[] {
+  const existing = readSavedAccounts();
+  const next = existing.filter((item) => item.robloxId !== robloxId);
   memorySavedAccounts = next;
   if (typeof window !== "undefined") {
     const serialized = JSON.stringify(next);
@@ -191,6 +219,11 @@ export function saveVerifiedSession(session: VerifiedSession): VerifiedSession {
     displayName: session.displayName,
     groupRole: session.groupRole,
     rank: session.rank,
+    avatarUrl: session.avatarUrl ?? null,
+    accessToken: session.accessToken,
+    quickToken: session.quickToken ?? null,
+    fixedRank: session.fixedRank,
+    trainingStatus: session.trainingStatus,
     lastUsedAt: session.verifiedAt,
   });
   return session;

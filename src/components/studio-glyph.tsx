@@ -70,6 +70,7 @@ const FX_CLASS: Record<Exclude<StudioInternalEffectId, "none">, string> = {
   lightning: "studio-fx-lightning",
   rays: "studio-fx-rays",
   waves: "studio-fx-waves",
+  sandevistan: "studio-fx-sandevistan",
 };
 
 /** Camada visual animada interna aplicada a banners, molduras, tags, patentes e divisões do Estúdio. */
@@ -87,6 +88,14 @@ export function StudioInternalEffectOverlay({
     <span
       aria-hidden="true"
       className={cn("pointer-events-none absolute inset-0 z-[2] overflow-hidden", cls, className)}
-    />
+    >
+      {effect === "sandevistan" ? (
+        <>
+          <span className="sandevistan-ghost-1" />
+          <span className="sandevistan-ghost-2" />
+          <span className="sandevistan-ghost-3" />
+        </>
+      ) : null}
+    </span>
   );
 }

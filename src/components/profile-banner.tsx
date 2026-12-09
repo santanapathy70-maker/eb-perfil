@@ -5,9 +5,11 @@ import {
   buildStudioVisualVars,
   resolveStudioColor,
   sanitizeStudioImageUrl,
+  sanitizeStudioVideoUrl,
   studioInnerBackground,
   type StudioItem,
 } from "@/lib/studio";
+import { reportHealError } from "@/lib/self-healing";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/components/brand";
 import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
@@ -265,7 +267,9 @@ export function ProfileBanner({
   const isSupreme = meta.id === SUPREME_CREATOR_BANNER_ID;
   const showParticles = Boolean(meta.particles || isSupreme || meta.limited || meta.secret || st);
   const safeImageUrl = st ? sanitizeStudioImageUrl(st.imageUrl) : null;
-  const mediaEmbed = parseVideoEmbedUrl(safeImageUrl);
+  const safeVideoUrl = st ? sanitizeStudioVideoUrl(st.videoUrl) : null;
+  const mediaEmbed = parseVideoEmbedUrl(safeVideoUrl ?? safeImageUrl);
+  const hasVisualMedia = Boolean(safeVideoUrl || safeImageUrl);
   const borderColor = st ? resolveStudioColor(st.borderColor, st.borderCustomHex) : null;
 
   return (
@@ -287,13 +291,27 @@ export function ProfileBanner({
         className,
       )}
     >
+      {safeImageUrl && mediaEmbed?.type !== "image" ? (
+        <img
+          src={safeImageUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).style.display = "none";
+            reportHealError("Media", `Imagem quebrada no banner: ${safeImageUrl}`, meta.name);
+          }}
+          className="pointer-events-none absolute inset-0 z-[0] size-full object-cover opacity-65"
+        />
+      ) : null}
+
       {mediaEmbed ? (
         <>
           {mediaEmbed.type === "youtube" ? (
             <div className="pointer-events-none absolute inset-0 z-[1] size-full overflow-hidden opacity-85">
               <iframe
                 src={mediaEmbed.src}
-                className="absolute -inset-[25%] size-[150%] object-cover pointer-events-none"
+                title={`Vídeo do banner ${meta.name}`}
+                className="pointer-events-none absolute -inset-[25%] size-[150%] object-cover"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               />
             </div>
@@ -304,6 +322,10 @@ export function ProfileBanner({
               muted
               loop
               playsInline
+              onError={(e) => {
+                (e.currentTarget as HTMLVideoElement).style.display = "none";
+                reportHealError("Media", `Vídeo quebrado no banner: ${mediaEmbed.src}`, meta.name);
+              }}
               className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-85"
             />
           ) : (
@@ -313,6 +335,7 @@ export function ProfileBanner({
               referrerPolicy="no-referrer"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).style.display = "none";
+                reportHealError("Media", `Imagem quebrada no banner: ${mediaEmbed.src}`, meta.name);
               }}
               className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-75"
             />
@@ -333,7 +356,7 @@ export function ProfileBanner({
           <div className="supreme-rays" aria-hidden="true" />
           <CreatorCrownedSoldierSvg compact={compact} />
         </>
-      ) : !safeImageUrl ? (
+      ) : !hasVisualMedia ? (
         st?.internalIcon && st.internalIcon !== "none" ? (
           <StudioIconGlyph
             icon={st.internalIcon}
