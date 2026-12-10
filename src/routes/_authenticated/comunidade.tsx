@@ -9,6 +9,8 @@ import {
   MessageSquare,
   Plus,
   Send,
+  ShieldAlert,
+  Trash2,
   Zap,
 } from "lucide-react";
 
@@ -164,9 +166,18 @@ function CommunityChat({
   onBotReplied: () => void;
 }) {
   const [text, setText] = useState("");
-  const flashEvent = useActiveFlashEvent();
-  const [claimedTick, setClaimedTick] = useState(0);
-  void claimedTick;
+  const viewerIsCreator = isCreatorIdentity(currentRobloxId, currentNick);
+
+  const deleteMessageAction = useAction(
+    (msgId: string) =>
+      rpcCall("delete_community_chat_message", { _message_id: msgId }, "Erro ao excluir mensagem."),
+    { refresh: ["community-chat"], success: () => "🗑️ Mensagem excluída pelo Creator!" },
+  );
+
+  const banAccountAction = useAction(
+    (userId: string) => rpcCall("ban_app_account", { _user_id: userId }, "Erro ao banir conta."),
+    { refresh: ["community-chat", "directory"], success: () => "🛡️ Conta banida do aplicativo!" },
+  );
 
   const claimFlashAction = useAction(
     async (answer?: string) => {
@@ -325,7 +336,7 @@ function CommunityChat({
               return (
                 <div
                   key={m.id}
-                  className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3"
+                  className="relative group grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3 pr-20"
                 >
                   <MemberAvatar
                     robloxId={null}
@@ -355,6 +366,34 @@ function CommunityChat({
                     </div>
                     <p className="mt-1 text-sm text-foreground break-words">{m.message}</p>
                   </div>
+                  {viewerIsCreator ? (
+                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-80 group-hover:opacity-100">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-7 text-destructive hover:bg-destructive/10"
+                        title="Excluir Comentário (Creator)"
+                        disabled={deleteMessageAction.isPending}
+                        onClick={() => deleteMessageAction.mutate(m.id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                      {!m.id.startsWith("sim_") && m.userId ? (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-7 text-amber-500 hover:bg-amber-500/10"
+                          title="Banir Conta do App (Creator)"
+                          disabled={banAccountAction.isPending}
+                          onClick={() => banAccountAction.mutate(m.userId)}
+                        >
+                          <ShieldAlert className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               );
             })

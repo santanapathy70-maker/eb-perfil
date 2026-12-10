@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { ChevronRight, RefreshCw, Search, Users } from "lucide-react";
+import { ChevronRight, RefreshCw, Search, ShieldAlert, Users } from "lucide-react";
 
 import {
   buildHybridDirectory,
   mapEventQuery,
   directoryQuery,
   meQuery,
+  rpcCall,
   type DirectoryMember,
 } from "@/lib/queries";
 import { fetchRobloxGroupMembers } from "@/lib/roblox.functions";
 import { matchesMember } from "@/lib/discord";
+import { useAction } from "@/hooks/use-action";
 import {
   TRAINING_STATUS_LABEL,
   isHighOrSpecialRank,
@@ -139,6 +141,12 @@ function MilitaresPage() {
       active = false;
     };
   }, []);
+
+  const viewerIsCreator = isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank);
+  const banAccountAction = useAction(
+    (userId: string) => rpcCall("ban_app_account", { _user_id: userId }, "Erro ao banir conta."),
+    { refresh: ["directory"], success: () => "🛡️ Conta banida do aplicativo!" },
+  );
 
   const realMembers = realMembersData ?? buildHybridDirectory([]);
   const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
@@ -343,7 +351,7 @@ function MilitaresPage() {
               <li
                 key={m.id}
                 style={{ "--stagger": Math.min(idx, 10) } as Record<string, number>}
-                className="animate-cascade"
+                className="relative group animate-cascade"
               >
                 <Link
                   to="/militares/$id"
@@ -416,6 +424,27 @@ function MilitaresPage() {
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                   </div>
                 </Link>
+                {viewerIsCreator &&
+                !m.isSimulated &&
+                !isCreatorIdentity(m.roblox_id, m.nick, m.rank) ? (
+                  <div className="absolute top-3 right-3 z-20 opacity-85 group-hover:opacity-100">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-7 text-amber-500 hover:bg-amber-500/10"
+                      title="Banir Conta do App (Creator)"
+                      disabled={banAccountAction.isPending}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        banAccountAction.mutate(m.id);
+                      }}
+                    >
+                      <ShieldAlert className="size-4" />
+                    </Button>
+                  </div>
+                ) : null}
               </li>
             );
           })}

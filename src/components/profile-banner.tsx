@@ -342,7 +342,11 @@ export function ProfileBanner({
                   playsInline
                   onError={(e) => {
                     (e.currentTarget as HTMLVideoElement).style.display = "none";
-                    reportHealError("Media", `Vídeo quebrado no banner: ${mediaEmbed.src}`, meta.name);
+                    reportHealError(
+                      "Media",
+                      `Vídeo quebrado no banner: ${mediaEmbed.src}`,
+                      meta.name,
+                    );
                   }}
                   className="pointer-events-none absolute inset-0 z-[1] size-full w-full object-cover opacity-95"
                 />

@@ -230,9 +230,12 @@ export async function getRobloxGroupMembersSnapshot(
       } | null = null;
 
       try {
-        usersJson = (await robloxJson(`https://groups.roproxy.com/v1/groups/${groupId}/users?${qs}`, {
-          signal: controller.signal,
-        })) as typeof usersJson;
+        usersJson = (await robloxJson(
+          `https://groups.roproxy.com/v1/groups/${groupId}/users?${qs}`,
+          {
+            signal: controller.signal,
+          },
+        )) as typeof usersJson;
       } catch {
         try {
           usersJson = (await robloxJson(

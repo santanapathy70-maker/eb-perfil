@@ -1316,6 +1316,10 @@ export function isCreatorExclusiveCosmetic(itemId: string | null | undefined): b
   return Boolean(st && st.destination === "inventory_creator");
 }
 
+export function isRestrictedHighRarityItem(itemId: string | null | undefined): boolean {
+  return isCreatorExclusiveCosmetic(itemId);
+}
+
 /** Mensagem escrita pelas regras do banco (em português) ou um aviso genérico. */
 export function actionError(error: { code?: string; message: string }, fallback: string) {
   return new Error(error.code === "P0001" ? error.message : fallback);

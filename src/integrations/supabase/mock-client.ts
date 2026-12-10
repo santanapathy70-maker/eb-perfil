@@ -52,6 +52,7 @@ import {
   hasSupremeCreatorBannerAccess,
   hasZioSecretBannerAccess,
   isCreatorExclusiveCosmetic,
+  isRestrictedHighRarityItem,
   limitedItemInfo,
   nickEffectInfo,
   tagInfo,
@@ -2237,6 +2238,13 @@ export function createMockSupabaseClient() {
                 message: "Item exclusivo da conta Creator (rip_zio850 / 5858801016).",
               };
             }
+            if (!isCreator && isRestrictedHighRarityItem(itemId)) {
+              throw {
+                code: "P0001",
+                message:
+                  "Contas padrão só podem comprar itens até a raridade Lendária (Míticos, Supremos e Exclusivos restritos ao Creator).",
+              };
+            }
             const item = store.shop_items.find((i) => i.id === itemId);
             if (!item) throw { code: "P0001", message: "Item não encontrado." };
             if (
@@ -3890,6 +3898,45 @@ export function createMockSupabaseClient() {
             });
             saveStore(store);
             return { data: id, error: null };
+          }
+          case "delete_community_chat_message": {
+            const p = getCurrentProfile(store);
+            const msgId = String(args["_message_id"] ?? "");
+            const isCreator = isUserCreator(store, p.id);
+            const msg = store.avisos_eb.find((a) => a.id === msgId && a.tipo === "community_chat");
+            if (!msg) throw { code: "P0001", message: "Mensagem não encontrada." };
+            const dados = (msg.dados ?? {}) as Record<string, unknown>;
+            const authorUserId = String(dados["userId"] ?? "");
+            if (!isCreator && authorUserId !== p.id) {
+              throw { code: "P0001", message: "Sem permissão para excluir esta mensagem." };
+            }
+            store.avisos_eb = store.avisos_eb.filter((a) => a.id !== msgId);
+            saveStore(store);
+            return { data: null, error: null };
+          }
+          case "ban_app_account": {
+            const p = getCurrentProfile(store);
+            const isCreator = isUserCreator(store, p.id);
+            if (!isCreator) {
+              throw { code: "P0001", message: "Apenas o Creator pode banir contas do aplicativo." };
+            }
+            const targetUserId = String(args["_user_id"] ?? "");
+            const target = store.profiles.find((pr) => pr.id === targetUserId);
+            if (!target) throw { code: "P0001", message: "Militar não encontrado." };
+            if (isUserCreator(store, target.id)) {
+              throw { code: "P0001", message: "Não é permitido banir a conta Creator." };
+            }
+            const extra = parseExtraData(target.extra_data);
+            target.extra_data = { ...extra, banned: true, banned_at: new Date().toISOString() };
+            writeAuditLog(
+              store,
+              p.id,
+              "Banimento de Conta",
+              target.nick,
+              `Conta ${target.nick} banida do aplicativo pelo Creator.`,
+            );
+            saveStore(store);
+            return { data: null, error: null };
           }
           case "save_taf_schedule": {
             const p = getCurrentProfile(store);
