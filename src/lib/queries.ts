@@ -30,7 +30,7 @@ import {
 } from "@/lib/app-types";
 import { getProfileBigCoins } from "@/lib/format";
 import { getUtcDateKey } from "@/lib/missions";
-import { actionError } from "@/lib/shop";
+import { actionError, isCreatorExclusiveCosmetic } from "@/lib/shop";
 import {
   canUserAccessStudio,
   registerStudioItems,
@@ -312,7 +312,7 @@ const DIRECTORY_CACHE_KEY = "eb_perfil_directory_cache_v2";
 export const CREATOR_MASTER_DIRECTORY_MEMBER: DirectoryMember = {
   id: "creator_5858801016",
   nick: "rip_zio850",
-  war_name: "Imperador Zio",
+  war_name: "rip_zio850",
   display_name: "rip_zio850",
   rank: "Creator",
   rank_since: "2024-01-01T00:00:00.000Z",
@@ -362,19 +362,111 @@ export function saveCachedDirectory(items: DirectoryMember[]): void {
   }
 }
 
+function isDuplicateCreatorAlias(row: DirectoryMember): boolean {
+  const nickLow = (row.nick || "").trim().toLowerCase();
+  const warLow = (row.war_name || "").trim().toLowerCase();
+  return (
+    row.roblox_id === CREATOR_ROBLOX_ID ||
+    nickLow === "rip_zio850" ||
+    warLow === "imperador zio" ||
+    warLow === "creator zio"
+  );
+}
+
+function sanitizeCopiedMember(row: DirectoryMember): DirectoryMember {
+  const isOfficialCreator = row.roblox_id === CREATOR_ROBLOX_ID;
+  if (isOfficialCreator) {
+    return {
+      ...row,
+      nick: "rip_zio850",
+      war_name: "rip_zio850",
+      display_name: "rip_zio850",
+      rank: "Creator",
+    };
+  }
+
+  const nickLow = (row.nick || "").trim().toLowerCase();
+  const warLow = (row.war_name || "").trim().toLowerCase();
+  const rankLow = (row.rank || "").trim().toLowerCase();
+  const extra = parseExtraData(row.extra_data);
+
+  const hasCreatorCopyAttempt =
+    nickLow === "rip_zio850" ||
+    warLow === "imperador zio" ||
+    warLow === "creator zio" ||
+    rankLow === "creator" ||
+    isCreatorExclusiveCosmetic(row.equipped_frame) ||
+    isCreatorExclusiveCosmetic(row.equipped_tag) ||
+    isCreatorExclusiveCosmetic(extra.equipped_banner) ||
+    isCreatorExclusiveCosmetic(extra.equipped_nick_effect);
+
+  if (!hasCreatorCopyAttempt) return row;
+
+  if (typeof window !== "undefined") {
+    void import("./notifications").then(({ pushLiveNotification }) => {
+      pushLiveNotification({
+        kind: "anticopy",
+        title: "Sistema Anti-Cópia Ativado",
+        message: `Tentativa de cópia detectada em "${row.nick}" e convertida automaticamente para soldado padrão.`,
+        showToast: false,
+      });
+    });
+  }
+
+  const safeSuffix = (row.id || "001").slice(-4);
+  const safeNick = nickLow === "rip_zio850" ? `Soldado_${safeSuffix}` : row.nick;
+  return {
+    ...row,
+    nick: safeNick,
+    war_name: safeNick,
+    display_name: safeNick,
+    rank: rankLow === "creator" ? "3º Sargento" : row.rank,
+    division: row.division === "COPESP" ? "INF" : row.division,
+    equipped_frame: isCreatorExclusiveCosmetic(row.equipped_frame) ? null : row.equipped_frame,
+    equipped_tag: isCreatorExclusiveCosmetic(row.equipped_tag) ? null : row.equipped_tag,
+    extra_data: {
+      ...(typeof row.extra_data === "object" && row.extra_data !== null ? row.extra_data : {}),
+      equipped_banner: isCreatorExclusiveCosmetic(extra.equipped_banner)
+        ? null
+        : extra.equipped_banner,
+      equipped_nick_effect: isCreatorExclusiveCosmetic(extra.equipped_nick_effect)
+        ? null
+        : extra.equipped_nick_effect,
+    },
+  };
+}
+
 export function buildHybridDirectory(dbRows: DirectoryMember[]): DirectoryMember[] {
   const byId = new Map<string, DirectoryMember>();
   const byRobloxId = new Map<number, DirectoryMember>();
+  const seenNicks = new Set<string>();
+  let creatorAdded = false;
 
-  // 1. Garante perfil do Creator com Selo Verificado
-  byId.set(CREATOR_MASTER_DIRECTORY_MEMBER.id, CREATOR_MASTER_DIRECTORY_MEMBER);
-  if (CREATOR_MASTER_DIRECTORY_MEMBER.roblox_id) {
-    byRobloxId.set(CREATOR_MASTER_DIRECTORY_MEMBER.roblox_id, CREATOR_MASTER_DIRECTORY_MEMBER);
-  }
+  // 1. Prioriza o perfil real único do Creator no banco se existir; caso contrário usa CREATOR_MASTER_DIRECTORY_MEMBER
+  const realCreatorRow = dbRows.find((r) => r.roblox_id === CREATOR_ROBLOX_ID);
+  const creatorEntry = realCreatorRow
+    ? sanitizeCopiedMember(realCreatorRow)
+    : CREATOR_MASTER_DIRECTORY_MEMBER;
 
-  // 2. Perfis reais vindos do banco de dados ou do cache
-  for (const row of dbRows) {
-    if (row.id) byId.set(row.id, row);
+  byId.set(creatorEntry.id, creatorEntry);
+  if (creatorEntry.roblox_id) byRobloxId.set(creatorEntry.roblox_id, creatorEntry);
+  seenNicks.add(creatorEntry.nick.trim().toLowerCase());
+  creatorAdded = true;
+
+  // 2. Perfis reais vindos do banco de dados ou do cache (removendo cópias e duplicatas)
+  for (const rawRow of dbRows) {
+    if (!rawRow?.id) continue;
+    if (creatorAdded && isDuplicateCreatorAlias(rawRow)) {
+      // Remove qualquer duplicata de Imperador Zio / Creator Zio / segundo rip_zio850
+      continue;
+    }
+    const row = sanitizeCopiedMember(rawRow);
+    const nickKey = (row.nick || "").trim().toLowerCase();
+    if (seenNicks.has(nickKey)) continue;
+    if (row.roblox_id && byRobloxId.has(row.roblox_id)) continue;
+
+    byId.set(row.id, row);
+    seenNicks.add(nickKey);
     if (row.roblox_id) byRobloxId.set(row.roblox_id, row);
   }
 
@@ -382,13 +474,13 @@ export function buildHybridDirectory(dbRows: DirectoryMember[]): DirectoryMember
   try {
     const saved = readSavedAccounts();
     for (const acc of saved) {
-      if (acc.robloxId && byRobloxId.has(acc.robloxId)) {
-        continue;
-      }
-      if (byId.has(acc.userId)) {
-        continue;
-      }
-      const syntheticMember: DirectoryMember = {
+      if (acc.robloxId === CREATOR_ROBLOX_ID) continue;
+      if (acc.robloxId && byRobloxId.has(acc.robloxId)) continue;
+      if (byId.has(acc.userId)) continue;
+      const nickKey = (acc.nick || "").trim().toLowerCase();
+      if (!nickKey || seenNicks.has(nickKey)) continue;
+
+      const syntheticMember = sanitizeCopiedMember({
         id: acc.userId,
         nick: acc.nick,
         war_name: acc.displayName || acc.nick,
@@ -407,8 +499,9 @@ export function buildHybridDirectory(dbRows: DirectoryMember[]): DirectoryMember
           equipped_banner: null,
           medals: [],
         },
-      };
+      });
       byId.set(syntheticMember.id, syntheticMember);
+      seenNicks.add(syntheticMember.nick.trim().toLowerCase());
       if (syntheticMember.roblox_id) {
         byRobloxId.set(syntheticMember.roblox_id, syntheticMember);
       }

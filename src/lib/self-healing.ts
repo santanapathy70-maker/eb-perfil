@@ -232,6 +232,17 @@ export async function executeDeepSelfHealing(): Promise<{
     },
   );
 
+  if (repairedCount > 0 && typeof window !== "undefined") {
+    void import("./notifications").then(({ pushLiveNotification }) => {
+      pushLiveNotification({
+        kind: "mechanic",
+        title: "Mecânico de Auto-Reparo",
+        message: `${repairedCount} falha(s) detectada(s) e corrigida(s) silenciosamente.`,
+        showToast: false,
+      });
+    });
+  }
+
   return {
     repairedCount,
     report,

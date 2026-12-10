@@ -83,11 +83,11 @@ describe("v4: Eventos do Mapa Roblox, 200 Contas Online, Galeria GIF/Shorts, Sel
     });
     expect(members).toHaveLength(SIMULATED_ARMY_COUNT);
 
-    // 200 skins SVG 100% únicas
+    // 200 avatares reais do Roblox 100% únicos
     const uniqueAvatars = new Set(members.map((m) => m.avatarDataUrl));
     expect(uniqueAvatars.size).toBe(200);
 
-    // Patentes estritamente entre 3º Sargento e Marechal, com no máximo 2 Marechais
+    // Patentes estritamente entre 3º Sargento e Major
     const allowedRankSet = new Set(SIMULATED_ALLOWED_RANKS);
     let marechalCount = 0;
     const forbiddenDivisions = new Set([
@@ -128,7 +128,7 @@ describe("v4: Eventos do Mapa Roblox, 200 Contas Online, Galeria GIF/Shorts, Sel
     expect(healed.rank).toBe("3º Sargento");
     expect(forbiddenDivisions.has(healed.division!)).toBe(false);
     expect(Number.isFinite(healed.coins)).toBe(true);
-    expect(healed.avatarDataUrl.startsWith("data:image/svg+xml")).toBe(true);
+    expect(healed.avatarDataUrl.startsWith("https://tr.rbxcdn.com/")).toBe(true);
     expect(SIMULATED_ALLOWED_BANNERS).toContain(
       (healed.extra_data["equipped_banner"] as string | null) ?? null,
     );

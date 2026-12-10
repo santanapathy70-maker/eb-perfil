@@ -21,6 +21,7 @@ import {
   type EvaluatedMission,
 } from "@/lib/missions";
 import { meQuery, rpcCall } from "@/lib/queries";
+import { pushLiveNotification } from "@/lib/notifications";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { RouteError, RouteNotFound } from "@/components/states";
@@ -231,8 +232,14 @@ function MissoesPage() {
     },
     {
       refresh: ["me", "admin"],
-      success: (res) =>
-        `🎯 +${res.rewardCoins} Emperor Coins creditadas! Saldo: ${formatCompactCoins(res.totalCoins)}.`,
+      success: (res) => {
+        pushLiveNotification({
+          kind: "event",
+          title: "🎯 Missão Concluída!",
+          message: `Você recebeu +${res.rewardCoins} Emperor Coins pela missão ${res.missionId}.`,
+        });
+        return `🎯 +${res.rewardCoins} Emperor Coins creditadas! Saldo: ${formatCompactCoins(res.totalCoins)}.`;
+      },
     },
   );
 

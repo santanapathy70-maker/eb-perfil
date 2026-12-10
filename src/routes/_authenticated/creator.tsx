@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import {
@@ -13,6 +13,7 @@ import {
   Eye,
   Gamepad2,
   Globe,
+  HelpCircle,
   ImagePlus,
   Layers,
   Lock,
@@ -43,6 +44,9 @@ import {
 } from "@/lib/map-events";
 import { RANK_NAMES } from "@/lib/ranks";
 import { DIVISION_CODES } from "@/lib/divisions";
+import { pushLiveNotification } from "@/lib/notifications";
+import { publishFlashEvent } from "@/lib/flash-events";
+import { triggerBotInteractionsForMessage } from "@/lib/simulated-army";
 import { MechanicPanelSection } from "@/components/mechanic-panel-section";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import {
@@ -77,6 +81,7 @@ import {
   sanitizeStudioVideoUrl,
   STUDIO_DESTINATION_LABELS,
   STUDIO_KIND_LABELS,
+  type StudioAutoAnimEffect,
   type StudioColorId,
   type StudioDraftPayload,
   type StudioInternalEffectId,
@@ -159,10 +164,38 @@ function CreatorPanelPage() {
   } | null>(null);
   const [publishedBannerMsg, setPublishedBannerMsg] = useState<string | null>(null);
 
-  // State: Caixa de Prévia ao Vivo Completa no Creator (espelho do Construtor)
+  const queryClient = useQueryClient();
+
+  // State: Caixa de Prévia ao Vivo Completa no Creator (espelho do Construtor com mídia independente por categoria)
   const [liveKind, setLiveKind] = useState<StudioItemKind>("banner");
-  const [liveImageUrl, setLiveImageUrl] = useState("");
-  const [liveVideoUrl, setLiveVideoUrl] = useState("");
+  const [liveMediaByKind, setLiveMediaByKind] = useState<
+    Record<StudioItemKind, { imageUrl: string; videoUrl: string }>
+  >({
+    banner: { imageUrl: "", videoUrl: "" },
+    frame: { imageUrl: "", videoUrl: "" },
+    tag: { imageUrl: "", videoUrl: "" },
+    nick_effect: { imageUrl: "", videoUrl: "" },
+    rank: { imageUrl: "", videoUrl: "" },
+    division: { imageUrl: "", videoUrl: "" },
+  });
+  const liveImageUrl = liveMediaByKind[liveKind]?.imageUrl ?? "";
+  const liveVideoUrl = liveMediaByKind[liveKind]?.videoUrl ?? "";
+  const setLiveImageUrl = (url: string, targetKind: StudioItemKind = liveKind) =>
+    setLiveMediaByKind((prev) => ({
+      ...prev,
+      [targetKind]: { ...(prev[targetKind] ?? { imageUrl: "", videoUrl: "" }), imageUrl: url },
+    }));
+  const setLiveVideoUrl = (url: string, targetKind: StudioItemKind = liveKind) =>
+    setLiveMediaByKind((prev) => ({
+      ...prev,
+      [targetKind]: { ...(prev[targetKind] ?? { imageUrl: "", videoUrl: "" }), videoUrl: url },
+    }));
+
+  const [liveCustomAnims, setLiveCustomAnims] = useState<StudioAutoAnimEffect[]>([
+    "pulse_glow",
+    "gradient_flow",
+    "floating_particles",
+  ]);
   const [liveInnerColor, setLiveInnerColor] = useState<StudioColorId>("dourado");
   const [liveBorderColor, setLiveBorderColor] = useState<StudioColorId>("ciano");
   const [liveInternalIcon, setLiveInternalIcon] = useState<StudioInternalIconId>("sparkles");
@@ -344,9 +377,10 @@ function CreatorPanelPage() {
         setPublishedBannerMsg(null);
         setUniversalPreview(res);
         if (res.drafts[0]) {
-          if (res.drafts[0].imageUrl) setLiveImageUrl(res.drafts[0].imageUrl);
-          if (res.drafts[0].videoUrl) setLiveVideoUrl(res.drafts[0].videoUrl);
-          setLiveKind(res.drafts[0].kind);
+          const firstKind = res.drafts[0].kind;
+          setLiveKind(firstKind);
+          if (res.drafts[0].imageUrl) setLiveImageUrl(res.drafts[0].imageUrl, firstKind);
+          if (res.drafts[0].videoUrl) setLiveVideoUrl(res.drafts[0].videoUrl, firstKind);
         }
         return `Prévia ao vivo gerada (${res.drafts.length} itens)! Edite links ou clique em "2. PUBLICAR AGORA NA LOJA".`;
       },
@@ -645,13 +679,14 @@ function CreatorPanelPage() {
     }, new Map<string, StudioItem[]>()),
   );
 
-  const liveAutoAnimations = deriveAutoAnimations({
+  const baseAutoAnimations = deriveAutoAnimations({
     kind: liveKind,
     innerColor: liveInnerColor,
     borderColor: liveBorderColor,
     hasImage: Boolean(sanitizeStudioImageUrl(liveImageUrl)),
     nickTextStyle: liveNickTextStyle,
   });
+  const liveAutoAnimations = Array.from(new Set([...baseAutoAnimations, ...liveCustomAnims]));
 
   const liveStockBI = parseStockBigInt(universalMaxStock, 50n);
   const creatorLivePreviewItem: StudioItem = {
@@ -685,6 +720,89 @@ function CreatorPanelPage() {
     createdByNick: me.profile.nick,
     createdAt: new Date().toISOString(),
   };
+
+  function toggleLiveAnim(anim: StudioAutoAnimEffect) {
+    setLiveCustomAnims((prev) =>
+      prev.includes(anim) ? prev.filter((a) => a !== anim) : [...prev, anim],
+    );
+  }
+
+  function triggerCoinRain() {
+    const reward = 250 + Math.floor(Math.random() * 500);
+    const evId = `coin_rain_${Date.now()}`;
+    publishFlashEvent({
+      id: evId,
+      kind: "coin_rain",
+      title: "Chuva de Emperor Coins do Creator!",
+      prompt: `@${me.profile.nick} liberou uma chuva relâmpago de +${reward} Emperor Coins no chat da comunidade!`,
+      rewardCoins: reward,
+      createdByNick: me.profile.nick,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+    triggerBotInteractionsForMessage({
+      senderNick: me.profile.nick,
+      messageText: `CHUVA DE MOEDAS (+${reward} Emperor Coins)`,
+      replyCount: 4,
+      isMegaphone: true,
+    });
+    void queryClient.invalidateQueries({ queryKey: ["community-chat"] });
+    pushLiveNotification({
+      kind: "event",
+      title: "🪙 Chuva de Moedas Ativada!",
+      message: `Evento relâmpago (+${reward} coins) publicado na aba Comunidade.`,
+      showToast: true,
+    });
+  }
+
+  function triggerMilitaryQuiz() {
+    const questions = [
+      {
+        prompt: "Qual é o ID oficial do grupo EB Exército Do Emperador no Roblox?",
+        options: ["739314350", "5950655344", "17388495447"],
+        correctOption: "739314350",
+        reward: 450,
+      },
+      {
+        prompt: "Qual é a patente máxima que um militar simulado pode alcançar?",
+        options: ["Major", "Marechal", "Creator"],
+        correctOption: "Major",
+        reward: 400,
+      },
+      {
+        prompt: "Qual é o Universe ID oficial do mapa EB Exército Do Emperador [s10]?",
+        options: ["5950655344", "5858801016", "739314350"],
+        correctOption: "5950655344",
+        reward: 500,
+      },
+    ];
+    const q = questions[Math.floor(Math.random() * questions.length)]!;
+    publishFlashEvent({
+      id: `quiz_${Date.now()}`,
+      kind: "military_quiz",
+      title: "Quiz Militar Relâmpago!",
+      prompt: q.prompt,
+      options: q.options,
+      correctOption: q.correctOption,
+      rewardCoins: q.reward,
+      createdByNick: me.profile.nick,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+    triggerBotInteractionsForMessage({
+      senderNick: me.profile.nick,
+      messageText: `QUIZ MILITAR (+${q.reward} Coins): ${q.prompt}`,
+      replyCount: 4,
+      isMegaphone: true,
+    });
+    void queryClient.invalidateQueries({ queryKey: ["community-chat"] });
+    pushLiveNotification({
+      kind: "event",
+      title: "🎯 Quiz Militar Automático Ativo!",
+      message: `Pergunta premiada (+${q.reward} coins) enviada para a aba Comunidade.`,
+      showToast: true,
+    });
+  }
 
   return (
     <div className="space-y-6 pb-12">
@@ -855,16 +973,52 @@ function CreatorPanelPage() {
             </div>
           </div>
 
-          {/* Broadcast Global Announcement */}
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
+          {/* Eventos Relâmpago: Chuva de Moedas & Quiz Militar */}
+          <div className="rounded-2xl border border-amber-500/45 bg-gradient-to-r from-amber-500/15 via-card to-primary/10 p-6 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-bold flex items-center gap-2 text-amber-300">
+                  <Zap className="size-5 text-amber-400" /> Eventos Relâmpago do Creator (Chat ao
+                  Vivo)
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Dispare uma Chuva de Moedas ou Quiz Militar instantâneo no Chat da Comunidade com
+                  reação automática da tropa.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={triggerCoinRain}
+                  className="btn-glow gap-1.5 font-bold"
+                >
+                  <Coins className="size-4 text-amber-300" /> Chuva de Moedas
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={triggerMilitaryQuiz}
+                  className="gap-1.5 font-bold"
+                >
+                  <HelpCircle className="size-4 text-primary" /> Quiz Militar Automático
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Megafone do Creator / Anúncio Global em Tempo Real */}
+          <div className="rounded-2xl border border-primary/50 bg-card p-6 shadow-sm space-y-4">
             <h2 className="font-display text-xl font-bold flex items-center gap-2">
-              <Megaphone className="size-5 text-primary" /> Enviar Anúncio Global em Tempo Real
+              <Megaphone className="size-5 text-primary" /> Megafone do Creator · Anúncio Global em
+              Tempo Real
             </h2>
             <p className="text-xs text-muted-foreground">
-              Publique um comunicado oficial visível instantaneamente no topo da tela de todos os
-              militares conectados.
+              Dispara um alerta dourado no topo da tela para todos os militares e gera 4 respostas
+              imediatas da tropa no Chat.
             </p>
-            <BroadcastAnnouncementForm />
+            <BroadcastAnnouncementForm senderNick={me.profile.nick} />
           </div>
         </TabsContent>
 
@@ -1269,15 +1423,24 @@ function CreatorPanelPage() {
                 <h3 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-primary">
                   <Sparkles className="size-5" /> Prévia ao Vivo + Animações Automáticas
                 </h3>
-                <div className="flex flex-wrap gap-1">
-                  {liveAutoAnimations.map((anim) => (
-                    <span
-                      key={anim}
-                      className="rounded border border-primary/35 bg-primary/10 px-2 py-0.5 text-[0.68rem] font-semibold text-primary"
-                    >
-                      ✦ {ANIM_LABELS[anim] ?? anim}
-                    </span>
-                  ))}
+                <div className="flex flex-wrap gap-1.5">
+                  {(Object.keys(ANIM_LABELS) as StudioAutoAnimEffect[]).map((anim) => {
+                    const active = liveAutoAnimations.includes(anim);
+                    return (
+                      <button
+                        key={anim}
+                        type="button"
+                        onClick={() => toggleLiveAnim(anim)}
+                        className={`rounded border px-2 py-0.5 text-[0.68rem] font-semibold transition-colors ${
+                          active
+                            ? "border-primary/70 bg-primary/20 text-primary"
+                            : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        ✦ {ANIM_LABELS[anim] ?? anim}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1299,7 +1462,7 @@ function CreatorPanelPage() {
                       {creatorLivePreviewItem.name}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Moldura animada exclusiva do Creator com efeito de borda e partículas.
+                      Moldura animada exclusiva do Creator com mídia independente e efeito de borda.
                     </p>
                   </div>
                 </div>
@@ -1310,7 +1473,22 @@ function CreatorPanelPage() {
                     @rip_zio850 <CreatorVerifiedBadge compact />
                   </span>
                 </div>
-              ) : liveKind === "nick_effect" ? (
+              ) : liveKind === "division" ? (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
+                  <DivisionBadge code={null} studioOverride={creatorLivePreviewItem} showFullName />
+                  <DivisionBadge code={null} studioOverride={creatorLivePreviewItem} />
+                </div>
+              ) : liveKind === "rank" ? (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
+                  <StudioRankChip
+                    rank={creatorLivePreviewItem.name}
+                    studioOverride={creatorLivePreviewItem}
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    Patente personalizada com mídia e brilho independentes.
+                  </span>
+                </div>
+              ) : (
                 <div className="rounded-xl border border-border/80 bg-background/70 p-4">
                   <p className="text-[0.68rem] uppercase tracking-wider text-muted-foreground">
                     Prévia do Nick Animado
@@ -1323,12 +1501,12 @@ function CreatorPanelPage() {
                     />
                   </p>
                 </div>
-              ) : null}
+              )}
 
               <div className="grid gap-3 pt-2 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="creator-live-img-url" className="text-xs font-semibold">
-                    Imagem / GIF da Galeria ou Link (Google/Pinterest)
+                    Imagem / GIF de {STUDIO_KIND_LABELS[liveKind]} (Galeria ou Link)
                   </Label>
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -1356,7 +1534,7 @@ function CreatorPanelPage() {
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="creator-live-vid-url" className="text-xs font-semibold">
-                    Colar link de Vídeo do YouTube / Shorts / MP4
+                    Vídeo de {STUDIO_KIND_LABELS[liveKind]} (YouTube / Shorts / MP4)
                   </Label>
                   <Input
                     id="creator-live-vid-url"
@@ -1370,18 +1548,20 @@ function CreatorPanelPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(["banner", "frame", "tag", "nick_effect"] as const).map((k) => (
-                    <Button
-                      key={k}
-                      type="button"
-                      size="sm"
-                      variant={liveKind === k ? "default" : "outline"}
-                      className="h-8 text-xs font-bold"
-                      onClick={() => setLiveKind(k)}
-                    >
-                      {STUDIO_KIND_LABELS[k]}
-                    </Button>
-                  ))}
+                  {(["banner", "frame", "nick_effect", "rank", "division", "tag"] as const).map(
+                    (k) => (
+                      <Button
+                        key={k}
+                        type="button"
+                        size="sm"
+                        variant={liveKind === k ? "default" : "outline"}
+                        className="h-8 text-xs font-bold"
+                        onClick={() => setLiveKind(k)}
+                      >
+                        {STUDIO_KIND_LABELS[k]}
+                      </Button>
+                    ),
+                  )}
                 </div>
                 <Button
                   type="button"
@@ -2026,28 +2206,44 @@ function CreatorPanelPage() {
   );
 }
 
-function BroadcastAnnouncementForm() {
+function BroadcastAnnouncementForm({ senderNick }: { senderNick: string }) {
+  const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [priority, setPriority] = useState<"normal" | "urgent" | "zio">("zio");
 
   const broadcastAction = useAction(
     async () => {
-      if (!title.trim() || !message.trim()) throw new Error("Preencha o título e a mensagem.");
+      const cleanTitle = title.trim();
+      const cleanMsg = message.trim();
+      if (!cleanTitle || !cleanMsg) throw new Error("Preencha o título e a mensagem.");
       const { data, error } = await supabase.rpc("create_global_announcement", {
-        _title: title,
-        _message: message,
+        _title: cleanTitle,
+        _message: cleanMsg,
         _priority: priority,
       });
       if (error) throw actionError(error, "Falha ao enviar anúncio.");
-      return data;
+      return { data, cleanTitle, cleanMsg };
     },
     {
-      refresh: ["global-announcements"],
-      success: () => {
+      refresh: ["global-announcements", "community-chat"],
+      success: ({ cleanTitle, cleanMsg }) => {
+        triggerBotInteractionsForMessage({
+          senderNick,
+          messageText: `${cleanTitle} — ${cleanMsg}`,
+          replyCount: 4,
+          isMegaphone: true,
+        });
+        void queryClient.invalidateQueries({ queryKey: ["community-chat"] });
+        pushLiveNotification({
+          kind: "event",
+          title: `📢 Megafone do Creator: ${cleanTitle}`,
+          message: cleanMsg,
+          showToast: true,
+        });
         setTitle("");
         setMessage("");
-        return "Anúncio global publicado com sucesso!";
+        return "Megafone disparado! Alerta global enviado e tropa reagiu no Chat.";
       },
     },
   );
@@ -2062,7 +2258,7 @@ function BroadcastAnnouncementForm() {
     >
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <Input
-          placeholder="Título do Comunicado (Ex: 🚨 MANUTENÇÃO EXTRAORDINÁRIA)"
+          placeholder="Título do Comunicado (Ex: 🚨 ORDEM GERAL DO CREATOR)"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
@@ -2077,14 +2273,16 @@ function BroadcastAnnouncementForm() {
         </select>
       </div>
       <textarea
-        placeholder="Escreva a mensagem oficial..."
+        placeholder="Escreva a mensagem oficial para o Megafone do Creator..."
         className="h-24 w-full rounded-lg border border-border bg-background p-3 text-xs text-foreground focus:outline-none"
         value={message}
         onChange={(e) => setMessage(e.target.value)}
       />
       <Button type="submit" className="btn-glow font-bold" disabled={broadcastAction.isPending}>
         <Megaphone className="size-4 mr-2" />{" "}
-        {broadcastAction.isPending ? "Publicando..." : "Publicar Anúncio Global"}
+        {broadcastAction.isPending
+          ? "Disparando Megafone..."
+          : "Disparar Megafone Global (+4 Respostas)"}
       </Button>
     </form>
   );

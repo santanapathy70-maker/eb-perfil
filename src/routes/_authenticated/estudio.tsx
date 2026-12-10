@@ -317,8 +317,29 @@ function EstudioPage() {
   const [innerCustomHex, setInnerCustomHex] = useState("#eab308");
   const [borderColor, setBorderColor] = useState<StudioColorId>("ciano");
   const [borderCustomHex, setBorderCustomHex] = useState("#06b6d4");
-  const [imageUrl, setImageUrl] = useState("");
-  const [videoUrl, setVideoUrl] = useState("");
+  const [mediaByKind, setMediaByKind] = useState<
+    Record<StudioItemKind, { imageUrl: string; videoUrl: string }>
+  >({
+    banner: { imageUrl: "", videoUrl: "" },
+    frame: { imageUrl: "", videoUrl: "" },
+    tag: { imageUrl: "", videoUrl: "" },
+    nick_effect: { imageUrl: "", videoUrl: "" },
+    rank: { imageUrl: "", videoUrl: "" },
+    division: { imageUrl: "", videoUrl: "" },
+  });
+  const imageUrl = mediaByKind[kind]?.imageUrl ?? "";
+  const videoUrl = mediaByKind[kind]?.videoUrl ?? "";
+  const setImageUrl = (url: string, targetKind: StudioItemKind = kind) =>
+    setMediaByKind((prev) => ({
+      ...prev,
+      [targetKind]: { ...(prev[targetKind] ?? { imageUrl: "", videoUrl: "" }), imageUrl: url },
+    }));
+  const setVideoUrl = (url: string, targetKind: StudioItemKind = kind) =>
+    setMediaByKind((prev) => ({
+      ...prev,
+      [targetKind]: { ...(prev[targetKind] ?? { imageUrl: "", videoUrl: "" }), videoUrl: url },
+    }));
+  const [customAutoAnims, setCustomAutoAnims] = useState<StudioAutoAnimEffect[]>([]);
   const [internalIcon, setInternalIcon] = useState<StudioInternalIconId>("none");
   const [internalEffect, setInternalEffect] = useState<StudioInternalEffectId>("none");
   const [nickTextStyle, setNickTextStyle] = useState<StudioNickTextStyle>("prismatic");
@@ -350,8 +371,8 @@ function EstudioPage() {
     setShortText("");
     setSubtitle("");
     setThemeName("");
-    setImageUrl("");
-    setVideoUrl("");
+    setImageUrl("", kind);
+    setVideoUrl("", kind);
     setInternalIcon("none");
     setInternalEffect("none");
   }
@@ -367,8 +388,8 @@ function EstudioPage() {
     setInnerCustomHex(draft.innerCustomHex ?? "#eab308");
     setBorderColor(draft.borderColor);
     setBorderCustomHex(draft.borderCustomHex ?? "#06b6d4");
-    setImageUrl(draft.imageUrl ?? "");
-    setVideoUrl(draft.videoUrl ?? "");
+    setImageUrl(draft.imageUrl ?? "", draft.kind);
+    setVideoUrl(draft.videoUrl ?? "", draft.kind);
     setInternalIcon(draft.internalIcon ?? "none");
     setInternalEffect(draft.internalEffect ?? "none");
     setNickTextStyle(draft.nickTextStyle);
@@ -629,13 +650,20 @@ function EstudioPage() {
 
   const protectedMatch = detectProtectedStudioNames([name, shortText, subtitle, themeName]);
   const pendingApprovals = studio.approvals.filter((a) => a.status === "pending");
-  const autoAnimations = deriveAutoAnimations({
+  const baseAutoAnimations = deriveAutoAnimations({
     kind,
     innerColor,
     borderColor,
     hasImage: Boolean(sanitizeStudioImageUrl(imageUrl)),
     nickTextStyle,
   });
+  const autoAnimations = Array.from(new Set([...baseAutoAnimations, ...customAutoAnims]));
+
+  function toggleAutoAnim(anim: StudioAutoAnimEffect) {
+    setCustomAutoAnims((prev) =>
+      prev.includes(anim) ? prev.filter((a) => a !== anim) : [...prev, anim],
+    );
+  }
 
   const liveStockBI = parseStockBigInt(maxStock, 5n);
   const livePreviewItem: StudioItem = {
@@ -1345,14 +1373,24 @@ function EstudioPage() {
                       <Sparkles className="size-4" /> Prévia ao Vivo + Animações Automáticas
                     </h2>
                     <div className="flex flex-wrap gap-1">
-                      {autoAnimations.map((anim) => (
-                        <span
-                          key={anim}
-                          className="rounded border border-primary/35 bg-primary/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary"
-                        >
-                          ✦ {ANIM_LABELS[anim]}
-                        </span>
-                      ))}
+                      {(Object.keys(ANIM_LABELS) as StudioAutoAnimEffect[]).map((anim) => {
+                        const active = autoAnimations.includes(anim);
+                        return (
+                          <button
+                            key={anim}
+                            type="button"
+                            onClick={() => toggleAutoAnim(anim)}
+                            className={cn(
+                              "rounded border px-1.5 py-0.5 text-[0.65rem] font-semibold transition-colors",
+                              active
+                                ? "border-primary/65 bg-primary/20 text-primary"
+                                : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            ✦ {ANIM_LABELS[anim]}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1365,7 +1403,7 @@ function EstudioPage() {
                   <div className="grid gap-2.5 pt-2 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label htmlFor="live-img-url" className="text-xs font-semibold">
-                        Imagem / GIF da Galeria ou Link (Google/Pinterest)
+                        Imagem / GIF de {STUDIO_KIND_LABELS[kind]} (Galeria ou Link)
                       </Label>
                       <div className="flex items-center gap-1.5">
                         <Input

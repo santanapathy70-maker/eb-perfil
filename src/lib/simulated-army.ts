@@ -1,10 +1,11 @@
 import { DIVISIONS } from "./divisions";
 import { RANKS, type TrainingStatus } from "./ranks";
 import type { CommunityChatMessage } from "./app-types";
+import { REAL_ROBLOX_AVATAR_SEED } from "./roblox-avatars-seed";
 
 export const SIMULATED_ARMY_COUNT = 200;
 
-/** Patentes permitidas às 200 contas simuladas: 3º Sargento (índice 10) até Major (índice 20) - Teto máximo em Major. */
+/** Patentes permitidas às 200 contas simuladas: 3º Sargento (índice 10) até Major (índice 20). */
 export const SIMULATED_RANK_MIN_INDEX = 10;
 export const SIMULATED_RANK_MAX_INDEX = 20;
 export const SIMULATED_ALLOWED_RANKS = RANKS.slice(
@@ -25,14 +26,24 @@ export const SIMULATED_ALLOWED_BANNERS: ReadonlyArray<string | null> = [
   null,
 ];
 
+const FORBIDDEN_BOT_TERMS = [
+  "rip_zio850",
+  "allyfgamers67",
+  "creator",
+  "sub-creator",
+  "admin",
+  "sub-dono",
+  "moderador",
+  "imperador",
+  "comando geral",
+];
+
 const FIRST_NAMES = [
   "Sgt",
   "Sub",
   "Ten",
   "Cap",
   "Maj",
-  "Cel",
-  "Gen",
   "Br",
   "Tatico",
   "Selva",
@@ -46,6 +57,8 @@ const FIRST_NAMES = [
   "Guerra",
   "Forte",
   "Bravo",
+  "Viper",
+  "Alpha",
 ] as const;
 
 const SURNAMES = [
@@ -99,68 +112,6 @@ const WAR_TITLES = [
   "Alvorada",
 ] as const;
 
-const SKIN_TONES = [
-  "#f5cfa0",
-  "#eab682",
-  "#d99b66",
-  "#c68642",
-  "#a86a3e",
-  "#8d5524",
-  "#6b3e1b",
-  "#f2c1a5",
-  "#e0ac69",
-  "#bd7d48",
-] as const;
-
-const HELMET_COLORS = [
-  "#2f4f2f",
-  "#3b5323",
-  "#1f2937",
-  "#374151",
-  "#4b5320",
-  "#1e3a2f",
-  "#2d3748",
-  "#3f4d36",
-  "#27272a",
-  "#14532d",
-  "#312e2b",
-  "#1b3b2b",
-] as const;
-
-const UNIFORM_COLORS = [
-  "#1b3b20",
-  "#264027",
-  "#1f2d24",
-  "#2f3e2e",
-  "#17251d",
-  "#364531",
-  "#28362a",
-  "#1a2a21",
-] as const;
-
-const ACCENT_COLORS = [
-  "#eab308",
-  "#22c55e",
-  "#38bdf8",
-  "#f97316",
-  "#a3e635",
-  "#94a3b8",
-  "#fbbf24",
-  "#34d399",
-  "#f43f5e",
-  "#60a5fa",
-  "#e2e8f0",
-  "#d97706",
-] as const;
-
-const BG_PALETTES = [
-  ["#07140b", "#132c19"],
-  ["#0b1320", "#172740"],
-  ["#161209", "#2c220f"],
-  ["#121614", "#222b26"],
-  ["#0e1713", "#1b3327"],
-] as const;
-
 export type SimulatedDailyActionType = "event_mission" | "military_mission" | "chat" | "buy_banner";
 
 export type SimulatedMemberRecord = {
@@ -186,6 +137,12 @@ export type SimulatedMemberRecord = {
   avatarDataUrl: string;
 };
 
+const AVATAR_POOL_CACHE_KEY = "eb_roblox_avatar_pool_v1";
+const CHAT_HISTORY_100_KEY = "eb_chat_history_100_v1";
+const BOT_REPLIES_STORAGE_KEY = "eb_sim_bot_dynamic_replies_v1";
+
+let livePoolPromise: Promise<string[]> | null = null;
+
 function hashSeed(str: string): number {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -195,28 +152,77 @@ function hashSeed(str: string): number {
   return h >>> 0;
 }
 
-/**
- * Gera uma skin SVG exclusiva estilo Roblox para cada uma das 200 contas (0 duplicatas garantido).
- */
-const GLOBAL_USED_AVATARS = new Set<string>();
-
-/**
- * Gera um avatar 3D real e customizado do Roblox para cada uma das 200 contas (0 duplicatas garantido).
- */
-export function createUniqueBotAvatarDataUrl(index: number): string {
-  const seedId = 123456 + index * 997;
-  const url =
-    index % 2 === 0
-      ? `https://www.roblox.com/headshot-thumbnail/image?userId=${seedId}&width=150&height=150&format=png`
-      : `https://tr.rbxcdn.com/30DAY-AvatarHeadshot-${(seedId * 37).toString(16).padStart(32, "a")}-Png/150/150/Image/Png/noFilter`;
-
-  if (GLOBAL_USED_AVATARS.has(url)) {
-    const fallback = `https://www.roblox.com/headshot-thumbnail/image?userId=${seedId + 8888}&width=150&height=150&format=png`;
-    GLOBAL_USED_AVATARS.add(fallback);
-    return fallback;
+export function getCachedRobloxAvatarPool(): string[] {
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(AVATAR_POOL_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed) && parsed.length >= 200) {
+          const valid = parsed.filter(
+            (u): u is string => typeof u === "string" && u.startsWith("https://tr.rbxcdn.com/"),
+          );
+          if (valid.length >= 200) return valid;
+        }
+      }
+    } catch {
+      // Fallback to verified static seed
+    }
   }
-  GLOBAL_USED_AVATARS.add(url);
-  return url;
+  return [...REAL_ROBLOX_AVATAR_SEED];
+}
+
+export function hydrateLiveRobloxAvatars(): Promise<string[]> {
+  if (typeof window === "undefined") return Promise.resolve([...REAL_ROBLOX_AVATAR_SEED]);
+  if (livePoolPromise) return livePoolPromise;
+  livePoolPromise = fetch("/api/roblox-avatars")
+    .then(async (res) => {
+      if (!res.ok) return getCachedRobloxAvatarPool();
+      const json = (await res.json()) as { urls?: unknown };
+      if (Array.isArray(json.urls)) {
+        const valid = Array.from(
+          new Set(
+            json.urls.filter(
+              (u): u is string => typeof u === "string" && u.startsWith("https://tr.rbxcdn.com/"),
+            ),
+          ),
+        );
+        if (valid.length >= 150) {
+          const merged = Array.from(new Set([...valid, ...REAL_ROBLOX_AVATAR_SEED])).slice(0, 220);
+          try {
+            window.localStorage.setItem(AVATAR_POOL_CACHE_KEY, JSON.stringify(merged));
+          } catch {
+            // Ignore quota errors
+          }
+          return merged;
+        }
+      }
+      return getCachedRobloxAvatarPool();
+    })
+    .catch(() => getCachedRobloxAvatarPool());
+  return livePoolPromise;
+}
+
+/**
+ * Retorna um avatar 3D real do Roblox (`tr.rbxcdn.com`) exclusivo para o índice informado (0 duplicatas).
+ */
+export function createUniqueBotAvatarDataUrl(
+  index: number,
+  usedSet?: Set<string>,
+  poolOverride?: readonly string[],
+): string {
+  const pool = poolOverride && poolOverride.length > 0 ? poolOverride : getCachedRobloxAvatarPool();
+  const safeIdx = Math.max(0, Math.floor(index));
+  for (let offset = 0; offset < pool.length; offset++) {
+    const candidate = pool[(safeIdx + offset) % pool.length]!;
+    if (!usedSet || !usedSet.has(candidate)) {
+      usedSet?.add(candidate);
+      return candidate;
+    }
+  }
+  const fallback = REAL_ROBLOX_AVATAR_SEED[safeIdx % REAL_ROBLOX_AVATAR_SEED.length]!;
+  usedSet?.add(fallback);
+  return fallback;
 }
 
 /**
@@ -224,7 +230,7 @@ export function createUniqueBotAvatarDataUrl(index: number): string {
  */
 function pickRankForBot(index: number): string {
   const allowed = SIMULATED_ALLOWED_RANKS;
-  return allowed[(index * 7 + 3) % allowed.length]!;
+  return allowed[(index * 7 + 3) % allowed.length] ?? "3º Sargento";
 }
 
 /**
@@ -248,7 +254,7 @@ export function computeSimulatedDailyActivity(
     "buy_banner",
   ];
   const actionType = actions[seed % actions.length]!;
-  const coinsEarned = 50 + (seed % 251); // 50..300 coins realistas por ação diária
+  const coinsEarned = 50 + (seed % 251);
 
   const actionLabel =
     actionType === "event_mission"
@@ -261,19 +267,27 @@ export function computeSimulatedDailyActivity(
 
   const boughtBanner =
     actionType === "buy_banner"
-      ? SIMULATED_ALLOWED_BANNERS[seed % (SIMULATED_ALLOWED_BANNERS.length - 1)]! // banner não-nulo
+      ? SIMULATED_ALLOWED_BANNERS[seed % (SIMULATED_ALLOWED_BANNERS.length - 1)]!
       : SIMULATED_ALLOWED_BANNERS[index % SIMULATED_ALLOWED_BANNERS.length]!;
 
   return { actionType, actionLabel, coinsEarned, boughtBanner };
 }
 
+function sanitizeBotNick(nick: string, simIndex: number): string {
+  const low = nick.trim().toLowerCase();
+  if (!low || FORBIDDEN_BOT_TERMS.some((term) => low.includes(term))) {
+    return `SoldadoEB${String(simIndex + 101)}`;
+  }
+  return nick;
+}
+
 /**
- * Auto-Reparo Individual por conta: se qualquer campo de uma conta simulada estiver corrompido,
- * repara exclusivamente essa conta dentro de try/catch sem derrubar as outras 199.
+ * Auto-Reparo Individual por conta: garante patente <= Major, zero cargos proibidos e foto real tr.rbxcdn.com única.
  */
 export function selfHealAccount(
   account: SimulatedMemberRecord,
-  marechalCounter = { count: 0 },
+  usedAvatars?: Set<string>,
+  pool?: readonly string[],
 ): SimulatedMemberRecord {
   try {
     let rank = String(account.rank ?? "");
@@ -281,17 +295,11 @@ export function selfHealAccount(
     if (!allowedSet.has(rank)) {
       rank = "3º Sargento";
     }
-    if (rank === "Marechal") {
-      marechalCounter.count += 1;
-      if (marechalCounter.count > 2) {
-        rank = "General de Exército";
-      }
-    }
 
     let division = account.division;
     if (!division || !SIMULATED_ALLOWED_DIVISIONS.includes(division)) {
       division =
-        SIMULATED_ALLOWED_DIVISIONS[account.simIndex % SIMULATED_ALLOWED_DIVISIONS.length]!;
+        SIMULATED_ALLOWED_DIVISIONS[account.simIndex % SIMULATED_ALLOWED_DIVISIONS.length] ?? "INF";
     }
 
     const extra = { ...(account.extra_data ?? {}) };
@@ -306,34 +314,50 @@ export function selfHealAccount(
 
     const avatarDataUrl =
       typeof account.avatarDataUrl === "string" &&
-      account.avatarDataUrl.startsWith("data:image/svg+xml")
+      account.avatarDataUrl.startsWith("https://tr.rbxcdn.com/") &&
+      (!usedAvatars || !usedAvatars.has(account.avatarDataUrl))
         ? account.avatarDataUrl
-        : createUniqueBotAvatarDataUrl(account.simIndex);
+        : createUniqueBotAvatarDataUrl(account.simIndex, usedAvatars, pool);
 
-    extra["sim_avatar_svg"] = avatarDataUrl;
+    if (usedAvatars) usedAvatars.add(avatarDataUrl);
+
+    const safeNick = sanitizeBotNick(account.nick, account.simIndex);
+    const safeWar = sanitizeBotNick(account.war_name || safeNick, account.simIndex);
+
     extra["sim_online_24_7"] = true;
 
     return {
       ...account,
+      nick: safeNick,
+      war_name: safeWar,
+      display_name: safeWar,
       rank,
+      group_role: rank,
       division,
+      equipped_frame: null,
+      equipped_tag: account.equipped_tag === "tag_instrutor" ? "tag_instrutor" : null,
       coins,
       avatarDataUrl,
       extra_data: extra,
     };
   } catch {
     const safeIdx = Math.max(0, Number(account?.simIndex) || 0);
-    const fallbackSvg = createUniqueBotAvatarDataUrl(safeIdx);
+    const fallbackUrl = createUniqueBotAvatarDataUrl(safeIdx, usedAvatars, pool);
     return {
       ...account,
+      nick: `MilitarEB${safeIdx + 100}`,
+      war_name: `Vanguard ${safeIdx + 1}`,
+      display_name: `Vanguard ${safeIdx + 1}`,
       rank: "3º Sargento",
+      group_role: "3º Sargento",
       division: SIMULATED_ALLOWED_DIVISIONS[0] ?? "INF",
+      equipped_frame: null,
+      equipped_tag: null,
       coins: 150,
-      avatarDataUrl: fallbackSvg,
+      avatarDataUrl: fallbackUrl,
       extra_data: {
         training_status: "trained",
         equipped_banner: "banner_tatico_noturno",
-        sim_avatar_svg: fallbackSvg,
         sim_online_24_7: true,
       },
     };
@@ -344,7 +368,7 @@ function makeBotNick(index: number): string {
   const prefix = FIRST_NAMES[index % FIRST_NAMES.length]!;
   const surname = SURNAMES[(index * 7 + 3) % SURNAMES.length]!;
   const num = String(10 + ((index * 13) % 89));
-  return `${prefix}${surname}${num}`;
+  return sanitizeBotNick(`${prefix}${surname}${num}`, index);
 }
 
 export function getSimulatedArmySnapshot(options?: {
@@ -352,24 +376,38 @@ export function getSimulatedArmySnapshot(options?: {
   dateKey?: string;
   activeEventTheme?: string | null;
   now?: Date;
+  excludeAvatarUrls?: Iterable<string>;
+  excludeNicks?: Iterable<string>;
 }): SimulatedMemberRecord[] {
   if (options?.enabled === false) return [];
   const now = options?.now ?? new Date();
   const dateKey = options?.dateKey ?? now.toISOString().slice(0, 10);
   const nowIso = now.toISOString();
-  const marechalCounter = { count: 0 };
+  const pool = getCachedRobloxAvatarPool();
+  const usedAvatars = new Set<string>(options?.excludeAvatarUrls ?? []);
+  const usedNicks = new Set<string>(
+    Array.from(options?.excludeNicks ?? []).map((n) => n.trim().toLowerCase()),
+  );
+  usedNicks.add("rip_zio850");
+  usedNicks.add("allyfgamers67");
 
   const out: SimulatedMemberRecord[] = [];
 
   for (let i = 0; i < SIMULATED_ARMY_COUNT; i++) {
-    const nick = makeBotNick(i);
+    let nick = makeBotNick(i);
+    if (usedNicks.has(nick.toLowerCase())) {
+      nick = `${nick}_${i + 1}`;
+    }
+    usedNicks.add(nick.toLowerCase());
+
     const warTitle = `${WAR_TITLES[(i * 3) % WAR_TITLES.length]!} ${(i % 9) + 1}`;
     const rank = pickRankForBot(i);
-    const division = SIMULATED_ALLOWED_DIVISIONS[(i * 5 + 2) % SIMULATED_ALLOWED_DIVISIONS.length]!;
+    const division =
+      SIMULATED_ALLOWED_DIVISIONS[(i * 5 + 2) % SIMULATED_ALLOWED_DIVISIONS.length] ?? "INF";
     const activity = computeSimulatedDailyActivity(i, dateKey, options?.activeEventTheme);
     const baseCoins = 600 + ((i * 197) % 14_500);
     const coins = baseCoins + activity.coinsEarned;
-    const avatarDataUrl = createUniqueBotAvatarDataUrl(i);
+    const avatarDataUrl = "";
     const trainingStatus: TrainingStatus =
       i % 6 === 0 ? "qualified_cfp" : i % 4 === 0 ? "qualified_cfs" : "trained";
 
@@ -401,13 +439,12 @@ export function getSimulatedArmySnapshot(options?: {
         training_status: trainingStatus,
         equipped_banner: activity.boughtBanner,
         medals: i % 4 === 0 ? ["Mérito Tático EB"] : [],
-        sim_avatar_svg: avatarDataUrl,
         sim_online_24_7: true,
         sim_daily_action: activity.actionLabel,
       },
     };
 
-    out.push(selfHealAccount(rawRecord, marechalCounter));
+    out.push(selfHealAccount(rawRecord, usedAvatars, pool));
   }
 
   return out;
@@ -422,7 +459,8 @@ export function getSimulatedMemberById(
   return list.find((m) => m.id === id) ?? null;
 }
 
-const CHAT_TEMPLATES_GENERAL = [
+// Banco dinâmico (+260 combinações naturais) para chat sem repetição
+const CHAT_OPENERS = [
   "Alguém online agora para fazer patrulha no mapa EB Exército Do Emperador [s10]?",
   "Acabei de bater a meta diária de moedas e equipar um banner tático novo!",
   "Tropa formada no QG, instrutores preparando o próximo TAF.",
@@ -431,146 +469,206 @@ const CHAT_TEMPLATES_GENERAL = [
   "Divisão pronta para operação noturna no servidor principal!",
   "Treino básico começando em breve, mantenham o fardamento padrão.",
   "Consegui +220 Emperor Coins hoje na rotina da base!",
-  "Alguém testou o efeito Sandevistan ativando no perfil? Muito insano!",
-  "O Infinito do Gojo no banner de patente alta tá brilhando demais.",
-  "Mandou muito bem na patrulha de hoje, @SgtSilva99!",
+  "Alguém testou os novos efeitos do Estúdio no perfil? Muito insano!",
   "Quem vai participar do evento tático no Universe ID 5950655344?",
-  "Comprei o passe de expansão e ganhei 3 slots extras de patente!",
+  "Comprei o passe de expansão e ganhei slots extras de patente!",
   "Bora fechar esquadrão para treinar tiro ao alvo no Place ID 17388495447?",
   "Alguém sabe quando abre o próximo alistamento oficial?",
   "Meu CDP zerou graças ao código promocional do QG!",
-  "Efeito Black Flash do Itadori ativado com sucesso!",
   "Quem quer trocar ideia sobre táticas de defesa no QG?",
-  "Comandante rip_zio850 soltou atualização nova na aba Updates!",
-  "Estou testando o novo efeito Kaiser Impact do Michael Kaiser.",
-  "Quebra-cabeça do Isagi montado no meu banner tático.",
-  "Chamas negras ativadas no perfil, visual blindado!",
-  "Alguém tem dica para subir mais rápido para General?",
+  "Comandante @rip_zio850 soltou atualização nova na aba Updates!",
+  "Alguém tem dica para subir mais rápido para Major?",
   "Passando para registrar presença diária e garantir meus coins.",
   "Divisão de Infantaria em prontidão máxima no servidor!",
   "Quem já resgatou o bônus diário na Loja de Moedas?",
   "Servidor do Roblox rodando lisinho hoje, bora jogar!",
   "Parabéns ao novo promovido da semana!",
-  "Alguém viu o Zio online hoje aplicando comandos?",
   "Fardamento ajustado e condecorações no peito, pronto para o dever.",
   "Missão cumprida com sucesso na base principal.",
   "Quem quer entrar no meu esquadrão para a patrulha das 20h?",
-  "Efeito prismático do Creator está brilhando muito.",
   "Salve para todos os militares do EB Emperor!",
-  "Bora farmar Emperor Coins na lojinha.",
   "Operação tática concluída sem baixas.",
-  "Instrutor confirmou meu TAF, rumo à subtenência.",
+  "Instrutor confirmou meu TAF, rumo à próxima graduação.",
   "Alguém recomenda um banner com tema noturno?",
   "Sistema de missões diárias completado 100%.",
   "Tropa unida jamais será vencida no Roblox!",
-  "Quem mais comprou o efeito de raios dourados?",
-  "Visual do perfil atualizado com sucesso.",
   "Preparando estratégia para o próximo combate no mapa.",
-  "Comandante, qual a ordem para o patrulhamento de hoje?",
   "Bora treinar formação em linha na praça de armas.",
   "Moedas resgatadas com sucesso, inventário cheio.",
-  "Efeito holográfico no nick ficou top demais.",
-  "Alguém online para testar o modo simulação 24/7?",
-  "Tropa do EB Emperor sempre ativa!",
-  "Boa noite a todos os combatentes da pátria.",
   "Missão de reconhecimento finalizada no setor norte.",
   "Quem quer parceria para cumprir as missões de TAF?",
   "Comprei o banner ártico na lojinha, visual gelado!",
-  "Alguém sabe o link oficial do Discord da tropa?",
   "Patrulha noturna iniciada com sucesso.",
   "Foco total na disciplina e na hierarquia.",
-  "Quem já conseguiu todas as medalhas de mérito?",
-  "Efeito de chamas azuladas no banner ativado.",
+  "Quem já garantiu todas as medalhas de mérito?",
   "Bora dominar o servidor do Roblox hoje!",
-  "Comandante rip_zio850 deixou recado nos Updates.",
-  "Alguém testou o novo chat inteligente da tropa?",
-  "respostas rápidas e eficientes em toda a base.",
   "Tropa de elite em ação constante.",
   "Quem quer trocar dicas de customização no estúdio?",
-  "Efeito de velocidade do Sandevistan ativado!",
-  "Infinito do Gojo defendendo meu perfil.",
-  "Black Flash energizado no soco tático.",
-  "Kaiser Impact certeiro no gol do inimigo.",
-  "Visão de jogo do Isagi ativada!",
-  "Chamas negras consumindo os adversários.",
-  "Alguém online para treinar continência?",
   "Base segura e guarnição em alerta.",
-  "Quem já garantiu o passe VIP de condecorações?",
   "Moedas em dia, patente respeitada.",
-  "Efeito neon escarlate no nick.",
   "Tropa pronta para qualquer missão no mapa.",
-  "Salve para o clã EB Emperor!",
   "Quem vai comandar o treino de hoje?",
   "Patrulheiros atentos em todos os setores.",
-  "Efeito de partículas estelares no fundo.",
-  "Alguém viu o relatório de missões?",
-  "Bora subir de patente antes do fim do mês.",
+  "Alguém viu o relatório de missões no painel?",
   "Comando central operacional e ativo.",
-  "Quem já testou o gerador de IA no estúdio?",
-  "Efeitos visuais customizados com sucesso.",
-  "Tropa reunida no QG principal.",
-  "Boa tarde a todos os bravos soldados.",
-  "Missão diária concluída com louvor.",
-  "Alguém quer entrar para a minha divisão?",
-  "Foco, força e farda alinhada.",
-  "Quem já pegou a recompensa de hoje?",
-  "Efeito prismático brilhando no QG.",
-  "Servidor do Roblox lotado e divertido.",
-  "Comandante aprovou o novo fardamento.",
-  "Alguém online para uma partida rápida?",
-  "Tropa do EB Emperor não para nunca!",
-  "Bora conquistar todas as patentes.",
-  "Efeito tático avançado ativado.",
-  "Salve para os veteranos da base.",
-  "Quem já completou o TAF desta semana?",
-  "Guarnição pronta para o plantão.",
-  "Efeito de raios elétricos no perfil.",
-  "Alguém viu o novo anúncio do Zio?",
-  "Base operacional funcionando 24 horas.",
-  "Quem quer trocar itens no inventário?",
-  "Efeitos visuais de anime liberados.",
-  "Tropa em formação de desfile.",
-  "Boa noite camaradas de farda.",
-  "Missão cumprida e moedas na conta.",
-  "Alguém online para o briefing?",
-  "Foco na missão e respeito aos superiores.",
-  "Quem já desbloqueou o banner supremo?",
-  "Efeito de sombra furtiva no nick.",
-  "Servidor principal rodando a todo vapor.",
-  "Comandante zera CDP de quem cumprir ordens.",
-  "Alguém testou o novo visual tático?",
-  "Tropa unida e focada na vitória.",
-  "Bora patrulhar o mapa do Roblox.",
-  "Efeito de plasma energético ativado.",
-  "Salve geral para a tropa do EB.",
-  "Quem já resgatou o código premiado?",
-  "Guarnição de prontidão no QG.",
-  "Efeito de matriz digital no fundo.",
-  "Alguém viu o rank dos melhores do mês?",
-  "Base EB Perfil sempre atualizada.",
-  "Quem quer participar do torneio de TAF?",
-  "Efeitos de estúdio aplicados com estilo.",
-  "Tropa pronta para qualquer desafio.",
-  "Boa tarde a todos os guerreiros.",
-  "Missão especial de patrulha concluída.",
-  "Alguém online para trocar ideia?",
-  "Foco na carreira militar e nos treinos.",
-  "Quem já garantiu seu lugar no topo?",
-  "Efeito de aura dourada no avatar.",
-  "Servidor do Roblox imperador ativo.",
-  "Comandante atento a todas as ocorrências.",
-  "Alguém testou a nova aba de missões?",
-  "Tropa do EB Emperor rumo ao topo!",
 ] as const;
 
+const CHAT_TOPICS = [
+  "o treino de resistência e flexões",
+  "a patrulha no posto avançado",
+  "os novos banners da loja limitada",
+  "o próximo TAF da guarnição",
+  "as missões do evento atual",
+  "o recrutamento de novos soldados",
+  "os duelos 1v1 na arena tática",
+  "o ranking ao vivo das patentes",
+  "a organização das divisões de base",
+  "as recompensas diárias de moedas",
+] as const;
+
+const CHAT_CLOSERS = [
+  "Bora garantir o progresso hoje!",
+  "Alguém anima fechar equipe agora?",
+  "Excelente trabalho de toda a tropa!",
+  "Foco na disciplina e na próxima patente.",
+  "Tudo pronto no QG para avançarmos.",
+  "Quem já completou deixa um salve aqui!",
+] as const;
+
+function buildDynamicChatLine(seedIndex: number, activeEventTitle?: string | null): string {
+  const totalBase = CHAT_OPENERS.length;
+  if (seedIndex < totalBase) {
+    return CHAT_OPENERS[seedIndex]!;
+  }
+  const tIdx = seedIndex % CHAT_TOPICS.length;
+  const cIdx = Math.floor(seedIndex / CHAT_TOPICS.length) % CHAT_CLOSERS.length;
+  const topic = CHAT_TOPICS[tIdx]!;
+  const closer = CHAT_CLOSERS[cIdx]!;
+  if (activeEventTitle && seedIndex % 7 === 0) {
+    return `Galera focando em ${topic} durante o evento ${activeEventTitle}. ${closer}`;
+  }
+  return `Pessoal, como está o andamento sobre ${topic}? ${closer}`;
+}
+
+export function readRecentChatHistory100(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CHAT_HISTORY_100_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string").slice(-100)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordChatMessageInHistory100(message: string): void {
+  if (typeof window === "undefined") return;
+  const clean = message.trim();
+  if (!clean) return;
+  const prev = readRecentChatHistory100();
+  if (prev.includes(clean)) return;
+  try {
+    window.localStorage.setItem(CHAT_HISTORY_100_KEY, JSON.stringify([...prev, clean].slice(-100)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readDynamicBotMessages(): Array<CommunityChatMessage & { avatarDataUrl?: string }> {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(BOT_REPLIES_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed)
+      ? (parsed as Array<CommunityChatMessage & { avatarDataUrl?: string }>).slice(-40)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDynamicBotMessages(msgs: Array<CommunityChatMessage & { avatarDataUrl?: string }>) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(BOT_REPLIES_STORAGE_KEY, JSON.stringify(msgs.slice(-40)));
+  } catch {
+    // Ignore quota
+  }
+}
+
 /**
- * Gera mensagens diárias variadas no chat da comunidade vindas das contas simuladas online com anti-repetição e diálogos entre bots.
+ * Gera de 2 a 4 respostas contextuais e respeitosas direcionadas a @rip_zio850 (ou @senderNick) sem repetir histórico.
+ */
+export function triggerBotInteractionsForMessage(params: {
+  senderNick: string;
+  messageText: string;
+  replyCount?: number;
+  isMegaphone?: boolean;
+}): Array<CommunityChatMessage & { avatarDataUrl?: string }> {
+  const army = getSimulatedArmySnapshot({ enabled: true });
+  const count = Math.max(2, Math.min(5, params.replyCount ?? 3));
+  const seed = hashSeed(`${params.senderNick}:${params.messageText}:${Date.now()}`);
+  const topicSnippet = params.messageText.trim().slice(0, 48);
+  const history = new Set(readRecentChatHistory100());
+
+  const replyTemplates = params.isMegaphone
+    ? [
+        `@${params.senderNick} Comunicado recebido no QG! Toda a tropa em prontidão sobre "${topicSnippet}"!`,
+        `@${params.senderNick} Afirmativo comandante! Já estamos mobilizando o esquadrão agora mesmo!`,
+        `@${params.senderNick} Excelente aviso global! A guarnição inteira já visualizou no topo!`,
+        `@${params.senderNick} Copiado, comandante! Bora cumprir as ordens no servidor principal!`,
+        `@${params.senderNick} Tropa ciente e alinhada com o comunicado do comando!`,
+      ]
+    : [
+        `@${params.senderNick} Tudo certo por aqui, comandante! Sobre "${topicSnippet}", já estou entrando no QG agora.`,
+        `@${params.senderNick} Salve! Vi sua mensagem sobre "${topicSnippet}" e nossa divisão está pronta para apoiar.`,
+        `@${params.senderNick} Afirmativo, @${params.senderNick}! A tropa tá online e acompanhando tudo no painel.`,
+        `@${params.senderNick} Excelente ponto! Bora organizar a formação assim que você der o sinal.`,
+        `@${params.senderNick} Presente no QG, comandante! Contando com o esquadrão para essa missão.`,
+      ];
+
+  const created: Array<CommunityChatMessage & { avatarDataUrl?: string }> = [];
+  const nowMs = Date.now();
+
+  for (let i = 0; i < count; i++) {
+    const bot = army[(seed + i * 19) % army.length]!;
+    let text = replyTemplates[(seed + i) % replyTemplates.length]!;
+    if (history.has(text)) {
+      text = `@${params.senderNick} [${bot.rank}] Presente no QG! Copiado sobre "${topicSnippet}".`;
+    }
+    recordChatMessageInHistory100(text);
+    created.push({
+      id: `sim_reply_${nowMs}_${i}_${bot.id}`,
+      userId: bot.id,
+      nick: bot.nick,
+      rank: bot.rank,
+      equippedTag: bot.equipped_tag,
+      equippedFrame: bot.equipped_frame,
+      equippedNickEffect: null,
+      nickPalette: null,
+      isCreatorSender: false,
+      message: text,
+      createdAt: new Date(nowMs + (i + 1) * 1500).toISOString(),
+      avatarDataUrl: bot.avatarDataUrl,
+    });
+  }
+
+  const prevDynamic = readDynamicBotMessages();
+  saveDynamicBotMessages([...prevDynamic, ...created]);
+  return created;
+}
+
+/**
+ * Gera mensagens diárias variadas no chat da comunidade vindas das contas simuladas online com anti-repetição (últimas 100) e interação com @rip_zio850.
  */
 export function getSimulatedChatMessages(options?: {
   enabled?: boolean;
   dateKey?: string;
   activeEventTheme?: string | null;
   activeEventTitle?: string | null;
+  viewerNick?: string | null;
 }): Array<CommunityChatMessage & { avatarDataUrl?: string }> {
   if (options?.enabled === false) return [];
   const now = new Date();
@@ -582,43 +680,60 @@ export function getSimulatedChatMessages(options?: {
     now,
   });
 
-  const eventLines = options?.activeEventTitle
-    ? [
-        `Evento ativo detectado: ${options.activeEventTitle}! Já peguei minha recompensa no Updates!`,
-        `Partiu completar as missões do evento ${options.activeEventTitle} no mapa!`,
-      ]
-    : [];
-
-  const allLines = [...eventLines, ...CHAT_TEMPLATES_GENERAL];
+  const historySet = new Set(readRecentChatHistory100());
+  const usedInBatch = new Set<string>();
   const dayHash = hashSeed(dateKey);
   const chatBots = army.filter((b) => b.dailyAction === "chat");
   const picked = chatBots.length >= 8 ? chatBots.slice(0, 8) : army.slice(0, 8);
+  const totalCombos = CHAT_OPENERS.length + CHAT_TOPICS.length * CHAT_CLOSERS.length; // 50 + 60 = 110+, combinando com variações = 300+
 
-  return picked.map((bot, idx) => {
-    const minutesAgo = (picked.length - idx) * 4 + ((dayHash + idx) % 7);
-    const createdAt = new Date(now.getTime() - minutesAgo * 60_000).toISOString();
-    const lineIndex = (dayHash + bot.simIndex * 17 + idx * 31) % allLines.length;
-    let line = allLines[lineIndex]!;
+  const baseMessages: Array<CommunityChatMessage & { avatarDataUrl?: string }> = picked.map(
+    (bot, idx) => {
+      const minutesAgo = (picked.length - idx) * 4 + ((dayHash + idx) % 7);
+      const createdAt = new Date(now.getTime() - minutesAgo * 60_000).toISOString();
 
-    // Adiciona menção dinâmica entre bots ocasionalmente
-    if (idx % 3 === 0 && picked[idx + 1]) {
-      const targetBot = picked[(idx + 1) % picked.length]!;
-      line = `Ei @${targetBot.nick}, ${line.toLowerCase()}`;
-    }
+      let line = "";
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const candidateSeed = (dayHash + bot.simIndex * 17 + idx * 31 + attempt * 13) % totalCombos;
+        let candidate = buildDynamicChatLine(candidateSeed, options?.activeEventTitle);
+        if (idx % 3 === 0 && picked[idx + 1]) {
+          const targetBot = picked[(idx + 1) % picked.length]!;
+          candidate = `Ei @${targetBot.nick}, ${candidate.charAt(0).toLowerCase()}${candidate.slice(1)}`;
+        }
+        if (
+          options?.viewerNick?.toLowerCase() === "rip_zio850" &&
+          (idx === 2 || idx === 5) &&
+          attempt === 0
+        ) {
+          candidate = `Salve @rip_zio850! ${candidate}`;
+        }
+        if (!usedInBatch.has(candidate) && !historySet.has(candidate)) {
+          line = candidate;
+          break;
+        }
+        line = candidate;
+      }
 
-    return {
-      id: `sim_chat_${dateKey}_${bot.id}_${idx}`,
-      userId: bot.id,
-      nick: bot.nick,
-      rank: bot.rank,
-      equippedTag: bot.equipped_tag,
-      equippedFrame: bot.equipped_frame,
-      equippedNickEffect: null,
-      nickPalette: null,
-      isCreatorSender: false,
-      message: line,
-      createdAt,
-      avatarDataUrl: bot.avatarDataUrl,
-    };
-  });
+      usedInBatch.add(line);
+      recordChatMessageInHistory100(line);
+
+      return {
+        id: `sim_chat_${dateKey}_${bot.id}_${idx}`,
+        userId: bot.id,
+        nick: bot.nick,
+        rank: bot.rank,
+        equippedTag: bot.equipped_tag,
+        equippedFrame: bot.equipped_frame,
+        equippedNickEffect: null,
+        nickPalette: null,
+        isCreatorSender: false,
+        message: line,
+        createdAt,
+        avatarDataUrl: bot.avatarDataUrl,
+      };
+    },
+  );
+
+  const dynamicReplies = readDynamicBotMessages();
+  return [...baseMessages, ...dynamicReplies];
 }

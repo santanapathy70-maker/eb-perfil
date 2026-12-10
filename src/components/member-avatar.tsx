@@ -1,8 +1,9 @@
-import type { CSSProperties } from "react";
+import { useState, useEffect, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
 
 import { avatarQuery } from "@/lib/queries";
+import { REAL_ROBLOX_AVATAR_SEED } from "@/lib/roblox-avatars-seed";
 import {
   CREATOR_PRISMATIC_FRAME_ID,
   CREATOR_PRISMATIC_NICK_ID,
@@ -24,7 +25,6 @@ import {
 } from "@/lib/studio";
 import { cn } from "@/lib/utils";
 import { reportHealError } from "@/lib/self-healing";
-import { BrandMark } from "@/components/brand";
 import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
 import { CREATOR_NICK, CREATOR_ROBLOX_ID, isCreatorAccount } from "@/lib/ranks";
 import type { CustomNickPalette } from "@/lib/app-types";
@@ -112,7 +112,12 @@ function PrismaticCrownIcon({ className }: { className?: string }) {
   );
 }
 
-/** Foto do boneco do Roblox com a moldura animada equipada (incluindo anéis prismáticos e molduras do Estúdio). */
+function deterministicPoolFallback(robloxId: number | null): string {
+  const idx = Math.abs(robloxId ?? 7) % REAL_ROBLOX_AVATAR_SEED.length;
+  return REAL_ROBLOX_AVATAR_SEED[idx]!;
+}
+
+/** Foto real do boneco 3D do Roblox com proteção anti-CORS (`/api/img-proxy`) e fallback instantâneo no `onError`. */
 export function MemberAvatar({
   robloxId,
   avatarDataUrl,
@@ -127,7 +132,15 @@ export function MemberAvatar({
   className?: string | undefined;
 }) {
   const { data: fetchedUrl } = useQuery(avatarQuery(avatarDataUrl ? null : robloxId));
-  const url = avatarDataUrl ?? fetchedUrl;
+  const primaryUrl = avatarDataUrl || fetchedUrl || deterministicPoolFallback(robloxId);
+  const [imgSrc, setImgSrc] = useState<string>(primaryUrl);
+  const [failStep, setFailStep] = useState<number>(0);
+
+  useEffect(() => {
+    setImgSrc(primaryUrl);
+    setFailStep(0);
+  }, [primaryUrl]);
+
   const isPrismatic = !studioFrameOverride && frame === CREATOR_PRISMATIC_FRAME_ID;
   const studioItem = studioFrameOverride ?? frameInfo(frame)?.studioItem ?? null;
   const safeFrameImage = studioItem ? sanitizeStudioImageUrl(studioItem.imageUrl) : null;
@@ -165,25 +178,25 @@ export function MemberAvatar({
         </>
       ) : null}
       <div className="relative z-10 grid size-full place-items-center overflow-hidden rounded-xl bg-background">
-        {url ? (
-          <img
-            src={url}
-            alt=""
-            className="size-full object-cover"
-            referrerPolicy="no-referrer"
-            onError={(e) => {
-              const img = e.currentTarget as HTMLImageElement;
-              if (!img.src.includes("userId=1")) {
-                img.src =
-                  "https://www.roblox.com/headshot-thumbnail/image?userId=1&width=150&height=150&format=png";
-              } else {
-                img.style.display = "none";
-              }
-            }}
-          />
-        ) : (
-          <BrandMark className="size-2/3" />
-        )}
+        <img
+          src={imgSrc}
+          alt="Avatar 3D Roblox"
+          className="size-full object-cover opacity-100"
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={() => {
+            if (failStep === 0 && !imgSrc.startsWith("/api/img-proxy")) {
+              setFailStep(1);
+              setImgSrc(`/api/img-proxy?url=${encodeURIComponent(primaryUrl)}`);
+            } else if (failStep <= 2) {
+              const altIdx =
+                (Math.abs(robloxId ?? 11) + failStep * 17 + 3) % REAL_ROBLOX_AVATAR_SEED.length;
+              const altUrl = REAL_ROBLOX_AVATAR_SEED[altIdx]!;
+              setFailStep((s) => s + 1);
+              setImgSrc(`/api/img-proxy?url=${encodeURIComponent(altUrl)}`);
+            }
+          }}
+        />
         {studioItem?.internalEffect && studioItem.internalEffect !== "none" ? (
           <StudioInternalEffectOverlay
             effect={studioItem.internalEffect}

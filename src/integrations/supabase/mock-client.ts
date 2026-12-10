@@ -256,7 +256,7 @@ function createInitialStore(): MockStore {
     {
       id: creatorId,
       nick: "rip_zio850",
-      war_name: "Creator Zio",
+      war_name: "rip_zio850",
       display_name: "rip_zio850",
       rank: "Creator",
       rank_since: iso(-30 * 86_400_000),

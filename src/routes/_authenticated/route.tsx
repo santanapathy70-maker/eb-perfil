@@ -24,6 +24,7 @@ import {
   Store,
   Target,
   Ticket,
+  Trophy,
   User,
   Users,
   X,
@@ -41,6 +42,7 @@ import { BrandMark } from "@/components/brand";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { CUSTOM_SYSTEM_ICONS } from "@/components/custom-system-view";
 import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
+import { NotificationsBellButton } from "@/components/notifications-bell";
 import { RouteError } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,6 +78,7 @@ export const Route = createFileRoute("/_authenticated")({
 
 const TABS = [
   { to: "/painel", label: "Painel", icon: LayoutDashboard },
+  { to: "/ranking", label: "Ranking", icon: Trophy },
   { to: "/missoes", label: "Missões", icon: Target },
   { to: "/operacoes", label: "Treinos & TAF", icon: Crosshair },
   { to: "/patentes", label: "Patentes", icon: ChevronsUp },
@@ -164,6 +167,15 @@ function SideShortcutLinks({
       >
         <Users className="size-4 shrink-0 text-primary" />
         <span>Militares</span>
+      </Link>
+      <Link
+        to="/ranking"
+        onClick={onNavigate}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+      >
+        <Trophy className="size-4 shrink-0 text-amber-400" />
+        <span>Ranking &amp; Pódio</span>
       </Link>
       <Link
         to="/perfil"
@@ -510,6 +522,13 @@ function AppLayout() {
               <Palette className="size-3.5" /> Construtor
             </Link>
           ) : null}
+          <Link
+            to="/ranking"
+            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-400/10 px-2.5 py-1.5 text-xs font-bold text-amber-300"
+            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+          >
+            <Trophy className="size-3.5 text-amber-400" /> Ranking
+          </Link>
           <button
             type="button"
             onClick={() => setQuickCodeOpen(true)}
@@ -518,6 +537,7 @@ function AppLayout() {
             <Ticket className="size-3.5" /> Códigos
           </button>
         </div>
+        <NotificationsBellButton />
       </header>
 
       <div className="md:grid md:grid-cols-[224px_minmax(0,1fr)] md:items-start md:gap-5 md:px-4 md:pt-4">
@@ -526,19 +546,22 @@ function AppLayout() {
           aria-label="Barra lateral de atalhos rápidos"
           className="hidden md:sticky md:top-4 md:block rounded-xl border border-border bg-card/95 p-3 shadow-sm"
         >
-          <div className="mb-3 flex items-center gap-2.5 border-b border-border pb-3">
-            <BrandMark className="size-8 shrink-0" />
-            <div className="min-w-0">
-              <p className="truncate font-display text-sm font-bold uppercase tracking-wider text-primary">
-                EB Perfil
-              </p>
-              <p className="flex items-center gap-1 truncate text-[0.7rem] text-muted-foreground">
-                <span className="truncate">@{me.profile.nick}</span>
-                {isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank) ? (
-                  <CreatorVerifiedBadge compact />
-                ) : null}
-              </p>
+          <div className="mb-3 flex items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <BrandMark className="size-8 shrink-0" />
+              <div className="min-w-0">
+                <p className="truncate font-display text-sm font-bold uppercase tracking-wider text-primary">
+                  EB Perfil
+                </p>
+                <p className="flex items-center gap-1 truncate text-[0.7rem] text-muted-foreground">
+                  <span className="truncate">@{me.profile.nick}</span>
+                  {isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank) ? (
+                    <CreatorVerifiedBadge compact />
+                  ) : null}
+                </p>
+              </div>
             </div>
+            <NotificationsBellButton className="size-9" />
           </div>
 
           <SideShortcutLinks

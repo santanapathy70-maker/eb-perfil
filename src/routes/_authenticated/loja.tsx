@@ -46,6 +46,7 @@ import {
   nickEffectInfo,
 } from "@/lib/shop";
 import { getStudioItem, type StudioItem } from "@/lib/studio";
+import { pushLiveNotification } from "@/lib/notifications";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
@@ -257,8 +258,19 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
     async (item: string) => {
       const { error } = await supabase.rpc("buy_item", { _item: item });
       if (error) throw actionError(error, "Não foi possível comprar o item.");
+      return item;
     },
-    { refresh: ["me", "shop"], success: () => "Item comprado e desbloqueado no perfil!" },
+    {
+      refresh: ["me", "shop"],
+      success: (itemId) => {
+        pushLiveNotification({
+          kind: "shop",
+          title: "🛍️ Compra na Loja de Moedas",
+          message: `Item "${itemId}" adquirido e desbloqueado no seu perfil!`,
+        });
+        return "Item comprado e desbloqueado no perfil!";
+      },
+    },
   );
   const equip = useAction(
     async ({ kind, item }: { kind: string; item: string | null }) => {
@@ -276,7 +288,17 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
   );
   const unlockSlot = useAction(
     () => rpcCall("unlock_slot_coins", {}, "Não foi possível desbloquear o slot."),
-    { refresh: ["me", "admin"], success: () => "🎉 Novo slot desbloqueado com sucesso!" },
+    {
+      refresh: ["me", "admin"],
+      success: () => {
+        pushLiveNotification({
+          kind: "promotion",
+          title: "🎖️ Novo Slot Desbloqueado!",
+          message: "Você desbloqueou um slot extra de patente na Loja.",
+        });
+        return "🎉 Novo slot desbloqueado com sucesso!";
+      },
+    },
   );
   const deleteShopItem = useAction(
     (id: string) =>
@@ -867,11 +889,20 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
 function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
   const buyLimited = useAction(
-    (id: string) =>
-      rpcCall("buy_limited_item", { _id: id }, "Não foi possível adquirir o item limitado."),
+    async (id: string) => {
+      await rpcCall("buy_limited_item", { _id: id }, "Não foi possível adquirir o item limitado.");
+      return id;
+    },
     {
       refresh: ["me", "shop", "promotions", "members", "admin"],
-      success: () => "🔥 Item Limitado adquirido e equipado permanentemente!",
+      success: (id) => {
+        pushLiveNotification({
+          kind: "shop",
+          title: "🔥 Item Limitado Adquirido!",
+          message: `Edição limitada "${id}" adicionada ao seu inventário.`,
+        });
+        return "🔥 Item Limitado adquirido e equipado permanentemente!";
+      },
     },
   );
   const deleteLimited = useAction(
@@ -1080,10 +1111,20 @@ const REWARD_TYPE_LABEL: Record<string, string> = {
 
 function EventShop({ me, shop }: { me: Me; shop: Shop }) {
   const buyEvent = useAction(
-    (id: string) => rpcCall("buy_event_item", { _id: id }, "Não foi possível comprar este item."),
+    async (id: string) => {
+      await rpcCall("buy_event_item", { _id: id }, "Não foi possível comprar este item.");
+      return id;
+    },
     {
       refresh: ["me", "shop", "promotions", "admin"],
-      success: () => "🎪 Item de Evento adquirido com sucesso!",
+      success: (id) => {
+        pushLiveNotification({
+          kind: "shop",
+          title: "🎪 Item de Evento Adquirido!",
+          message: `Você resgatou "${id}" na Loja de Eventos.`,
+        });
+        return "🎪 Item de Evento adquirido com sucesso!";
+      },
     },
   );
   const deleteEventItem = useAction(

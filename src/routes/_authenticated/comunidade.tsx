@@ -1,7 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { CalendarDays, Handshake, MapPin, MessageSquare, Plus, Send } from "lucide-react";
+import {
+  CalendarDays,
+  Coins,
+  Handshake,
+  MapPin,
+  MessageSquare,
+  Plus,
+  Send,
+  Zap,
+} from "lucide-react";
 
 import {
   communityChatQuery,
@@ -15,7 +24,17 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { useAction } from "@/hooks/use-action";
 import type { CustomNickPalette } from "@/lib/app-types";
-import { getSimulatedChatMessages } from "@/lib/simulated-army";
+import {
+  getSimulatedChatMessages,
+  recordChatMessageInHistory100,
+  triggerBotInteractionsForMessage,
+} from "@/lib/simulated-army";
+import { pushLiveNotification } from "@/lib/notifications";
+import {
+  hasClaimedFlashEvent,
+  markFlashEventClaimed,
+  useActiveFlashEvent,
+} from "@/lib/flash-events";
 import { hasCreatorPrismaticAccess, isCreatorExclusiveCosmetic } from "@/lib/shop";
 import { PageHeader } from "@/components/brand";
 import {
@@ -68,13 +87,16 @@ function ComunidadePage() {
   const { data: trades } = useSuspenseQuery(tradeOffersQuery);
   const { data: shop } = useSuspenseQuery(shopQuery);
   const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
+  const [simReplyNonce, setSimReplyNonce] = useState(0);
 
   const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
   const simChat = getSimulatedChatMessages({
     enabled: simEnabled,
     activeEventTheme: mapEvent.themeKey,
     activeEventTitle: mapEvent.eventTitle,
+    viewerNick: me.profile.nick,
   });
+  void simReplyNonce;
   const mergedChat = [...simChat, ...chat].sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
   );
@@ -94,7 +116,13 @@ function ComunidadePage() {
         </TabsList>
 
         <TabsContent value="chat" className="mt-4">
-          <CommunityChat messages={mergedChat} />
+          <CommunityChat
+            messages={mergedChat}
+            currentNick={me.profile.nick}
+            currentRobloxId={me.profile.roblox_id}
+            simEnabled={simEnabled}
+            onBotReplied={() => setSimReplyNonce((n) => n + 1)}
+          />
         </TabsContent>
 
         <TabsContent value="eventos" className="mt-4 space-y-4">
@@ -111,6 +139,10 @@ function ComunidadePage() {
 
 function CommunityChat({
   messages,
+  currentNick,
+  currentRobloxId,
+  simEnabled,
+  onBotReplied,
 }: {
   messages: Array<{
     id: string;
@@ -126,14 +158,88 @@ function CommunityChat({
     createdAt: string;
     avatarDataUrl?: string;
   }>;
+  currentNick: string;
+  currentRobloxId: number | null;
+  simEnabled: boolean;
+  onBotReplied: () => void;
 }) {
   const [text, setText] = useState("");
+  const flashEvent = useActiveFlashEvent();
+  const [claimedTick, setClaimedTick] = useState(0);
+  void claimedTick;
+
+  const claimFlashAction = useAction(
+    async (answer?: string) => {
+      if (!flashEvent) throw new Error("Nenhum evento relâmpago ativo.");
+      if (hasClaimedFlashEvent(flashEvent.id)) {
+        throw new Error("Você já resgatou este prêmio!");
+      }
+      if (
+        flashEvent.kind === "military_quiz" &&
+        flashEvent.correctOption &&
+        answer !== flashEvent.correctOption
+      ) {
+        throw new Error("Resposta incorreta! Tente outra opção.");
+      }
+      await rpcCall(
+        "post_community_chat",
+        {
+          _message:
+            flashEvent.kind === "coin_rain"
+              ? `🪙 Peguei +${flashEvent.rewardCoins} Emperor Coins na Chuva de Moedas!`
+              : `🎯 Acertei o Quiz Militar (${answer ?? ""}) e ganhei +${flashEvent.rewardCoins} Emperor Coins!`,
+        },
+        "Erro ao registrar prêmio.",
+      );
+      markFlashEventClaimed(flashEvent.id);
+      pushLiveNotification({
+        kind: "event",
+        title: "Prêmio de Evento Relâmpago!",
+        message: `Você recebeu +${flashEvent.rewardCoins} Emperor Coins em "${flashEvent.title}".`,
+        showToast: true,
+      });
+      setClaimedTick((t) => t + 1);
+      return flashEvent.rewardCoins;
+    },
+    {
+      refresh: ["community-chat", "me"],
+      success: (coins) => `⚡ +${coins} Emperor Coins resgatados no evento relâmpago!`,
+    },
+  );
+
   const post = useAction(
-    () => rpcCall("post_community_chat", { _message: text }, "Não foi possível enviar a mensagem."),
+    async () => {
+      const cleanMsg = text.trim();
+      await rpcCall(
+        "post_community_chat",
+        { _message: cleanMsg },
+        "Não foi possível enviar a mensagem.",
+      );
+      recordChatMessageInHistory100(cleanMsg);
+      return cleanMsg;
+    },
     {
       refresh: ["community-chat"],
-      success: () => {
+      success: (sentMessage) => {
         setText("");
+        if (simEnabled && sentMessage) {
+          const isCreatorSender =
+            currentRobloxId === 5858801016 || currentNick.trim().toLowerCase() === "rip_zio850";
+          const replies = triggerBotInteractionsForMessage({
+            senderNick: currentNick,
+            messageText: sentMessage,
+            replyCount: isCreatorSender ? 3 : 2,
+          });
+          if (replies.length > 0) {
+            pushLiveNotification({
+              kind: "mention",
+              title: `${replies.length} militares responderam @${currentNick}`,
+              message: `${replies[0]!.nick}: ${replies[0]!.message.slice(0, 90)}`,
+              showToast: true,
+            });
+            onBotReplied();
+          }
+        }
         return "Mensagem enviada!";
       },
     },
@@ -145,81 +251,132 @@ function CommunityChat({
   }
 
   return (
-    <section className="rounded-xl border border-border bg-card">
-      <div className="max-h-[52dvh] min-h-[260px] space-y-3 overflow-y-auto p-4">
-        {messages.length === 0 ? (
-          <EmptyState>Nenhuma mensagem ainda. Seja o primeiro a falar!</EmptyState>
-        ) : (
-          messages.map((m) => {
-            const senderIsCreator = hasCreatorPrismaticAccess(null, m.rank, m.nick);
-            const safeFrame =
-              m.equippedFrame && isCreatorExclusiveCosmetic(m.equippedFrame) && !senderIsCreator
-                ? null
-                : m.equippedFrame;
-            const safeTag =
-              m.equippedTag && isCreatorExclusiveCosmetic(m.equippedTag) && !senderIsCreator
-                ? null
-                : m.equippedTag;
-            const safeNickEffect =
-              m.equippedNickEffect &&
-              isCreatorExclusiveCosmetic(m.equippedNickEffect) &&
-              !senderIsCreator
-                ? null
-                : m.equippedNickEffect;
-            return (
-              <div
-                key={m.id}
-                className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3"
-              >
-                <MemberAvatar
-                  robloxId={null}
-                  avatarDataUrl={m.avatarDataUrl ?? null}
-                  frame={safeFrame}
-                  className="size-10"
-                />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-sm">
-                      <NickDisplay
-                        name={`@${m.nick}`}
-                        effectId={safeNickEffect}
-                        customPalette={m.nickPalette ?? null}
-                        allowCreatorPrismatic={Boolean(m.isCreatorSender || senderIsCreator)}
-                        showCreatorBadge={
-                          isCreatorIdentity(null, m.nick, m.rank) ||
-                          Boolean(m.isCreatorSender || senderIsCreator)
-                        }
-                      />
-                    </span>
-                    <span className="text-xs font-medium text-primary">{m.rank}</span>
-                    <TagBadge tag={safeTag} />
-                    <span className="ml-auto text-[0.68rem] text-muted-foreground">
-                      {formatDateTime(m.createdAt)}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-foreground break-words">{m.message}</p>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
+    <div className="space-y-3">
+      {flashEvent ? (
+        <section className="rounded-xl border-2 border-amber-400/70 bg-gradient-to-r from-amber-500/20 via-primary/15 to-amber-500/10 p-4 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="flex items-center gap-1.5 font-display text-base font-bold uppercase tracking-wide text-amber-300">
+                <Zap className="size-4 text-amber-400" />
+                {flashEvent.title}
+              </p>
+              <p className="mt-0.5 text-xs text-foreground">{flashEvent.prompt}</p>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/20 px-2.5 py-1 text-xs font-bold text-amber-200">
+              <Coins className="size-3.5" /> +{flashEvent.rewardCoins} Coins
+            </span>
+          </div>
 
-      <form
-        onSubmit={submit}
-        className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border p-3"
-      >
-        <Input
-          placeholder="Escreva no chat da comunidade EB Emperor..."
-          maxLength={400}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <Button type="submit" disabled={post.isPending || !text.trim()} className="btn-glow">
-          <Send /> Enviar
-        </Button>
-      </form>
-    </section>
+          {hasClaimedFlashEvent(flashEvent.id) ? (
+            <p className="mt-2.5 text-xs font-bold text-emerald-300">
+              ✅ Recompensa já resgatada por você neste evento relâmpago!
+            </p>
+          ) : flashEvent.kind === "military_quiz" && flashEvent.options?.length ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {flashEvent.options.map((opt) => (
+                <Button
+                  key={opt}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={claimFlashAction.isPending}
+                  onClick={() => claimFlashAction.mutate(opt)}
+                  className="border-amber-400/50 bg-background/70 text-xs font-bold hover:bg-amber-400/20"
+                >
+                  {opt}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              disabled={claimFlashAction.isPending}
+              onClick={() => claimFlashAction.mutate(undefined)}
+              className="btn-glow mt-3 font-bold"
+            >
+              <Coins className="size-4 mr-1.5" /> Resgatar Chuva de Moedas Agora
+            </Button>
+          )}
+        </section>
+      ) : null}
+
+      <section className="rounded-xl border border-border bg-card">
+        <div className="max-h-[52dvh] min-h-[260px] space-y-3 overflow-y-auto p-4">
+          {messages.length === 0 ? (
+            <EmptyState>Nenhuma mensagem ainda. Seja o primeiro a falar!</EmptyState>
+          ) : (
+            messages.map((m) => {
+              const senderIsCreator = hasCreatorPrismaticAccess(null, m.rank, m.nick);
+              const safeFrame =
+                m.equippedFrame && isCreatorExclusiveCosmetic(m.equippedFrame) && !senderIsCreator
+                  ? null
+                  : m.equippedFrame;
+              const safeTag =
+                m.equippedTag && isCreatorExclusiveCosmetic(m.equippedTag) && !senderIsCreator
+                  ? null
+                  : m.equippedTag;
+              const safeNickEffect =
+                m.equippedNickEffect &&
+                isCreatorExclusiveCosmetic(m.equippedNickEffect) &&
+                !senderIsCreator
+                  ? null
+                  : m.equippedNickEffect;
+              return (
+                <div
+                  key={m.id}
+                  className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3"
+                >
+                  <MemberAvatar
+                    robloxId={null}
+                    avatarDataUrl={m.avatarDataUrl ?? null}
+                    frame={safeFrame}
+                    className="size-10"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-sm">
+                        <NickDisplay
+                          name={`@${m.nick}`}
+                          effectId={safeNickEffect}
+                          customPalette={m.nickPalette ?? null}
+                          allowCreatorPrismatic={Boolean(m.isCreatorSender || senderIsCreator)}
+                          showCreatorBadge={
+                            isCreatorIdentity(null, m.nick, m.rank) ||
+                            Boolean(m.isCreatorSender || senderIsCreator)
+                          }
+                        />
+                      </span>
+                      <span className="text-xs font-medium text-primary">{m.rank}</span>
+                      <TagBadge tag={safeTag} />
+                      <span className="ml-auto text-[0.68rem] text-muted-foreground">
+                        {formatDateTime(m.createdAt)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm text-foreground break-words">{m.message}</p>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <form
+          onSubmit={submit}
+          className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border p-3"
+        >
+          <Input
+            placeholder="Escreva no chat da comunidade EB Emperor..."
+            maxLength={400}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Button type="submit" disabled={post.isPending || !text.trim()} className="btn-glow">
+            <Send /> Enviar
+          </Button>
+        </form>
+      </section>
+    </div>
   );
 }
 
