@@ -1,9 +1,23 @@
-import { useState, useEffect, type CSSProperties, type ReactNode } from "react";
+import {
+  useState,
+  useEffect,
+  useId,
+  useCallback,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
 
 import { avatarQuery } from "@/lib/queries";
+import {
+  isBannedAvatarUrl,
+  markStarterAvatarUrlBanned,
+  normalizeCanonicalAvatarUrl,
+} from "@/lib/roblox-avatar-filter";
 import { REAL_ROBLOX_AVATAR_SEED } from "@/lib/roblox-avatars-seed";
+import { pickUnusedApprovedAvatarUrl, subscribeApprovedAvatarPool } from "@/lib/simulated-army";
 import {
   CREATOR_PRISMATIC_FRAME_ID,
   CREATOR_PRISMATIC_NICK_ID,
@@ -114,13 +128,48 @@ function PrismaticCrownIcon({ className }: { className?: string }) {
   );
 }
 
-function deterministicPoolFallback(robloxId: number | null, uniqueSeed = 0): string {
-  const base = Math.abs(robloxId ?? uniqueSeed * 13 + 7);
-  const idx = base % REAL_ROBLOX_AVATAR_SEED.length;
-  return REAL_ROBLOX_AVATAR_SEED[idx]!;
+/** Registro global do Watchdog em tempo real para impedir fotos repetidas ou iniciantes na tela. */
+const activeRenderedAvatars = new Map<string, { canonicalUrl: string; ownerKey: string }>();
+
+export function resetAvatarWatchdogForTest(): void {
+  activeRenderedAvatars.clear();
 }
 
-/** Foto real do boneco 3D do Roblox com proteção anti-CORS (`/api/img-proxy`) e fallback instantâneo único no `onError`. */
+function collectUsedByOtherOwners(instanceId: string, ownerKey: string): Set<string> {
+  const used = new Set<string>();
+  for (const [otherId, entry] of activeRenderedAvatars.entries()) {
+    if (otherId !== instanceId && entry.ownerKey !== ownerKey && entry.canonicalUrl) {
+      used.add(entry.canonicalUrl);
+    }
+  }
+  return used;
+}
+
+function deterministicPoolFallback(
+  robloxId: number | null,
+  uniqueSeed = 0,
+  excludedUrls: ReadonlySet<string> = new Set(),
+): string {
+  const base = Math.abs((robloxId ?? 0) + uniqueSeed * 31 + 7);
+  return pickUnusedApprovedAvatarUrl(base, excludedUrls);
+}
+
+function sanitizeOrReplaceCandidate(
+  candidate: string | null | undefined,
+  robloxId: number | null,
+  uniqueSeed: number,
+  excludedUrls: ReadonlySet<string>,
+): string {
+  if (candidate && !isBannedAvatarUrl(candidate)) {
+    const canonical = normalizeCanonicalAvatarUrl(candidate);
+    if (!excludedUrls.has(canonical)) {
+      return candidate;
+    }
+  }
+  return deterministicPoolFallback(robloxId, uniqueSeed, excludedUrls);
+}
+
+/** Foto real do boneco 3D do Roblox com Watchdog em tempo real (zero iniciantes, zero duplicatas) e proteção anti-CORS (`/api/img-proxy`). */
 export function MemberAvatar({
   robloxId,
   avatarDataUrl,
@@ -136,15 +185,108 @@ export function MemberAvatar({
   uniqueSeed?: number | undefined;
   className?: string | undefined;
 }) {
-  const { data: fetchedUrl } = useQuery(avatarQuery(avatarDataUrl ? null : robloxId));
-  const primaryUrl = avatarDataUrl || fetchedUrl || deterministicPoolFallback(robloxId, uniqueSeed);
-  const [imgSrc, setImgSrc] = useState<string>(primaryUrl);
-  const [failStep, setFailStep] = useState<number>(0);
+  const instanceId = useId();
+  const ownerKey = robloxId ? `rbx:${robloxId}` : `inst:${instanceId}`;
+  const validInputProp = avatarDataUrl && !isBannedAvatarUrl(avatarDataUrl) ? avatarDataUrl : null;
+  const { data: fetchedUrl } = useQuery(avatarQuery(validInputProp ? null : robloxId));
+  const [poolVersion, setPoolVersion] = useState(0);
 
   useEffect(() => {
-    setImgSrc(primaryUrl);
-    setFailStep(0);
-  }, [primaryUrl]);
+    return subscribeApprovedAvatarPool(() => {
+      setPoolVersion((v) => v + 1);
+    });
+  }, []);
+
+  const seedHash = Math.abs((robloxId ?? 0) + uniqueSeed * 31 + 7);
+
+  const computeCleanUrl = useCallback(
+    (preferUrl?: string | null) => {
+      const usedByOthers = collectUsedByOtherOwners(instanceId, ownerKey);
+      const rawCandidate =
+        preferUrl ??
+        validInputProp ??
+        (fetchedUrl && !isBannedAvatarUrl(fetchedUrl) ? fetchedUrl : null);
+      return sanitizeOrReplaceCandidate(rawCandidate, robloxId, uniqueSeed, usedByOthers);
+    },
+    [instanceId, ownerKey, validInputProp, fetchedUrl, robloxId, uniqueSeed],
+  );
+
+  const primaryUrl = computeCleanUrl();
+  const [imgSrc, setImgSrc] = useState<string>(primaryUrl);
+  const [failStep, setFailStep] = useState<number>(0);
+  const propKey = `${ownerKey}|${validInputProp ?? ""}|${fetchedUrl ?? ""}`;
+  const prevPropKeyRef = useRef(propKey);
+
+  // Watchdog em tempo real: intercepta qualquer URL iniciante, banida, duplicada ou pool recém-atualizado
+  useEffect(() => {
+    void poolVersion;
+    const propsChanged = prevPropKeyRef.current !== propKey;
+    if (propsChanged) {
+      prevPropKeyRef.current = propKey;
+    }
+
+    const usedByOthers = collectUsedByOtherOwners(instanceId, ownerKey);
+    const activeSrc = propsChanged ? primaryUrl : imgSrc;
+    const currentCanonical = normalizeCanonicalAvatarUrl(activeSrc);
+    const needsSwap =
+      propsChanged ||
+      isBannedAvatarUrl(activeSrc) ||
+      usedByOthers.has(currentCanonical) ||
+      (failStep === 0 && activeSrc !== primaryUrl);
+
+    const nextSrc = needsSwap
+      ? computeCleanUrl(failStep === 0 || propsChanged ? primaryUrl : null)
+      : activeSrc;
+    const nextCanonical = normalizeCanonicalAvatarUrl(nextSrc);
+
+    activeRenderedAvatars.set(instanceId, {
+      canonicalUrl: nextCanonical,
+      ownerKey,
+    });
+
+    if (propsChanged && failStep !== 0) {
+      setFailStep(0);
+    }
+    if (nextSrc !== imgSrc) {
+      setImgSrc(nextSrc);
+    }
+
+    return () => {
+      activeRenderedAvatars.delete(instanceId);
+    };
+  }, [instanceId, ownerKey, propKey, primaryUrl, imgSrc, failStep, poolVersion, computeCleanUrl]);
+
+  const handleWatchdogReplace = useCallback(
+    (brokenUrl?: string | null) => {
+      const nextStep = failStep + 1;
+      const usedByOthers = collectUsedByOtherOwners(instanceId, ownerKey);
+      const currentCanonical = normalizeCanonicalAvatarUrl(brokenUrl || imgSrc);
+
+      if (failStep === 0 && !imgSrc.startsWith("/api/img-proxy") && !isBannedAvatarUrl(imgSrc)) {
+        setFailStep(1);
+        setImgSrc(`/api/img-proxy?url=${encodeURIComponent(primaryUrl)}&idx=${seedHash}`);
+        return;
+      }
+
+      if (currentCanonical) {
+        usedByOthers.add(currentCanonical);
+        if (isBannedAvatarUrl(brokenUrl || imgSrc)) {
+          markStarterAvatarUrlBanned(currentCanonical);
+        }
+      }
+
+      const altUrl = pickUnusedApprovedAvatarUrl(seedHash + nextStep * 37 + 11, usedByOthers);
+      const altIdx =
+        Math.abs(seedHash + nextStep * 37 + 11) % Math.max(1, REAL_ROBLOX_AVATAR_SEED.length);
+      activeRenderedAvatars.set(instanceId, {
+        canonicalUrl: normalizeCanonicalAvatarUrl(altUrl),
+        ownerKey,
+      });
+      setFailStep(nextStep);
+      setImgSrc(`/api/img-proxy?url=${encodeURIComponent(altUrl)}&idx=${altIdx}`);
+    },
+    [failStep, imgSrc, instanceId, ownerKey, primaryUrl, seedHash],
+  );
 
   const isPrismatic = !studioFrameOverride && frame === CREATOR_PRISMATIC_FRAME_ID;
   const studioItem = studioFrameOverride ?? frameInfo(frame)?.studioItem ?? null;
@@ -152,7 +294,6 @@ export function MemberAvatar({
   const studioBorder = studioItem
     ? resolveStudioColor(studioItem.borderColor, studioItem.borderCustomHex)
     : null;
-  const seedHash = Math.abs((robloxId ?? 0) + uniqueSeed * 31 + 7);
   const swingActive = studioItem ? hasSwingOscillate(studioItem) : false;
   const sandevistanActive = studioItem ? hasSandevistanLayer(studioItem) : false;
   const studioVars = studioItem ? buildStudioVisualVars(studioItem) : undefined;
@@ -200,15 +341,18 @@ export function MemberAvatar({
           className="size-full object-cover opacity-100"
           referrerPolicy="no-referrer"
           loading="lazy"
+          onLoad={(e) => {
+            const el = e.currentTarget;
+            if (
+              (el.naturalWidth > 0 && el.naturalWidth <= 1) ||
+              isBannedAvatarUrl(el.currentSrc || imgSrc)
+            ) {
+              handleWatchdogReplace(el.currentSrc || imgSrc);
+            }
+          }}
           onError={() => {
-            if (failStep === 0 && !imgSrc.startsWith("/api/img-proxy")) {
-              setFailStep(1);
-              setImgSrc(`/api/img-proxy?url=${encodeURIComponent(primaryUrl)}&idx=${seedHash}`);
-            } else if (failStep <= 3) {
-              const altIdx = (seedHash + failStep * 37 + 11) % REAL_ROBLOX_AVATAR_SEED.length;
-              const altUrl = REAL_ROBLOX_AVATAR_SEED[altIdx]!;
-              setFailStep((s) => s + 1);
-              setImgSrc(`/api/img-proxy?url=${encodeURIComponent(altUrl)}&idx=${altIdx}`);
+            if (failStep <= 4) {
+              handleWatchdogReplace(imgSrc);
             }
           }}
         />

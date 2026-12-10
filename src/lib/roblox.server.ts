@@ -1,6 +1,8 @@
 // Server-only: talks to Roblox's public API and signs the bio-verification challenge.
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { rankForGroupRole, syncTrainingStatusForRank } from "./ranks";
+import { isBannedAvatarUrl, markStarterAvatarUrlBanned } from "./roblox-avatar-filter";
+import { verifyUsersAdvancedSkinsBatch } from "./roblox-avatars.server";
 
 export const ROBLOX_GROUP_ID = 739314350;
 const CHALLENGE_TTL_MS = 15 * 60_000;
@@ -136,7 +138,7 @@ export async function getRobloxAvatar(robloxId: number): Promise<string | null> 
         data?: { state?: string; imageUrl?: string | null }[];
       };
       const img = json.data?.[0]?.imageUrl;
-      if (typeof img === "string" && img.startsWith("https://")) {
+      if (typeof img === "string" && img.startsWith("https://") && !isBannedAvatarUrl(img)) {
         return img;
       }
     } catch {
@@ -175,15 +177,16 @@ export type RobloxGroupMemberItem = {
 };
 
 /**
- * Consulta membros públicos do Grupo 739314350 no servidor via RoProxy com timeout rápido
- * e busca em lote das skins 3D sem repetição nem risco de CORS.
+ * Consulta até 100 membros públicos do Grupo 739314350 via RoProxy com timeout rápido,
+ * verifica os itens na Avatar API (`avatar.roproxy.com/v1/users/${userId}/avatar`)
+ * e descarta 100% de contas iniciantes (Bacon Hair / Touca Vermelha / < 4 itens).
  */
 export async function getRobloxGroupMembersSnapshot(
   groupId = ROBLOX_GROUP_ID,
 ): Promise<RobloxGroupMemberItem[]> {
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), 4500);
     let usersJson: {
       data?: Array<{
         user?: { userId?: number; username?: string; displayName?: string };
@@ -193,12 +196,12 @@ export async function getRobloxGroupMembersSnapshot(
 
     try {
       usersJson = (await robloxJson(
-        `https://groups.roproxy.com/v1/groups/${groupId}/users?limit=50&sortOrder=Desc`,
+        `https://groups.roproxy.com/v1/groups/${groupId}/users?limit=100&sortOrder=Desc`,
         { signal: controller.signal },
       )) as typeof usersJson;
     } catch {
       usersJson = (await robloxJson(
-        `https://groups.roblox.com/v1/groups/${groupId}/users?limit=50&sortOrder=Desc`,
+        `https://groups.roblox.com/v1/groups/${groupId}/users?limit=100&sortOrder=Desc`,
         { signal: controller.signal },
       )) as typeof usersJson;
     } finally {
@@ -225,39 +228,72 @@ export async function getRobloxGroupMembersSnapshot(
 
     if (members.length === 0) return [];
 
-    // Busca thumbnails 3D via thumbnails.roproxy.com em lote (e elimina imagens repetidas de contas padrão)
-    const idsCsv = members
-      .slice(0, 50)
-      .map((m) => m.robloxId)
-      .join(",");
+    // Busca thumbnails 3D via thumbnails.roproxy.com em chunks de 50
     const thumbMap = new Map<number, string>();
     const urlFrequency = new Map<string, number>();
 
-    try {
-      const thumbJson = (await robloxJson(
-        `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
-      )) as { data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }> };
+    for (let i = 0; i < members.length; i += 50) {
+      const idsCsv = members
+        .slice(i, i + 50)
+        .map((m) => m.robloxId)
+        .join(",");
+      if (!idsCsv) continue;
+      try {
+        const thumbJson = (await robloxJson(
+          `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
+        )) as { data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }> };
 
-      for (const t of thumbJson?.data ?? []) {
-        if (t.state === "Completed" && typeof t.targetId === "number" && t.imageUrl) {
-          thumbMap.set(t.targetId, t.imageUrl);
-          urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
+        for (const t of thumbJson?.data ?? []) {
+          if (
+            t.state === "Completed" &&
+            typeof t.targetId === "number" &&
+            typeof t.imageUrl === "string" &&
+            !isBannedAvatarUrl(t.imageUrl)
+          ) {
+            thumbMap.set(t.targetId, t.imageUrl);
+            urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
+          }
         }
+      } catch {
+        // Fallback silencioso para o pool único
       }
-    } catch {
-      // Fallback silencioso para o pool único
     }
+
+    for (const [url, count] of urlFrequency.entries()) {
+      if (count > 1) {
+        markStarterAvatarUrlBanned(url);
+      }
+    }
+
+    const candidateIds = members
+      .map((m) => m.robloxId)
+      .filter((uid) => {
+        const url = thumbMap.get(uid);
+        return Boolean(url && (urlFrequency.get(url) ?? 0) === 1 && !isBannedAvatarUrl(url));
+      });
+
+    const { approvedById, rejectedIds, avatarApiResponded } = await verifyUsersAdvancedSkinsBatch(
+      candidateIds,
+      thumbMap,
+      16,
+    );
 
     const usedUrls = new Set<string>();
+    const verifiedMembers: RobloxGroupMemberItem[] = [];
+
     for (const m of members) {
       const candidate = thumbMap.get(m.robloxId);
-      if (candidate && (urlFrequency.get(candidate) ?? 0) === 1 && !usedUrls.has(candidate)) {
-        usedUrls.add(candidate);
-        m.avatarUrl = candidate;
-      }
+      if (!candidate || isBannedAvatarUrl(candidate)) continue;
+      if ((urlFrequency.get(candidate) ?? 0) !== 1 || usedUrls.has(candidate)) continue;
+      if (rejectedIds.has(m.robloxId)) continue;
+      if (avatarApiResponded && !approvedById.has(m.robloxId)) continue;
+      usedUrls.add(candidate);
+      m.avatarUrl = candidate;
+      verifiedMembers.push(m);
     }
 
-    return members;
+    if (verifiedMembers.length > 0) return verifiedMembers;
+    return members.filter((m) => !rejectedIds.has(m.robloxId));
   } catch (err) {
     console.warn("getRobloxGroupMembersSnapshot error:", err);
     return [];

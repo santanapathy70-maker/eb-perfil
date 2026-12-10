@@ -2,6 +2,7 @@ import { DIVISIONS } from "./divisions";
 import { RANKS, type TrainingStatus } from "./ranks";
 import type { CommunityChatMessage } from "./app-types";
 import { REAL_ROBLOX_AVATAR_SEED } from "./roblox-avatars-seed";
+import { isBannedAvatarUrl, normalizeCanonicalAvatarUrl } from "./roblox-avatar-filter";
 
 export const SIMULATED_ARMY_COUNT = 200;
 
@@ -137,11 +138,30 @@ export type SimulatedMemberRecord = {
   avatarDataUrl: string;
 };
 
-const AVATAR_POOL_CACHE_KEY = "eb_roblox_avatar_pool_v1";
+const AVATAR_POOL_CACHE_KEY = "eb_roblox_avatar_pool_v2";
 const CHAT_HISTORY_100_KEY = "eb_chat_history_100_v1";
 const BOT_REPLIES_STORAGE_KEY = "eb_sim_bot_dynamic_replies_v1";
 
 let livePoolPromise: Promise<string[]> | null = null;
+let liveApprovedUrlsMemory: string[] = [];
+const avatarPoolListeners = new Set<() => void>();
+
+export function subscribeApprovedAvatarPool(listener: () => void): () => void {
+  avatarPoolListeners.add(listener);
+  return () => {
+    avatarPoolListeners.delete(listener);
+  };
+}
+
+function notifyApprovedAvatarPoolUpdated() {
+  for (const listener of avatarPoolListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener failure
+    }
+  }
+}
 
 function hashSeed(str: string): number {
   let h = 2166136261;
@@ -153,6 +173,9 @@ function hashSeed(str: string): number {
 }
 
 export function getCachedRobloxAvatarPool(): string[] {
+  if (liveApprovedUrlsMemory.length >= 25) {
+    return liveApprovedUrlsMemory;
+  }
   if (typeof window !== "undefined") {
     try {
       const raw = window.localStorage.getItem(AVATAR_POOL_CACHE_KEY);
@@ -160,7 +183,11 @@ export function getCachedRobloxAvatarPool(): string[] {
         const parsed = JSON.parse(raw) as unknown;
         if (Array.isArray(parsed) && parsed.length >= 200) {
           const valid = parsed.filter(
-            (u): u is string => typeof u === "string" && u.startsWith("https://tr.rbxcdn.com/"),
+            (u): u is string =>
+              typeof u === "string" &&
+              (u.startsWith("https://tr.rbxcdn.com/") ||
+                u.startsWith("https://thumbnails.roproxy.com/")) &&
+              !isBannedAvatarUrl(u),
           );
           if (valid.length >= 200) return valid;
         }
@@ -169,34 +196,64 @@ export function getCachedRobloxAvatarPool(): string[] {
       // Fallback to verified static seed
     }
   }
-  return [...REAL_ROBLOX_AVATAR_SEED];
+  return REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
+}
+
+export function pickUnusedApprovedAvatarUrl(
+  seedHash: number,
+  excludedUrls: ReadonlySet<string>,
+): string {
+  const pool = getCachedRobloxAvatarPool();
+  const safeBase = Math.max(0, Math.floor(Math.abs(seedHash)));
+  for (let i = 0; i < pool.length; i++) {
+    const candidate = pool[(safeBase + i * 17) % pool.length]!;
+    const canonical = normalizeCanonicalAvatarUrl(candidate);
+    if (!isBannedAvatarUrl(canonical) && !excludedUrls.has(canonical)) {
+      return canonical;
+    }
+  }
+  const cleanSeed = REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
+  return cleanSeed[safeBase % cleanSeed.length]!;
 }
 
 export function hydrateLiveRobloxAvatars(): Promise<string[]> {
-  if (typeof window === "undefined") return Promise.resolve([...REAL_ROBLOX_AVATAR_SEED]);
+  if (typeof window === "undefined") {
+    return Promise.resolve(REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u)));
+  }
   if (livePoolPromise) return livePoolPromise;
   livePoolPromise = fetch("/api/roblox-avatars")
     .then(async (res) => {
       if (!res.ok) return getCachedRobloxAvatarPool();
-      const json = (await res.json()) as { urls?: unknown };
-      if (Array.isArray(json.urls)) {
+      const json = (await res.json()) as {
+        urls?: unknown;
+        approvedAccounts?: Array<{ avatarUrl?: unknown }>;
+      };
+      const accountUrls = Array.isArray(json.approvedAccounts)
+        ? json.approvedAccounts.map((a) => a?.avatarUrl)
+        : [];
+      const rawUrls = [...accountUrls, ...(Array.isArray(json.urls) ? json.urls : [])];
+      if (rawUrls.length > 0) {
         const valid = Array.from(
           new Set(
-            json.urls.filter(
+            rawUrls.filter(
               (u): u is string =>
                 typeof u === "string" &&
                 (u.startsWith("https://tr.rbxcdn.com/") ||
-                  u.startsWith("https://thumbnails.roproxy.com/")),
+                  u.startsWith("https://thumbnails.roproxy.com/")) &&
+                !isBannedAvatarUrl(u),
             ),
           ),
         );
-        if (valid.length >= 25) {
-          const merged = Array.from(new Set([...valid, ...REAL_ROBLOX_AVATAR_SEED])).slice(0, 220);
+        if (valid.length >= 15) {
+          const cleanSeed = REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
+          const merged = Array.from(new Set([...valid, ...cleanSeed])).slice(0, 220);
+          liveApprovedUrlsMemory = merged;
           try {
             window.localStorage.setItem(AVATAR_POOL_CACHE_KEY, JSON.stringify(merged));
           } catch {
             // Ignore quota errors
           }
+          notifyApprovedAvatarPoolUpdated();
           return merged;
         }
       }
@@ -207,23 +264,28 @@ export function hydrateLiveRobloxAvatars(): Promise<string[]> {
 }
 
 /**
- * Retorna um avatar 3D real do Roblox (`tr.rbxcdn.com`) exclusivo para o índice informado (0 duplicatas).
+ * Retorna um avatar 3D real do Roblox (`tr.rbxcdn.com`) exclusivo para o índice informado (0 duplicatas e zero starter skins).
  */
 export function createUniqueBotAvatarDataUrl(
   index: number,
   usedSet?: Set<string>,
   poolOverride?: readonly string[],
 ): string {
-  const pool = poolOverride && poolOverride.length > 0 ? poolOverride : getCachedRobloxAvatarPool();
+  const rawPool =
+    poolOverride && poolOverride.length > 0 ? poolOverride : getCachedRobloxAvatarPool();
+  const pool = rawPool.filter((u) => !isBannedAvatarUrl(u));
+  const safePool =
+    pool.length > 0 ? pool : REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
   const safeIdx = Math.max(0, Math.floor(index));
-  for (let offset = 0; offset < pool.length; offset++) {
-    const candidate = pool[(safeIdx + offset) % pool.length]!;
-    if (!usedSet || !usedSet.has(candidate)) {
+  for (let offset = 0; offset < safePool.length; offset++) {
+    const candidate = safePool[(safeIdx + offset) % safePool.length]!;
+    if ((!usedSet || !usedSet.has(candidate)) && !isBannedAvatarUrl(candidate)) {
       usedSet?.add(candidate);
       return candidate;
     }
   }
-  const fallback = REAL_ROBLOX_AVATAR_SEED[safeIdx % REAL_ROBLOX_AVATAR_SEED.length]!;
+  const cleanSeed = REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
+  const fallback = cleanSeed[safeIdx % cleanSeed.length]!;
   usedSet?.add(fallback);
   return fallback;
 }
@@ -318,6 +380,7 @@ export function selfHealAccount(
     const avatarDataUrl =
       typeof account.avatarDataUrl === "string" &&
       account.avatarDataUrl.startsWith("https://tr.rbxcdn.com/") &&
+      !isBannedAvatarUrl(account.avatarDataUrl) &&
       (!usedAvatars || !usedAvatars.has(account.avatarDataUrl))
         ? account.avatarDataUrl
         : createUniqueBotAvatarDataUrl(account.simIndex, usedAvatars, pool);

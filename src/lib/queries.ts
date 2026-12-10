@@ -45,6 +45,7 @@ import {
 } from "@/lib/map-events";
 import { readSavedAccounts } from "@/lib/auth-storage";
 import { reportHealError } from "@/lib/self-healing";
+import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 
 export async function rpcCall<T = unknown>(
   fn: string,
@@ -585,7 +586,11 @@ export const globalAnnouncementsQuery = queryOptions({
 export const avatarQuery = (robloxId: number | null) =>
   queryOptions({
     queryKey: ["avatar", robloxId],
-    queryFn: () => (robloxId ? getAvatarUrl({ data: { robloxId } }) : null),
+    queryFn: async () => {
+      if (!robloxId) return null;
+      const url = await getAvatarUrl({ data: { robloxId } });
+      return url && !isBannedAvatarUrl(url) ? url : null;
+    },
     staleTime: 3_600_000,
   });
 

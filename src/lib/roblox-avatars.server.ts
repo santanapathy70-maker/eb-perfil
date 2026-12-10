@@ -1,4 +1,10 @@
 import { REAL_ROBLOX_AVATAR_SEED } from "./roblox-avatars-seed";
+import {
+  evaluateRobloxAvatarQuality,
+  isBannedAvatarUrl,
+  markStarterAvatarUrlBanned,
+  type RobloxAvatarDetailsInput,
+} from "./roblox-avatar-filter";
 
 const PRIMARY_EB_GROUP_ID = 739314350;
 
@@ -25,15 +31,31 @@ export type RoProxyGroupMemberAvatar = {
   displayName: string;
   roleName: string;
   avatarUrl: string;
+  itemCount?: number;
+  styleTag?: "military" | "anime" | "advanced";
+};
+
+export type ApprovedRobloxAvatarAccount = {
+  userId: number;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  itemCount: number;
+  styleTag: "military" | "anime" | "advanced";
 };
 
 let cachedPool: {
   urls: string[];
   groupMembers: RoProxyGroupMemberAvatar[];
+  approvedAccounts: ApprovedRobloxAvatarAccount[];
   source: string;
   updatedAt: string;
   expiresAt: number;
 } | null = null;
+
+export function clearLiveRobloxAvatarsCacheForTest(): void {
+  cachedPool = null;
+}
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -131,10 +153,17 @@ type RawGroupUserRow = {
   };
 };
 
+type RawGroupMemberCandidate = {
+  userId: number;
+  username: string;
+  displayName: string;
+  roleName: string;
+};
+
 async function fetchRoProxyGroupUsers(
   groupId: number,
   limit: number,
-): Promise<Array<{ userId: number; username: string; displayName: string; roleName: string }>> {
+): Promise<RawGroupMemberCandidate[]> {
   const roproxyUrl = `https://groups.roproxy.com/v1/groups/${groupId}/users?limit=${limit}&sortOrder=Desc`;
   const directUrl = `https://groups.roblox.com/v1/groups/${groupId}/users?limit=${limit}&sortOrder=Desc`;
 
@@ -142,8 +171,7 @@ async function fetchRoProxyGroupUsers(
     (await fetchJsonWithTimeout<{ data?: RawGroupUserRow[] }>(roproxyUrl)) ??
     (await fetchJsonWithTimeout<{ data?: RawGroupUserRow[] }>(directUrl));
 
-  const out: Array<{ userId: number; username: string; displayName: string; roleName: string }> =
-    [];
+  const out: RawGroupMemberCandidate[] = [];
   for (const row of json?.data ?? []) {
     const uid = row.user?.userId;
     if (typeof uid !== "number" || uid <= 0 || EXCLUDED_USER_IDS.has(uid)) continue;
@@ -193,7 +221,8 @@ async function fetchRoProxyThumbnailsMap(
         typeof item.targetId === "number" &&
         typeof item.imageUrl === "string" &&
         (item.imageUrl.startsWith("https://tr.rbxcdn.com/") ||
-          item.imageUrl.startsWith("https://thumbnails.roproxy.com/"))
+          item.imageUrl.startsWith("https://thumbnails.roproxy.com/")) &&
+        !isBannedAvatarUrl(item.imageUrl)
       ) {
         result.set(item.targetId, item.imageUrl);
       }
@@ -202,9 +231,72 @@ async function fetchRoProxyThumbnailsMap(
   return result;
 }
 
+/**
+ * Consulta a Avatar API (`avatar.roproxy.com/v1/users/${userId}/avatar`) para validar itens reais equipados.
+ */
+export async function fetchRobloxAvatarDetails(
+  userId: number,
+): Promise<RobloxAvatarDetailsInput | null> {
+  if (!Number.isFinite(userId) || userId <= 0) return null;
+  const roproxyUrl = `https://avatar.roproxy.com/v1/users/${userId}/avatar`;
+  const directUrl = `https://avatar.roblox.com/v1/users/${userId}/avatar`;
+  return (
+    (await fetchJsonWithTimeout<RobloxAvatarDetailsInput>(roproxyUrl, undefined, 2600)) ??
+    (await fetchJsonWithTimeout<RobloxAvatarDetailsInput>(directUrl, undefined, 2600))
+  );
+}
+
+export async function verifyUsersAdvancedSkinsBatch(
+  userIds: number[],
+  thumbMap: Map<number, string>,
+  concurrency = 18,
+): Promise<{
+  approvedById: Map<number, { itemCount: number; styleTag: "military" | "anime" | "advanced" }>;
+  rejectedIds: Set<number>;
+  avatarApiResponded: boolean;
+}> {
+  const approvedById = new Map<
+    number,
+    { itemCount: number; styleTag: "military" | "anime" | "advanced" }
+  >();
+  const rejectedIds = new Set<number>();
+  let avatarApiResponded = false;
+
+  const queue = Array.from(new Set(userIds.filter((uid) => thumbMap.has(uid))));
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < queue.length) {
+      const idx = cursor++;
+      const uid = queue[idx]!;
+      const thumb = thumbMap.get(uid);
+      const details = await fetchRobloxAvatarDetails(uid);
+      if (details && Array.isArray(details.assets)) {
+        avatarApiResponded = true;
+        const quality = evaluateRobloxAvatarQuality(details);
+        if (quality.approved) {
+          approvedById.set(uid, {
+            itemCount: quality.itemCount,
+            styleTag: quality.styleTag,
+          });
+        } else {
+          rejectedIds.add(uid);
+          if (thumb) markStarterAvatarUrlBanned(thumb);
+        }
+      }
+    }
+  }
+
+  const workerCount = Math.min(concurrency, Math.max(1, queue.length));
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  return { approvedById, rejectedIds, avatarApiResponded };
+}
+
 export async function getLiveRobloxAvatarsPool(): Promise<{
   urls: string[];
   groupMembers: RoProxyGroupMemberAvatar[];
+  approvedAccounts: ApprovedRobloxAvatarAccount[];
   source: string;
   updatedAt: string;
 }> {
@@ -212,6 +304,7 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
     return {
       urls: cachedPool.urls,
       groupMembers: cachedPool.groupMembers,
+      approvedAccounts: cachedPool.approvedAccounts,
       source: cachedPool.source,
       updatedAt: cachedPool.updatedAt,
     };
@@ -219,20 +312,25 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
 
   const excludedUrls = await fetchExcludedCreatorAndProtectedUrls();
 
-  // 1. Busca os 50 membros mais recentes do Grupo Oficial EB Emperor (739314350) via RoProxy
-  const primaryGroupUsers = await fetchRoProxyGroupUsers(PRIMARY_EB_GROUP_ID, 50);
+  // 1. Busca os 100 membros mais recentes do Grupo Oficial EB Emperor (739314350) via RoProxy
+  const primaryGroupUsers = await fetchRoProxyGroupUsers(PRIMARY_EB_GROUP_ID, 100);
 
-  // 2. Complementa com outros grupos ativos via RoProxy para alimentar o pool único das 200+ contas
-  const collectedIds = new Set<number>(primaryGroupUsers.map((u) => u.userId));
+  // 2. Complementa com outros grupos ativos via RoProxy para coletar até 260+ candidatos e filtrar apenas skins avançadas
+  const candidateMap = new Map<number, RawGroupMemberCandidate>();
+  for (const row of primaryGroupUsers) {
+    candidateMap.set(row.userId, row);
+  }
   for (const groupId of PUBLIC_MILITARY_AND_POPULAR_GROUPS.slice(1)) {
-    if (collectedIds.size >= 340) break;
+    if (candidateMap.size >= 340) break;
     const rows = await fetchRoProxyGroupUsers(groupId, 100);
     for (const row of rows) {
-      collectedIds.add(row.userId);
+      if (!candidateMap.has(row.userId)) {
+        candidateMap.set(row.userId, row);
+      }
     }
   }
 
-  const idList = Array.from(collectedIds).slice(0, 320);
+  const idList = Array.from(candidateMap.keys()).slice(0, 320);
 
   // 3. Busca fotos 3D Headshot via thumbnails.roproxy.com
   const headshotMap = await fetchRoProxyThumbnailsMap(idList, "headshot");
@@ -253,16 +351,45 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
   for (const u of headshotMap.values()) {
     urlCounts.set(u, (urlCounts.get(u) ?? 0) + 1);
   }
+  for (const [url, count] of urlCounts.entries()) {
+    if (count > 1 || isBannedAvatarUrl(url)) {
+      markStarterAvatarUrlBanned(url);
+    }
+  }
+
+  // Filtra candidatos com thumbnail única e não banida antes da inspeção detalhada na Avatar API
+  const uniqueThumbUserIds = Array.from(candidateMap.keys()).filter((uid) => {
+    const url = headshotMap.get(uid);
+    if (!url) return false;
+    return (urlCounts.get(url) ?? 0) === 1 && !excludedUrls.has(url) && !isBannedAvatarUrl(url);
+  });
+
+  // 6. Inspeção de qualidade em tempo real via avatar.roproxy.com/v1/users/${userId}/avatar
+  const { approvedById, rejectedIds, avatarApiResponded } = await verifyUsersAdvancedSkinsBatch(
+    uniqueThumbUserIds.slice(0, 220),
+    headshotMap,
+    18,
+  );
 
   const uniqueSet = new Set<string>();
   const uniquePrimaryMembers: RoProxyGroupMemberAvatar[] = [];
+  const approvedAccounts: ApprovedRobloxAvatarAccount[] = [];
   const usedPrimaryUrls = new Set<string>();
+
+  const isUserApproved = (uid: number, img: string): boolean => {
+    if (excludedUrls.has(img) || isBannedAvatarUrl(img)) return false;
+    if ((urlCounts.get(img) ?? 0) > 1) return false;
+    if (rejectedIds.has(uid)) return false;
+    if (avatarApiResponded) {
+      return approvedById.has(uid);
+    }
+    return true;
+  };
 
   for (const member of primaryGroupUsers) {
     const img = headshotMap.get(member.userId);
-    if (!img) continue;
-    const isDuplicateDefault = (urlCounts.get(img) ?? 0) > 1;
-    if (excludedUrls.has(img) || isDuplicateDefault || usedPrimaryUrls.has(img)) continue;
+    if (!img || !isUserApproved(member.userId, img) || usedPrimaryUrls.has(img)) continue;
+    const meta = approvedById.get(member.userId);
     usedPrimaryUrls.add(img);
     uniqueSet.add(img);
     uniquePrimaryMembers.push({
@@ -271,21 +398,47 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
       displayName: member.displayName,
       roleName: member.roleName,
       avatarUrl: img,
+      itemCount: meta?.itemCount ?? 5,
+      styleTag: meta?.styleTag ?? "advanced",
+    });
+    approvedAccounts.push({
+      userId: member.userId,
+      username: member.username,
+      displayName: member.displayName,
+      avatarUrl: img,
+      itemCount: meta?.itemCount ?? 5,
+      styleTag: meta?.styleTag ?? "advanced",
     });
   }
 
-  for (const url of headshotMap.values()) {
-    if (urlCounts.get(url) === 1 && !excludedUrls.has(url)) {
-      uniqueSet.add(url);
+  for (const uid of uniqueThumbUserIds) {
+    const img = headshotMap.get(uid);
+    if (!img || !isUserApproved(uid, img)) continue;
+    const candidate = candidateMap.get(uid);
+    const meta = approvedById.get(uid);
+    if (!uniqueSet.has(img)) {
+      uniqueSet.add(img);
+      if (candidate) {
+        approvedAccounts.push({
+          userId: candidate.userId,
+          username: candidate.username,
+          displayName: candidate.displayName,
+          avatarUrl: img,
+          itemCount: meta?.itemCount ?? 5,
+          styleTag: meta?.styleTag ?? "advanced",
+        });
+      }
     }
   }
 
   const source = uniqueSet.size > 0 ? "roproxy_live" : "seed_fallback";
 
-  // Garante 220 URLs reais únicas complementando com o seed pré-verificado do tr.rbxcdn.com
+  // Garante 220 URLs reais únicas e não banidas complementando com o seed pré-verificado do tr.rbxcdn.com
   for (const seedUrl of REAL_ROBLOX_AVATAR_SEED) {
     if (uniqueSet.size >= 220) break;
-    if (!excludedUrls.has(seedUrl)) uniqueSet.add(seedUrl);
+    if (!excludedUrls.has(seedUrl) && !isBannedAvatarUrl(seedUrl)) {
+      uniqueSet.add(seedUrl);
+    }
   }
 
   const finalUrls = Array.from(uniqueSet).slice(0, 220);
@@ -293,7 +446,8 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
 
   cachedPool = {
     urls: finalUrls,
-    groupMembers: uniquePrimaryMembers.slice(0, 50),
+    groupMembers: uniquePrimaryMembers.slice(0, 100),
+    approvedAccounts: approvedAccounts.slice(0, 200),
     source,
     updatedAt,
     expiresAt: Date.now() + CACHE_TTL_MS,
@@ -302,6 +456,7 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
   return {
     urls: cachedPool.urls,
     groupMembers: cachedPool.groupMembers,
+    approvedAccounts: cachedPool.approvedAccounts,
     source: cachedPool.source,
     updatedAt: cachedPool.updatedAt,
   };
@@ -314,6 +469,7 @@ export async function handleRobloxAvatarsApi(): Promise<Response> {
       JSON.stringify({
         urls: data.urls,
         groupMembers: data.groupMembers,
+        approvedAccounts: data.approvedAccounts,
         count: data.urls.length,
         source: data.source,
         updatedAt: data.updatedAt,
@@ -327,11 +483,13 @@ export async function handleRobloxAvatarsApi(): Promise<Response> {
       },
     );
   } catch {
+    const cleanSeed = REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
     return new Response(
       JSON.stringify({
-        urls: REAL_ROBLOX_AVATAR_SEED,
+        urls: cleanSeed,
         groupMembers: [],
-        count: REAL_ROBLOX_AVATAR_SEED.length,
+        approvedAccounts: [],
+        count: cleanSeed.length,
         source: "seed_fallback",
         updatedAt: new Date().toISOString(),
       }),
@@ -345,6 +503,7 @@ export async function handleRobloxAvatarsApi(): Promise<Response> {
 
 function isAllowedRobloxImageHost(rawUrl: string): URL | null {
   try {
+    if (isBannedAvatarUrl(rawUrl)) return null;
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "https:") return null;
     const host = parsed.hostname.toLowerCase();
@@ -373,16 +532,20 @@ export async function handleImgProxyApi(request: Request): Promise<Response> {
       : hashString(targetParam || reqUrl.search);
 
   const safeTarget = isAllowedRobloxImageHost(targetParam);
-  // Nunca devolve o mesmo índice 0 para todas as contas em falha: usa salto determinístico único
-  const fallbackA = REAL_ROBLOX_AVATAR_SEED[baseIdx % REAL_ROBLOX_AVATAR_SEED.length]!;
-  const fallbackB = REAL_ROBLOX_AVATAR_SEED[(baseIdx + 29) % REAL_ROBLOX_AVATAR_SEED.length]!;
-  const fallbackC = REAL_ROBLOX_AVATAR_SEED[(baseIdx + 73) % REAL_ROBLOX_AVATAR_SEED.length]!;
+  const liveCandidates = (cachedPool?.urls ?? []).filter((u) => !isBannedAvatarUrl(u));
+  const cleanSeed = REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
+  const pool = liveCandidates.length >= 20 ? liveCandidates : cleanSeed;
+
+  const fallbackA = pool[baseIdx % pool.length]!;
+  const fallbackB = pool[(baseIdx + 29) % pool.length]!;
+  const fallbackC = pool[(baseIdx + 73) % pool.length]!;
 
   const urlsToTry = safeTarget
     ? [safeTarget.toString(), fallbackA, fallbackB, fallbackC]
     : [fallbackA, fallbackB, fallbackC];
 
   for (const candidate of urlsToTry) {
+    if (isBannedAvatarUrl(candidate)) continue;
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 6000);

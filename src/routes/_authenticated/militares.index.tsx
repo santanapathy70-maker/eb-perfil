@@ -34,6 +34,7 @@ import {
   hydrateLiveRobloxAvatars,
   type SimulatedMemberRecord,
 } from "@/lib/simulated-army";
+import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import {
   CreatorVerifiedBadge,
@@ -210,7 +211,7 @@ function MilitaresPage() {
 
   const found = combinedMembers.filter((m) => matchesMember(m, q));
 
-  // Garante zero repetição de avatares entre os 50 militares exibidos na tela
+  // Garante zero repetição de avatares e zero skins iniciantes entre os 50 militares exibidos na tela
   const shown = useMemo(() => {
     void livePoolNonce;
     const rawSlice = found.slice(0, MAX_SHOWN);
@@ -218,17 +219,20 @@ function MilitaresPage() {
     return rawSlice.map((member, index) => {
       const isCreator = isCreatorIdentity(member.roblox_id, member.nick, member.rank);
       if (isCreator) {
-        if (member.avatarDataUrl) usedUrls.add(member.avatarDataUrl);
-        return member;
+        if (member.avatarDataUrl && !isBannedAvatarUrl(member.avatarDataUrl)) {
+          usedUrls.add(member.avatarDataUrl);
+          return member;
+        }
+        return { ...member, avatarDataUrl: null };
       }
       const candidate = member.avatarDataUrl;
-      if (candidate && !usedUrls.has(candidate)) {
+      if (candidate && !isBannedAvatarUrl(candidate) && !usedUrls.has(candidate)) {
         usedUrls.add(candidate);
         return member;
       }
-      if (member.roblox_id && !candidate && !member.isSimulated) {
-        // Real user without pre-fetched roproxy URL uses live getAvatarUrl; still keep fallback unique
-        return member;
+      if (member.roblox_id && (!candidate || isBannedAvatarUrl(candidate)) && !member.isSimulated) {
+        // Real user without pre-fetched roproxy URL uses live getAvatarUrl (with watchdog fallback if banned)
+        return { ...member, avatarDataUrl: null };
       }
       const uniqueFallback = createUniqueBotAvatarDataUrl(index * 3 + 1, usedUrls);
       return {

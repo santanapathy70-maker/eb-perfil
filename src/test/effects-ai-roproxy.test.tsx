@@ -3,7 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
-import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
+import {
+  MemberAvatar,
+  NickDisplay,
+  TagBadge,
+  resetAvatarWatchdogForTest,
+} from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { StudioAiEffectsChat } from "@/components/studio-ai-effects-chat";
 import {
@@ -18,7 +23,15 @@ import {
   saveEffectPreset,
 } from "@/lib/effects-library";
 import { CREATOR_ROBLOX_ID } from "@/lib/ranks";
-import { getLiveRobloxAvatarsPool } from "@/lib/roblox-avatars.server";
+import {
+  clearRuntimeBannedAvatarsForTest,
+  evaluateRobloxAvatarQuality,
+  isBannedAvatarUrl,
+} from "@/lib/roblox-avatar-filter";
+import {
+  clearLiveRobloxAvatarsCacheForTest,
+  getLiveRobloxAvatarsPool,
+} from "@/lib/roblox-avatars.server";
 import { REAL_ROBLOX_AVATAR_SEED } from "@/lib/roblox-avatars-seed";
 import { getSimulatedArmySnapshot } from "@/lib/simulated-army";
 import {
@@ -61,6 +74,9 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
     resetMockStoreMemoryForTest();
     registerStudioItems([]);
     resetDefaultEffects();
+    resetAvatarWatchdogForTest();
+    clearRuntimeBannedAvatarsForTest();
+    clearLiveRobloxAvatarsCacheForTest();
   });
 
   it("garante zero URLs duplicadas no pool semente e fallbacks distintos no MemberAvatar", () => {
@@ -295,9 +311,13 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
     expect(item!.effectConfig?.sandevistanEnabled).toBe(true);
   });
 
-  it("consulta RoProxy (groups + thumbnails) e remove URLs clonadas/touca vermelha garantindo zero repetição", async () => {
+  it("consulta RoProxy (limit=100 + thumbnails + avatar API) e bane 100% de Bacon Hair, Touca Vermelha e contas com <4 itens", async () => {
     const duplicateBaconUrl =
       "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-CLONEDREDTOUCA000000000000000001-Png/150/150/AvatarHeadshot/Png/noFilter";
+    const singleStarterRedCapUrl =
+      "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-SINGLETOUCAVERMELHA0000000000009-Png/150/150/AvatarHeadshot/Png/noFilter";
+    const singleFewItemsUrl =
+      "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-FEWITEMSACCOUNT0000000000000008-Png/150/150/AvatarHeadshot/Png/noFilter";
     const uniqueUrlA =
       "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-UNIQUEUSERA00000000000000000001-Png/150/150/AvatarHeadshot/Png/noFilter";
     const uniqueUrlB =
@@ -330,6 +350,14 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
                 user: { userId: 2004, username: "UnicoB", displayName: "UnicoB" },
                 role: { name: "Sargento" },
               },
+              {
+                user: { userId: 2005, username: "InicianteTouca", displayName: "InicianteTouca" },
+                role: { name: "Recruta" },
+              },
+              {
+                user: { userId: 2006, username: "PoucosItens", displayName: "PoucosItens" },
+                role: { name: "Recruta" },
+              },
             ],
           }),
           { status: 200 },
@@ -337,6 +365,48 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
       }
       if (url.includes("groups.roproxy.com/v1/groups/")) {
         return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      if (url.includes("avatar.roproxy.com/v1/users/")) {
+        if (url.includes("/2005/avatar")) {
+          // Conta única mas usando Red Roblox Cap (48474313) -> deve ser banida mesmo aparecendo 1 vez!
+          return new Response(
+            JSON.stringify({
+              assets: [
+                { id: 48474313, name: "Red Roblox Cap", assetType: { name: "Hat" } },
+                { id: 901, name: "Tactical Shirt", assetType: { name: "Shirt" } },
+                { id: 902, name: "Tactical Pants", assetType: { name: "Pants" } },
+                { id: 903, name: "Hair", assetType: { name: "HairAccessory" } },
+                { id: 904, name: "Glasses", assetType: { name: "FaceAccessory" } },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/2006/avatar")) {
+          // Apenas 2 itens (< 4) -> rejeitada imediatamente!
+          return new Response(
+            JSON.stringify({
+              assets: [
+                { id: 910, name: "Camo Shirt", assetType: { name: "Shirt" } },
+                { id: 911, name: "Simple Hair", assetType: { name: "HairAccessory" } },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        // Contas avançadas válidas (2003, 2004) com 5+ itens personalizados
+        return new Response(
+          JSON.stringify({
+            assets: [
+              { id: 10001, name: "Tactical Helmet NVG", assetType: { name: "Hat" } },
+              { id: 10002, name: "Anime Cyber Hair", assetType: { name: "HairAccessory" } },
+              { id: 10003, name: "Combat Vest", assetType: { name: "FrontAccessory" } },
+              { id: 10004, name: "Special Forces Uniform", assetType: { name: "Shirt" } },
+              { id: 10005, name: "Tactical Cargo Pants", assetType: { name: "Pants" } },
+            ],
+          }),
+          { status: 200 },
+        );
       }
       if (url.includes("thumbnails.roproxy.com/v1/users/avatar-headshot")) {
         if (url.includes("userIds=5858801016") && !url.includes("2003")) {
@@ -361,6 +431,8 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
               { targetId: 2002, state: "Completed", imageUrl: duplicateBaconUrl },
               { targetId: 2003, state: "Completed", imageUrl: uniqueUrlA },
               { targetId: 2004, state: "Completed", imageUrl: uniqueUrlB },
+              { targetId: 2005, state: "Completed", imageUrl: singleStarterRedCapUrl },
+              { targetId: 2006, state: "Completed", imageUrl: singleFewItemsUrl },
             ],
           }),
           { status: 200 },
@@ -374,23 +446,82 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
       const pool = await getLiveRobloxAvatarsPool();
       expect(
         calledUrls.some((u) =>
-          u.includes("groups.roproxy.com/v1/groups/739314350/users?limit=50&sortOrder=Desc"),
+          u.includes("groups.roproxy.com/v1/groups/739314350/users?limit=100&sortOrder=Desc"),
         ),
       ).toBe(true);
+      expect(calledUrls.some((u) => u.includes("avatar.roproxy.com/v1/users/"))).toBe(true);
       expect(
         calledUrls.some((u) =>
           u.includes("thumbnails.roproxy.com/v1/users/avatar-headshot?userIds="),
         ),
       ).toBe(true);
-      // URL clonada (touca vermelha repetida entre Clone1 e Clone2) deve ser eliminada!
+      // URLs clonadas, touca vermelha (mesmo única) e poucos itens devem ser 100% eliminadas!
       expect(pool.urls).not.toContain(duplicateBaconUrl);
+      expect(pool.urls).not.toContain(singleStarterRedCapUrl);
+      expect(pool.urls).not.toContain(singleFewItemsUrl);
+      expect(isBannedAvatarUrl(singleStarterRedCapUrl)).toBe(true);
       expect(pool.urls).toContain(uniqueUrlA);
       expect(pool.urls).toContain(uniqueUrlB);
       expect(new Set(pool.urls).size).toBe(pool.urls.length);
-      expect(pool.groupMembers.map((m) => m.avatarUrl)).not.toContain(duplicateBaconUrl);
       expect(pool.groupMembers.map((m) => m.username)).toEqual(["UnicoA", "UnicoB"]);
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("avalia qualidade das skins (rejeita Bacon/Touca Vermelha/<4 itens/noob e aprova skins avançadas) + Watchdog anti-duplicata em tempo real", async () => {
+    const baconCheck = evaluateRobloxAvatarQuality({
+      assets: [
+        { id: 63690008, name: "Pal Hair", assetType: { name: "HairAccessory" } },
+        { id: 144076358, name: "Blue and Black Motorcycle Shirt", assetType: { name: "Shirt" } },
+        { id: 144076760, name: "Dark Green Jeans", assetType: { name: "Pants" } },
+        { id: 9991, name: "Cool Glasses", assetType: { name: "FaceAccessory" } },
+      ],
+    });
+    expect(baconCheck.approved).toBe(false);
+    expect(baconCheck.reason).toBe("starter_item_banned");
+
+    const noobCheck = evaluateRobloxAvatarQuality({
+      assets: [{ id: 123, name: "Free Cap", assetType: { name: "Hat" } }],
+      bodyColors: { headColorId: 24, torsoColorId: 24 },
+    });
+    expect(noobCheck.approved).toBe(false);
+
+    const advancedMilitaryCheck = evaluateRobloxAvatarQuality({
+      assets: [
+        { id: 5001, name: "Tactical Helmet", assetType: { name: "Hat" } },
+        { id: 5002, name: "Combat Plate Carrier", assetType: { name: "FrontAccessory" } },
+        { id: 5003, name: "EB Camo Shirt", assetType: { name: "Shirt" } },
+        { id: 5004, name: "EB Camo Pants", assetType: { name: "Pants" } },
+      ],
+    });
+    expect(advancedMilitaryCheck.approved).toBe(true);
+    expect(advancedMilitaryCheck.styleTag).toBe("military");
+
+    // Watchdog em tempo real intercepta URL duplicada em 2 militares distintos e substitui URL banida (SVG/starter)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sharedUrl = REAL_ROBLOX_AVATAR_SEED[0]!;
+    const bannedSvg = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=";
+
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <div>
+          <MemberAvatar robloxId={3001} uniqueSeed={1} avatarDataUrl={sharedUrl} />
+          <MemberAvatar robloxId={3002} uniqueSeed={2} avatarDataUrl={sharedUrl} />
+          <MemberAvatar robloxId={3003} uniqueSeed={3} avatarDataUrl={bannedSvg} />
+        </div>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      const imgs = Array.from(container.querySelectorAll("img"));
+      expect(imgs).toHaveLength(3);
+      const srcs = imgs.map((i) => i.getAttribute("src") ?? "");
+      // Watchdog garantiu 3 URLs 100% únicas e nenhuma contendo SVG/starter
+      expect(new Set(srcs).size).toBe(3);
+      for (const s of srcs) {
+        expect(isBannedAvatarUrl(s)).toBe(false);
+      }
+    });
   });
 });
