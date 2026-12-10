@@ -84,46 +84,73 @@ async function robloxJson(url: string, init?: RequestInit): Promise<unknown> {
 
 type RobloxUser = { id: number; name: string; displayName: string };
 
-/** Aceita tanto Nick quanto UserId numérico do Roblox. */
+/** Aceita tanto Nick quanto UserId numérico do Roblox (via RoProxy primário + fallback oficial). */
 export async function findRobloxUser(nickOrId: string): Promise<RobloxUser | null> {
   const clean = nickOrId.trim();
   if (/^\d{1,15}$/.test(clean)) {
     const id = Number(clean);
     if (!Number.isSafeInteger(id) || id <= 0) return null;
-    try {
-      const json = (await robloxJson(`https://users.roblox.com/v1/users/${id}`)) as {
-        id?: number;
-        name?: string;
-        displayName?: string;
-        isBanned?: boolean;
-      };
-      if (!json.id || !json.name || json.isBanned) return null;
-      return {
-        id: json.id,
-        name: json.name,
-        displayName: json.displayName ?? json.name,
-      };
-    } catch {
-      return null;
+    for (const url of [
+      `https://users.roproxy.com/v1/users/${id}`,
+      `https://users.roblox.com/v1/users/${id}`,
+    ]) {
+      try {
+        const json = (await robloxJson(url)) as {
+          id?: number;
+          name?: string;
+          displayName?: string;
+          isBanned?: boolean;
+        };
+        if (!json.id || !json.name || json.isBanned) return null;
+        return {
+          id: json.id,
+          name: json.name,
+          displayName: json.displayName ?? json.name,
+        };
+      } catch {
+        // Try fallback endpoint
+      }
     }
+    return null;
   }
 
-  const json = (await robloxJson("https://users.roblox.com/v1/usernames/users", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ usernames: [clean], excludeBannedUsers: true }),
-  })) as { data?: RobloxUser[] };
-  const user = json.data?.[0];
-  return user ? { id: user.id, name: user.name, displayName: user.displayName } : null;
+  for (const url of [
+    "https://users.roproxy.com/v1/usernames/users",
+    "https://users.roblox.com/v1/usernames/users",
+  ]) {
+    try {
+      const json = (await robloxJson(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ usernames: [clean], excludeBannedUsers: true }),
+      })) as { data?: RobloxUser[] };
+      const user = json.data?.[0];
+      if (user) return { id: user.id, name: user.name, displayName: user.displayName };
+    } catch {
+      // Try fallback endpoint
+    }
+  }
+  return null;
 }
 
 export async function getRobloxProfile(robloxId: number) {
-  const json = (await robloxJson(`https://users.roblox.com/v1/users/${robloxId}`)) as {
-    description?: string;
-    name: string;
-    displayName: string;
-  };
-  return { bio: json.description ?? "", name: json.name, displayName: json.displayName };
+  let lastError: unknown = null;
+  for (const url of [
+    `https://users.roproxy.com/v1/users/${robloxId}`,
+    `https://users.roblox.com/v1/users/${robloxId}`,
+  ]) {
+    try {
+      const json = (await robloxJson(url)) as {
+        description?: string;
+        name: string;
+        displayName: string;
+      };
+      return { bio: json.description ?? "", name: json.name, displayName: json.displayName };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Roblox profile lookup failed");
 }
 
 export async function getRobloxAvatar(robloxId: number): Promise<string | null> {
@@ -177,86 +204,112 @@ export type RobloxGroupMemberItem = {
 };
 
 /**
- * Consulta até 100 membros públicos do Grupo 739314350 via RoProxy com timeout rápido,
+ * Consulta paginada completa (nextPageCursor) de TODOS os membros públicos do Grupo 739314350 via RoProxy,
  * verifica os itens na Avatar API (`avatar.roproxy.com/v1/users/${userId}/avatar`)
- * e descarta 100% de contas iniciantes (Bacon Hair / Touca Vermelha / < 4 itens).
+ * e descarta 100% de contas iniciantes (Bacon Hair / Touca Vermelha / < 4 itens), sem limite de 50.
  */
 export async function getRobloxGroupMembersSnapshot(
   groupId = ROBLOX_GROUP_ID,
+  maxPages = 15,
 ): Promise<RobloxGroupMemberItem[]> {
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
-    let usersJson: {
-      data?: Array<{
-        user?: { userId?: number; username?: string; displayName?: string };
-        role?: { name?: string };
-      }>;
-    } | null = null;
+    const byId = new Map<number, RobloxGroupMemberItem>();
+    const seenCursors = new Set<string>();
+    let cursor: string | null = null;
 
-    try {
-      usersJson = (await robloxJson(
-        `https://groups.roproxy.com/v1/groups/${groupId}/users?limit=100&sortOrder=Desc`,
-        { signal: controller.signal },
-      )) as typeof usersJson;
-    } catch {
-      usersJson = (await robloxJson(
-        `https://groups.roblox.com/v1/groups/${groupId}/users?limit=100&sortOrder=Desc`,
-        { signal: controller.signal },
-      )) as typeof usersJson;
-    } finally {
-      clearTimeout(timer);
+    for (let page = 0; page < maxPages; page++) {
+      const qs = `limit=100&sortOrder=Desc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      let usersJson: {
+        data?: Array<{
+          user?: { userId?: number; username?: string; displayName?: string };
+          role?: { name?: string };
+        }>;
+        nextPageCursor?: string | null;
+      } | null = null;
+
+      try {
+        usersJson = (await robloxJson(`https://groups.roproxy.com/v1/groups/${groupId}/users?${qs}`, {
+          signal: controller.signal,
+        })) as typeof usersJson;
+      } catch {
+        try {
+          usersJson = (await robloxJson(
+            `https://groups.roblox.com/v1/groups/${groupId}/users?${qs}`,
+            { signal: controller.signal },
+          )) as typeof usersJson;
+        } catch {
+          usersJson = null;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const rawRows = Array.isArray(usersJson?.data) ? usersJson.data : [];
+      for (const row of rawRows) {
+        const uid = row.user?.userId;
+        const uname = (row.user?.username ?? "").trim();
+        if (!uid || !uname || byId.has(uid)) continue;
+        const roleName = (row.role?.name ?? "Recruta").trim() || "Recruta";
+        const groupRank = rankForGroupRole(roleName);
+        byId.set(uid, {
+          robloxId: uid,
+          nick: uname,
+          displayName: (row.user?.displayName ?? uname).trim() || uname,
+          roleName,
+          rank: groupRank?.rank ?? roleName,
+          avatarUrl: null,
+        });
+      }
+
+      const nextCursor =
+        typeof usersJson?.nextPageCursor === "string" && usersJson.nextPageCursor.trim().length > 0
+          ? usersJson.nextPageCursor.trim()
+          : null;
+      if (!nextCursor || seenCursors.has(nextCursor)) break;
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
     }
 
-    const rawRows = Array.isArray(usersJson?.data) ? usersJson.data : [];
-    const members: RobloxGroupMemberItem[] = [];
-    for (const row of rawRows) {
-      const uid = row.user?.userId;
-      const uname = (row.user?.username ?? "").trim();
-      if (!uid || !uname) continue;
-      const roleName = (row.role?.name ?? "Recruta").trim() || "Recruta";
-      const groupRank = rankForGroupRole(roleName);
-      members.push({
-        robloxId: uid,
-        nick: uname,
-        displayName: (row.user?.displayName ?? uname).trim() || uname,
-        roleName,
-        rank: groupRank?.rank ?? roleName,
-        avatarUrl: null,
-      });
-    }
-
+    const members = Array.from(byId.values());
     if (members.length === 0) return [];
 
-    // Busca thumbnails 3D via thumbnails.roproxy.com em chunks de 50
+    // Busca thumbnails 3D via thumbnails.roproxy.com em chunks de 50 (lotes paralelos de 4)
     const thumbMap = new Map<number, string>();
     const urlFrequency = new Map<string, number>();
-
+    const chunks: RobloxGroupMemberItem[][] = [];
     for (let i = 0; i < members.length; i += 50) {
-      const idsCsv = members
-        .slice(i, i + 50)
-        .map((m) => m.robloxId)
-        .join(",");
-      if (!idsCsv) continue;
-      try {
-        const thumbJson = (await robloxJson(
-          `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
-        )) as { data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }> };
+      chunks.push(members.slice(i, i + 50));
+    }
 
-        for (const t of thumbJson?.data ?? []) {
-          if (
-            t.state === "Completed" &&
-            typeof t.targetId === "number" &&
-            typeof t.imageUrl === "string" &&
-            !isBannedAvatarUrl(t.imageUrl)
-          ) {
-            thumbMap.set(t.targetId, t.imageUrl);
-            urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
+    for (let b = 0; b < chunks.length; b += 4) {
+      const batch = chunks.slice(b, b + 4);
+      await Promise.all(
+        batch.map(async (chunk) => {
+          const idsCsv = chunk.map((m) => m.robloxId).join(",");
+          if (!idsCsv) return;
+          try {
+            const thumbJson = (await robloxJson(
+              `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
+            )) as { data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }> };
+
+            for (const t of thumbJson?.data ?? []) {
+              if (
+                t.state === "Completed" &&
+                typeof t.targetId === "number" &&
+                typeof t.imageUrl === "string" &&
+                !isBannedAvatarUrl(t.imageUrl)
+              ) {
+                thumbMap.set(t.targetId, t.imageUrl);
+                urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
+              }
+            }
+          } catch {
+            // Fallback silencioso para o pool único
           }
-        }
-      } catch {
-        // Fallback silencioso para o pool único
-      }
+        }),
+      );
     }
 
     for (const [url, count] of urlFrequency.entries()) {
@@ -275,7 +328,7 @@ export async function getRobloxGroupMembersSnapshot(
     const { approvedById, rejectedIds, avatarApiResponded } = await verifyUsersAdvancedSkinsBatch(
       candidateIds,
       thumbMap,
-      16,
+      20,
     );
 
     const usedUrls = new Set<string>();

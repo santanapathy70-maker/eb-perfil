@@ -7,12 +7,15 @@ import {
   hasSandevistanLayer,
   hasSwingOscillate,
   resolveStudioColor,
-  sanitizeStudioImageUrl,
   studioInnerBackground,
   type StudioItem,
 } from "@/lib/studio";
 import { cn } from "@/lib/utils";
-import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
+import {
+  StudioIconGlyph,
+  StudioInternalEffectOverlay,
+  StudioMediaBackdrop,
+} from "@/components/studio-glyph";
 
 /** Etiqueta colorida da divisão do militar; suporta divisões normais, especiais da loja, limitadas e do Estúdio. */
 export function DivisionBadge({
@@ -32,7 +35,6 @@ export function DivisionBadge({
   if (st) {
     const border = resolveStudioColor(st.borderColor, st.borderCustomHex);
     const inner = resolveStudioColor(st.innerColor, st.innerCustomHex);
-    const safeImg = sanitizeStudioImageUrl(st.imageUrl);
     const swingActive = hasSwingOscillate(st);
     const sandevistanActive = hasSandevistanLayer(st);
     const badgeNode = (
@@ -46,10 +48,16 @@ export function DivisionBadge({
           color: inner.id === "branco" ? "#0f172a" : border.brightHex,
         }}
         className={cn(
-          "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-full border-2 px-2.5 py-0.5 text-xs font-bold",
+          "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-full border-2 px-3 py-1 text-xs font-bold",
           className,
         )}
       >
+        <StudioMediaBackdrop
+          imageUrl={st.imageUrl}
+          videoUrl={st.videoUrl}
+          title={st.name}
+          className="rounded-full"
+        />
         <StudioInternalEffectOverlay
           effect={st.internalEffect}
           effectConfig={st.effectConfig}
@@ -57,21 +65,14 @@ export function DivisionBadge({
           particlesActive={st.autoAnimations?.includes("floating_particles")}
           className="rounded-full"
         />
-        {safeImg ? (
-          <img
-            src={safeImg}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="relative z-10 size-4 shrink-0 rounded-full object-cover"
-          />
-        ) : (
-          <StudioIconGlyph
-            icon={st.internalIcon}
-            color={border.brightHex}
-            className="relative z-10 size-3.5"
-          />
-        )}
-        <span className="relative z-10">{showFullName ? st.name : st.shortText || st.name}</span>
+        <StudioIconGlyph
+          icon={st.internalIcon}
+          color={border.brightHex}
+          className="relative z-10 size-3.5"
+        />
+        <span className="relative z-10 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+          {showFullName ? st.name : st.shortText || st.name}
+        </span>
       </span>
     );
     return swingActive ? (
@@ -109,7 +110,7 @@ export function DivisionBadge({
   );
 }
 
-/** Selo visual para patentes personalizadas criadas no Estúdio (com cores, bordas e insígnia). */
+/** Selo visual para patentes personalizadas criadas no Estúdio (com cores, bordas e mídia em tela cheia). */
 export function StudioRankChip({
   rank,
   studioOverride,
@@ -124,7 +125,6 @@ export function StudioRankChip({
   if (!st) return null;
   const border = resolveStudioColor(st.borderColor, st.borderCustomHex);
   const inner = resolveStudioColor(st.innerColor, st.innerCustomHex);
-  const safeImg = sanitizeStudioImageUrl(st.imageUrl);
   const swingActive = hasSwingOscillate(st);
   const sandevistanActive = hasSandevistanLayer(st);
   const chipNode = (
@@ -137,10 +137,16 @@ export function StudioRankChip({
         color: inner.id === "branco" ? "#0f172a" : border.brightHex,
       }}
       className={cn(
-        "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-md border-2 px-2 py-0.5 text-xs font-bold uppercase tracking-wider",
+        "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-md border-2 px-3 py-1 text-xs font-bold uppercase tracking-wider",
         className,
       )}
     >
+      <StudioMediaBackdrop
+        imageUrl={st.imageUrl}
+        videoUrl={st.videoUrl}
+        title={st.name}
+        className="rounded-md"
+      />
       <StudioInternalEffectOverlay
         effect={st.internalEffect}
         effectConfig={st.effectConfig}
@@ -148,21 +154,12 @@ export function StudioRankChip({
         particlesActive={st.autoAnimations?.includes("floating_particles")}
         className="rounded-md"
       />
-      {safeImg ? (
-        <img
-          src={safeImg}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="relative z-10 size-4 shrink-0 rounded-sm object-cover"
-        />
-      ) : (
-        <StudioIconGlyph
-          icon={st.internalIcon}
-          color={border.brightHex}
-          className="relative z-10 size-3.5"
-        />
-      )}
-      <span className="relative z-10">{st.name}</span>
+      <StudioIconGlyph
+        icon={st.internalIcon}
+        color={border.brightHex}
+        className="relative z-10 size-3.5"
+      />
+      <span className="relative z-10 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">{st.name}</span>
     </span>
   );
   return swingActive ? (

@@ -160,31 +160,67 @@ type RawGroupMemberCandidate = {
   roleName: string;
 };
 
-async function fetchRoProxyGroupUsers(
+async function fetchRoProxyGroupUsersPage(
   groupId: number,
   limit: number,
-): Promise<RawGroupMemberCandidate[]> {
-  const roproxyUrl = `https://groups.roproxy.com/v1/groups/${groupId}/users?limit=${limit}&sortOrder=Desc`;
-  const directUrl = `https://groups.roblox.com/v1/groups/${groupId}/users?limit=${limit}&sortOrder=Desc`;
+  cursor?: string | null,
+): Promise<{ rows: RawGroupMemberCandidate[]; nextPageCursor: string | null }> {
+  const qs = `limit=${limit}&sortOrder=Desc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+  const roproxyUrl = `https://groups.roproxy.com/v1/groups/${groupId}/users?${qs}`;
+  const directUrl = `https://groups.roblox.com/v1/groups/${groupId}/users?${qs}`;
 
   const json =
-    (await fetchJsonWithTimeout<{ data?: RawGroupUserRow[] }>(roproxyUrl)) ??
-    (await fetchJsonWithTimeout<{ data?: RawGroupUserRow[] }>(directUrl));
+    (await fetchJsonWithTimeout<{ data?: RawGroupUserRow[]; nextPageCursor?: string | null }>(
+      roproxyUrl,
+      undefined,
+      4500,
+    )) ??
+    (await fetchJsonWithTimeout<{ data?: RawGroupUserRow[]; nextPageCursor?: string | null }>(
+      directUrl,
+      undefined,
+      4500,
+    ));
 
-  const out: RawGroupMemberCandidate[] = [];
+  const rows: RawGroupMemberCandidate[] = [];
   for (const row of json?.data ?? []) {
     const uid = row.user?.userId;
     if (typeof uid !== "number" || uid <= 0 || EXCLUDED_USER_IDS.has(uid)) continue;
     const uname = (row.user?.username ?? "").trim();
     if (uname.toLowerCase() === "rip_zio850" || uname.toLowerCase() === "allyfgamers67") continue;
-    out.push({
+    rows.push({
       userId: uid,
       username: uname || `Militar_${uid}`,
       displayName: (row.user?.displayName ?? uname).trim() || `Militar ${uid}`,
       roleName: (row.role?.name ?? "Recruta").trim() || "Recruta",
     });
   }
-  return out;
+  const nextPageCursor =
+    typeof json?.nextPageCursor === "string" && json.nextPageCursor.trim().length > 0
+      ? json.nextPageCursor.trim()
+      : null;
+  return { rows, nextPageCursor };
+}
+
+export async function fetchRoProxyGroupUsersPaginated(
+  groupId: number,
+  maxPages = 15,
+): Promise<RawGroupMemberCandidate[]> {
+  const byId = new Map<number, RawGroupMemberCandidate>();
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
+
+  for (let page = 0; page < maxPages; page++) {
+    const { rows, nextPageCursor } = await fetchRoProxyGroupUsersPage(groupId, 100, cursor);
+    for (const r of rows) {
+      if (!byId.has(r.userId)) {
+        byId.set(r.userId, r);
+      }
+    }
+    if (!nextPageCursor || seenCursors.has(nextPageCursor)) break;
+    seenCursors.add(nextPageCursor);
+    cursor = nextPageCursor;
+  }
+  return Array.from(byId.values());
 }
 
 async function fetchRoProxyThumbnailsMap(
@@ -193,40 +229,48 @@ async function fetchRoProxyThumbnailsMap(
 ): Promise<Map<number, string>> {
   const result = new Map<number, string>();
   const uniqueIds = Array.from(new Set(userIds.filter((id) => id > 0)));
-
+  const chunks: number[][] = [];
   for (let i = 0; i < uniqueIds.length; i += 50) {
     const chunk = uniqueIds.slice(i, i + 50);
-    if (chunk.length === 0) continue;
-    const idsCsv = chunk.join(",");
-    const endpoint =
-      mode === "fullbody"
-        ? `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
-        : `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
-    const backupEndpoint =
-      mode === "fullbody"
-        ? `https://thumbnails.roblox.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
-        : `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
+    if (chunk.length > 0) chunks.push(chunk);
+  }
 
-    const json =
-      (await fetchJsonWithTimeout<{
-        data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-      }>(endpoint, undefined, 4500)) ??
-      (await fetchJsonWithTimeout<{
-        data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-      }>(backupEndpoint, undefined, 4500));
+  for (let b = 0; b < chunks.length; b += 4) {
+    const batch = chunks.slice(b, b + 4);
+    await Promise.all(
+      batch.map(async (chunk) => {
+        const idsCsv = chunk.join(",");
+        const endpoint =
+          mode === "fullbody"
+            ? `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
+            : `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
+        const backupEndpoint =
+          mode === "fullbody"
+            ? `https://thumbnails.roblox.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
+            : `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
 
-    for (const item of json?.data ?? []) {
-      if (
-        item.state === "Completed" &&
-        typeof item.targetId === "number" &&
-        typeof item.imageUrl === "string" &&
-        (item.imageUrl.startsWith("https://tr.rbxcdn.com/") ||
-          item.imageUrl.startsWith("https://thumbnails.roproxy.com/")) &&
-        !isBannedAvatarUrl(item.imageUrl)
-      ) {
-        result.set(item.targetId, item.imageUrl);
-      }
-    }
+        const json =
+          (await fetchJsonWithTimeout<{
+            data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
+          }>(endpoint, undefined, 4500)) ??
+          (await fetchJsonWithTimeout<{
+            data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
+          }>(backupEndpoint, undefined, 4500));
+
+        for (const item of json?.data ?? []) {
+          if (
+            item.state === "Completed" &&
+            typeof item.targetId === "number" &&
+            typeof item.imageUrl === "string" &&
+            (item.imageUrl.startsWith("https://tr.rbxcdn.com/") ||
+              item.imageUrl.startsWith("https://thumbnails.roproxy.com/")) &&
+            !isBannedAvatarUrl(item.imageUrl)
+          ) {
+            result.set(item.targetId, item.imageUrl);
+          }
+        }
+      }),
+    );
   }
   return result;
 }
@@ -312,17 +356,17 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
 
   const excludedUrls = await fetchExcludedCreatorAndProtectedUrls();
 
-  // 1. Busca os 100 membros mais recentes do Grupo Oficial EB Emperor (739314350) via RoProxy
-  const primaryGroupUsers = await fetchRoProxyGroupUsers(PRIMARY_EB_GROUP_ID, 100);
+  // 1. Busca paginada completa (nextPageCursor) de TODOS os membros do Grupo Oficial EB Emperor (739314350) via RoProxy
+  const primaryGroupUsers = await fetchRoProxyGroupUsersPaginated(PRIMARY_EB_GROUP_ID, 15);
 
-  // 2. Complementa com outros grupos ativos via RoProxy para coletar até 260+ candidatos e filtrar apenas skins avançadas
+  // 2. Complementa com outros grupos ativos via RoProxy caso ainda faltem candidatos para completar o pool de 260+
   const candidateMap = new Map<number, RawGroupMemberCandidate>();
   for (const row of primaryGroupUsers) {
     candidateMap.set(row.userId, row);
   }
   for (const groupId of PUBLIC_MILITARY_AND_POPULAR_GROUPS.slice(1)) {
     if (candidateMap.size >= 340) break;
-    const rows = await fetchRoProxyGroupUsers(groupId, 100);
+    const { rows } = await fetchRoProxyGroupUsersPage(groupId, 100);
     for (const row of rows) {
       if (!candidateMap.has(row.userId)) {
         candidateMap.set(row.userId, row);
@@ -330,9 +374,9 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
     }
   }
 
-  const idList = Array.from(candidateMap.keys()).slice(0, 320);
+  const idList = Array.from(candidateMap.keys());
 
-  // 3. Busca fotos 3D Headshot via thumbnails.roproxy.com
+  // 3. Busca fotos 3D Headshot via thumbnails.roproxy.com para TODAS as contas coletadas
   const headshotMap = await fetchRoProxyThumbnailsMap(idList, "headshot");
 
   // 4. Se algum usuário do grupo principal não retornou headshot, tenta corpo inteiro 352x352 via RoProxy
@@ -364,11 +408,11 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
     return (urlCounts.get(url) ?? 0) === 1 && !excludedUrls.has(url) && !isBannedAvatarUrl(url);
   });
 
-  // 6. Inspeção de qualidade em tempo real via avatar.roproxy.com/v1/users/${userId}/avatar
+  // 6. Inspeção de qualidade em tempo real via avatar.roproxy.com/v1/users/${userId}/avatar em TODAS as contas
   const { approvedById, rejectedIds, avatarApiResponded } = await verifyUsersAdvancedSkinsBatch(
-    uniqueThumbUserIds.slice(0, 220),
+    uniqueThumbUserIds,
     headshotMap,
-    18,
+    24,
   );
 
   const uniqueSet = new Set<string>();
@@ -433,7 +477,7 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
 
   const source = uniqueSet.size > 0 ? "roproxy_live" : "seed_fallback";
 
-  // Garante 220 URLs reais únicas e não banidas complementando com o seed pré-verificado do tr.rbxcdn.com
+  // Garante pelo menos 220 URLs reais únicas e não banidas sem truncar caso o grupo retorne mais
   for (const seedUrl of REAL_ROBLOX_AVATAR_SEED) {
     if (uniqueSet.size >= 220) break;
     if (!excludedUrls.has(seedUrl) && !isBannedAvatarUrl(seedUrl)) {
@@ -441,13 +485,13 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
     }
   }
 
-  const finalUrls = Array.from(uniqueSet).slice(0, 220);
+  const finalUrls = Array.from(uniqueSet);
   const updatedAt = new Date().toISOString();
 
   cachedPool = {
     urls: finalUrls,
-    groupMembers: uniquePrimaryMembers.slice(0, 100),
-    approvedAccounts: approvedAccounts.slice(0, 200),
+    groupMembers: uniquePrimaryMembers,
+    approvedAccounts,
     source,
     updatedAt,
     expiresAt: Date.now() + CACHE_TTL_MS,

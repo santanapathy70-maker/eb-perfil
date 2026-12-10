@@ -50,8 +50,6 @@ import { EmptyState, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-const MAX_SHOWN = 50;
-
 export const Route = createFileRoute("/_authenticated/militares/")({
   validateSearch: (search: Record<string, unknown>) => ({
     q: typeof search["q"] === "string" ? search["q"] : "",
@@ -73,7 +71,6 @@ export const Route = createFileRoute("/_authenticated/militares/")({
     ],
   }),
   loader: async ({ context }) => {
-    // Nunca bloqueia a tela com erro de conexão — carregamento ultra-resiliente
     try {
       await Promise.allSettled([
         context.queryClient.ensureQueryData(directoryQuery),
@@ -81,7 +78,7 @@ export const Route = createFileRoute("/_authenticated/militares/")({
         context.queryClient.ensureQueryData(mapEventQuery),
       ]);
     } catch {
-      // Ignora erro no loader para renderizar o fallback híbrido instantaneamente
+      // Ignora erro no loader
     }
   },
   component: MilitaresPage,
@@ -97,8 +94,8 @@ function MilitaresPage() {
 
   const [groupSyncMembers, setGroupSyncMembers] = useState<DirectoryMember[]>([]);
   const [livePoolNonce, setLivePoolNonce] = useState(0);
+  const [visibleCount, setVisibleCount] = useState<number>(80);
 
-  // Hidrata pool ao vivo de avatares 3D reais via /api/roblox-avatars (sem bloqueio de CORS)
   useEffect(() => {
     let active = true;
     void hydrateLiveRobloxAvatars().then(() => {
@@ -109,7 +106,6 @@ function MilitaresPage() {
     };
   }, []);
 
-  // Sincronização em segundo plano dos membros públicos do Grupo Roblox 739314350 (sem travar a tela nem causar CORS)
   useEffect(() => {
     let active = true;
     void fetchRobloxGroupMembers()
@@ -138,9 +134,7 @@ function MilitaresPage() {
         }));
         setGroupSyncMembers(converted);
       })
-      .catch(() => {
-        // Silencioso se Roblox API oscilar ou atingir quota
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -161,7 +155,6 @@ function MilitaresPage() {
     });
   }, [simEnabled, mapEvent.themeKey, realMembers, groupSyncMembers, livePoolNonce]);
 
-  // Carregamento Híbrido Instantâneo: Reais salvos + Grupo Roblox 739314350 + 200 contas online simuladas
   type CombinedDirectoryEntry =
     | (DirectoryMember & { isSimulated: false; avatarDataUrl: string | null })
     | SimulatedMemberRecord;
@@ -211,10 +204,13 @@ function MilitaresPage() {
 
   const found = combinedMembers.filter((m) => matchesMember(m, q));
 
-  // Garante zero repetição de avatares e zero skins iniciantes entre os 50 militares exibidos na tela
+  useEffect(() => {
+    setVisibleCount(80);
+  }, [q, combinedMembers.length]);
+
   const shown = useMemo(() => {
     void livePoolNonce;
-    const rawSlice = found.slice(0, MAX_SHOWN);
+    const rawSlice = found.slice(0, visibleCount);
     const usedUrls = new Set<string>();
     return rawSlice.map((member, index) => {
       const isCreator = isCreatorIdentity(member.roblox_id, member.nick, member.rank);
@@ -231,7 +227,6 @@ function MilitaresPage() {
         return member;
       }
       if (member.roblox_id && (!candidate || isBannedAvatarUrl(candidate)) && !member.isSimulated) {
-        // Real user without pre-fetched roproxy URL uses live getAvatarUrl (with watchdog fallback if banned)
         return { ...member, avatarDataUrl: null };
       }
       const uniqueFallback = createUniqueBotAvatarDataUrl(index * 3 + 1, usedUrls);
@@ -240,7 +235,7 @@ function MilitaresPage() {
         avatarDataUrl: uniqueFallback,
       };
     });
-  }, [found, livePoolNonce]);
+  }, [found, visibleCount, livePoolNonce]);
 
   return (
     <>
@@ -426,9 +421,21 @@ function MilitaresPage() {
           })}
         </ul>
       )}
-      {found.length > MAX_SHOWN ? (
+      {found.length > visibleCount ? (
+        <div className="mt-4 text-center">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setVisibleCount((c) => c + 100)}
+            className="font-bold"
+          >
+            Carregar Mais Militares ({shown.length} de {found.length})
+          </Button>
+        </div>
+      ) : found.length > 50 ? (
         <p className="mt-3 text-center text-xs text-muted-foreground">
-          Mostrando os primeiros {MAX_SHOWN}. Use a busca para encontrar os demais.
+          Todos os {found.length} militares carregados com sucesso.
         </p>
       ) : null}
     </>

@@ -35,13 +35,17 @@ import {
   hasSwingOscillate,
   resolveStudioColor,
   sanitizeStudioImageUrl,
+  sanitizeStudioVideoUrl,
   studioBorderBackground,
   studioInnerBackground,
   type StudioItem,
 } from "@/lib/studio";
 import { cn } from "@/lib/utils";
-import { reportHealError } from "@/lib/self-healing";
-import { StudioIconGlyph, StudioInternalEffectOverlay } from "@/components/studio-glyph";
+import {
+  StudioIconGlyph,
+  StudioInternalEffectOverlay,
+  StudioMediaBackdrop,
+} from "@/components/studio-glyph";
 import { CREATOR_NICK, CREATOR_ROBLOX_ID, isCreatorAccount } from "@/lib/ranks";
 import type { CustomNickPalette } from "@/lib/app-types";
 import { sanitizeNickPalette } from "@/lib/studio";
@@ -291,6 +295,8 @@ export function MemberAvatar({
   const isPrismatic = !studioFrameOverride && frame === CREATOR_PRISMATIC_FRAME_ID;
   const studioItem = studioFrameOverride ?? frameInfo(frame)?.studioItem ?? null;
   const safeFrameImage = studioItem ? sanitizeStudioImageUrl(studioItem.imageUrl) : null;
+  const safeFrameVideo = studioItem ? sanitizeStudioVideoUrl(studioItem.videoUrl) : null;
+  const hasFrameMedia = Boolean(safeFrameImage || safeFrameVideo);
   const studioBorder = studioItem
     ? resolveStudioColor(studioItem.borderColor, studioItem.borderCustomHex)
     : null;
@@ -301,7 +307,9 @@ export function MemberAvatar({
     studioItem &&
     ((studioItem.internalEffect && studioItem.internalEffect !== "none") ||
       sandevistanActive ||
-      (studioItem.effectConfig?.layeredEffects?.length ?? 0) > 0),
+      (studioItem.effectConfig?.layeredEffects?.length ?? 0) > 0 ||
+      studioItem.autoAnimations?.includes("floating_particles") ||
+      studioItem.effectConfig?.particlesEnabled),
   );
 
   const frameNode = (
@@ -309,8 +317,9 @@ export function MemberAvatar({
       data-sandevistan={sandevistanActive ? "active" : undefined}
       style={studioVars}
       className={cn(
-        "avatar-frame relative size-18 shrink-0",
+        "avatar-frame relative size-18 shrink-0 overflow-hidden",
         studioItem ? "studio-frame-wrap" : frameClass(frame),
+        hasFrameMedia ? "p-2" : "",
         className,
       )}
     >
@@ -327,14 +336,27 @@ export function MemberAvatar({
             className="studio-frame-spin"
             style={{ background: studioBorderBackground(studioItem) }}
           />
-          <span
-            aria-hidden="true"
-            className="studio-frame-inner-ring"
-            style={{ background: studioInnerBackground(studioItem) }}
+          {!hasFrameMedia ? (
+            <span
+              aria-hidden="true"
+              className="studio-frame-inner-ring"
+              style={{ background: studioInnerBackground(studioItem) }}
+            />
+          ) : null}
+          <StudioMediaBackdrop
+            imageUrl={safeFrameImage}
+            videoUrl={safeFrameVideo}
+            title={studioItem.name}
+            className="z-[2] rounded-[1rem]"
           />
         </>
       ) : null}
-      <div className="relative z-10 grid size-full place-items-center overflow-hidden rounded-xl bg-background">
+      <div
+        className={cn(
+          "relative z-10 grid size-full place-items-center overflow-hidden rounded-xl bg-background/85",
+          hasFrameMedia ? "ring-2 ring-white/30 shadow-lg" : "",
+        )}
+      >
         <img
           src={imgSrc}
           alt="Avatar 3D Roblox"
@@ -356,35 +378,20 @@ export function MemberAvatar({
             }
           }}
         />
-        {hasFrameOverlay && studioItem ? (
-          <StudioInternalEffectOverlay
-            effect={studioItem.internalEffect}
-            effectConfig={studioItem.effectConfig}
-            sandevistanActive={sandevistanActive}
-            particlesActive={Boolean(
-              studioItem.autoAnimations?.includes("floating_particles") ||
-              studioItem.effectConfig?.particlesEnabled,
-            )}
-            className="z-10 rounded-xl opacity-85"
-          />
-        ) : null}
       </div>
-      {safeFrameImage ? (
-        <img
-          src={safeFrameImage}
-          alt=""
-          referrerPolicy="no-referrer"
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).style.display = "none";
-            reportHealError(
-              "Media",
-              `Imagem de moldura quebrada: ${safeFrameImage}`,
-              studioItem?.name ?? "Moldura",
-            );
-          }}
-          className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 size-5 rounded-full border border-background object-cover shadow-md"
+      {hasFrameOverlay && studioItem ? (
+        <StudioInternalEffectOverlay
+          effect={studioItem.internalEffect}
+          effectConfig={studioItem.effectConfig}
+          sandevistanActive={sandevistanActive}
+          particlesActive={Boolean(
+            studioItem.autoAnimations?.includes("floating_particles") ||
+            studioItem.effectConfig?.particlesEnabled,
+          )}
+          className="z-20 rounded-[1rem] opacity-85"
         />
-      ) : studioItem?.internalIcon && studioItem.internalIcon !== "none" ? (
+      ) : null}
+      {!hasFrameMedia && studioItem?.internalIcon && studioItem.internalIcon !== "none" ? (
         <span
           aria-hidden="true"
           style={studioBorder ? { borderColor: studioBorder.hex } : undefined}
@@ -472,6 +479,17 @@ export function NickDisplay({
     const border = resolveStudioColor(studioItem.borderColor, studioItem.borderCustomHex);
     const swingActive = hasSwingOscillate(studioItem);
     const sandevistanActive = hasSandevistanLayer(studioItem);
+    const safeNickImage = sanitizeStudioImageUrl(studioItem.imageUrl);
+    const safeNickVideo = sanitizeStudioVideoUrl(studioItem.videoUrl);
+    const hasNickMedia = Boolean(safeNickImage || safeNickVideo);
+    const hasNickOverlay = Boolean(
+      (studioItem.internalEffect && studioItem.internalEffect !== "none") ||
+      sandevistanActive ||
+      (studioItem.effectConfig?.layeredEffects?.length ?? 0) > 0 ||
+      studioItem.autoAnimations?.includes("floating_particles") ||
+      studioItem.effectConfig?.particlesEnabled,
+    );
+
     const wrapNick = (node: ReactNode) =>
       swingActive ? (
         <span
@@ -494,18 +512,43 @@ export function NickDisplay({
       return wrapNick(
         <span
           data-sandevistan={sandevistanActive ? "active" : undefined}
-          style={vars}
+          style={{
+            ...vars,
+            ...(hasNickMedia ? { borderColor: border.hex } : {}),
+          }}
           className={cn(
-            "relative inline-flex max-w-full flex-wrap items-baseline font-bold",
-            sandevistanActive ? "studio-nick-sandevistan-trail px-1" : "",
+            "relative inline-flex max-w-full flex-wrap items-baseline overflow-hidden font-bold",
+            hasNickMedia
+              ? "rounded-lg border-2 px-3 py-1 shadow-md"
+              : sandevistanActive
+                ? "studio-nick-sandevistan-trail px-1"
+                : "",
             className,
           )}
         >
+          <StudioMediaBackdrop
+            imageUrl={safeNickImage}
+            videoUrl={safeNickVideo}
+            title={studioItem.name}
+            className="rounded-lg"
+          />
+          {hasNickOverlay ? (
+            <StudioInternalEffectOverlay
+              effect={studioItem.internalEffect}
+              effectConfig={studioItem.effectConfig}
+              sandevistanActive={sandevistanActive}
+              particlesActive={Boolean(
+                studioItem.autoAnimations?.includes("floating_particles") ||
+                studioItem.effectConfig?.particlesEnabled,
+              )}
+              className="rounded-lg"
+            />
+          ) : null}
           {studioItem.internalIcon && studioItem.internalIcon !== "none" ? (
             <StudioIconGlyph
               icon={studioItem.internalIcon}
               color={border.brightHex}
-              className="mr-1 inline size-[0.9em] self-center"
+              className="relative z-10 mr-1 inline size-[0.9em] self-center"
             />
           ) : null}
           {chars.map((ch, idx) => {
@@ -513,12 +556,12 @@ export function NickDisplay({
             return (
               <span
                 key={`${idx}-${ch}`}
-                className="studio-nick-split-char"
+                className="studio-nick-split-char relative z-10"
                 style={
                   {
                     "--char-i": idx,
                     color: c,
-                    textShadow: `0 0 8px ${c}`,
+                    textShadow: `0 0 8px ${c}, 0 1px 4px rgba(0,0,0,0.95)`,
                   } as CSSProperties
                 }
               >
@@ -526,7 +569,7 @@ export function NickDisplay({
               </span>
             );
           })}
-          {renderBadge()}
+          <span className="relative z-10 inline-flex items-center">{renderBadge()}</span>
         </span>,
       );
     }
@@ -543,23 +586,50 @@ export function NickDisplay({
     return wrapNick(
       <span
         data-sandevistan={sandevistanActive ? "active" : undefined}
-        style={vars}
+        style={{
+          ...vars,
+          ...(hasNickMedia ? { borderColor: border.hex } : {}),
+        }}
         className={cn(
-          "relative inline-flex items-center gap-1",
-          cls,
-          sandevistanActive ? "studio-nick-sandevistan-trail px-1" : "",
+          "relative inline-flex items-center gap-1 overflow-hidden",
+          hasNickMedia
+            ? "rounded-lg border-2 px-3 py-1 shadow-md"
+            : sandevistanActive
+              ? "studio-nick-sandevistan-trail px-1"
+              : "",
+          !hasNickMedia ? cls : "",
           className,
         )}
       >
+        <StudioMediaBackdrop
+          imageUrl={safeNickImage}
+          videoUrl={safeNickVideo}
+          title={studioItem.name}
+          className="rounded-lg"
+        />
+        {hasNickOverlay ? (
+          <StudioInternalEffectOverlay
+            effect={studioItem.internalEffect}
+            effectConfig={studioItem.effectConfig}
+            sandevistanActive={sandevistanActive}
+            particlesActive={Boolean(
+              studioItem.autoAnimations?.includes("floating_particles") ||
+              studioItem.effectConfig?.particlesEnabled,
+            )}
+            className="rounded-lg"
+          />
+        ) : null}
         {studioItem.internalIcon && studioItem.internalIcon !== "none" ? (
           <StudioIconGlyph
             icon={studioItem.internalIcon}
             color={border.brightHex}
-            className="size-[0.9em]"
+            className="relative z-10 size-[0.9em]"
           />
         ) : null}
-        <span>{name}</span>
-        {renderBadge()}
+        <span className={cn("relative z-10 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]", cls)}>
+          {name}
+        </span>
+        <span className="relative z-10 inline-flex items-center">{renderBadge()}</span>
       </span>,
     );
   }
@@ -696,6 +766,8 @@ export function TagBadge({
     const border = resolveStudioColor(studioDirect.borderColor, studioDirect.borderCustomHex);
     const inner = resolveStudioColor(studioDirect.innerColor, studioDirect.innerCustomHex);
     const safeImg = sanitizeStudioImageUrl(studioDirect.imageUrl);
+    const safeVid = sanitizeStudioVideoUrl(studioDirect.videoUrl);
+    const hasTagMedia = Boolean(safeImg || safeVid);
     const label = studioDirect.shortText || studioDirect.name || "TAG";
     const swingActive = hasSwingOscillate(studioDirect);
     const sandevistanActive = hasSandevistanLayer(studioDirect);
@@ -710,10 +782,16 @@ export function TagBadge({
           color: inner.id === "branco" ? "#0f172a" : border.brightHex,
         }}
         className={cn(
-          "studio-tag-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-md border-2 px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
+          "studio-tag-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-md border-2 px-2.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
           className,
         )}
       >
+        <StudioMediaBackdrop
+          imageUrl={safeImg}
+          videoUrl={safeVid}
+          title={label}
+          className="rounded-md"
+        />
         <StudioInternalEffectOverlay
           effect={studioDirect.internalEffect}
           effectConfig={studioDirect.effectConfig}
@@ -724,27 +802,16 @@ export function TagBadge({
           )}
           className="rounded-md"
         />
-        {safeImg ? (
-          <img
-            src={safeImg}
-            alt=""
-            referrerPolicy="no-referrer"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = "none";
-              reportHealError("Media", `Imagem de tag quebrada: ${safeImg}`, label);
-            }}
-            className="relative z-10 size-3.5 shrink-0 rounded-sm object-cover"
-          />
-        ) : (
+        {!hasTagMedia ? (
           <StudioIconGlyph
             icon={studioDirect.internalIcon}
             color={border.brightHex}
             className="relative z-10 size-3.5"
           />
-        )}
+        ) : null}
         <span
           className={cn(
-            "relative z-10",
+            "relative z-10 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]",
             studioDirect.nickTextStyle === "prismatic"
               ? "studio-nick-prismatic"
               : studioDirect.nickTextStyle === "gold"

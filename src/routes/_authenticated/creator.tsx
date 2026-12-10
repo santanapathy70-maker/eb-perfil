@@ -1508,6 +1508,7 @@ function CreatorPanelPage() {
                     robloxId={me.profile.roblox_id}
                     frame={null}
                     studioFrameOverride={creatorLivePreviewItem}
+                    className="size-24"
                   />
                   <div className="min-w-0">
                     <p className="font-display text-lg font-bold uppercase tracking-wide text-foreground">
@@ -1755,6 +1756,7 @@ function CreatorPanelPage() {
                               robloxId={me.profile.roblox_id}
                               frame={null}
                               studioFrameOverride={previewItem}
+                              className="size-22"
                             />
                             <span className="text-xs text-muted-foreground">{draft.subtitle}</span>
                           </div>

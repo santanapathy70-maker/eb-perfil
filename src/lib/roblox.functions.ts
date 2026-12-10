@@ -154,14 +154,15 @@ export const reconnectSavedAccount = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<ConnectResult> => {
-    const hasSupabase = Boolean(
-      process.env["SUPABASE_URL"] && process.env["SUPABASE_SERVICE_ROLE_KEY"],
-    );
     const verifiedQuick = data.quickToken
       ? await verifyQuickReconnectToken(verifySecret(), data.quickToken)
       : null;
 
-    if (hasSupabase && (!verifiedQuick || verifiedQuick.robloxId !== data.robloxId)) {
+    if (
+      !verifiedQuick ||
+      verifiedQuick.robloxId !== data.robloxId ||
+      verifiedQuick.nick !== data.nick.trim().toLowerCase()
+    ) {
       return { status: "expired" };
     }
 

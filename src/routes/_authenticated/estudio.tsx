@@ -230,7 +230,12 @@ function StudioItemPreviewCard({
 
       {item.kind === "frame" ? (
         <div className="flex items-center gap-4 rounded-xl border border-border/80 bg-background/70 p-4">
-          <MemberAvatar robloxId={robloxId} frame={null} studioFrameOverride={item} />
+          <MemberAvatar
+            robloxId={robloxId}
+            frame={null}
+            studioFrameOverride={item}
+            className="size-24"
+          />
           <div className="min-w-0">
             <p className="font-display text-lg font-bold uppercase tracking-wide text-foreground">
               {item.name || "Nova Moldura"}

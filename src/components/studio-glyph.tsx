@@ -13,13 +13,118 @@ import {
   Zap,
 } from "lucide-react";
 
-import type {
-  StudioEffectConfig,
-  StudioInternalEffectId,
-  StudioInternalIconId,
+import {
+  sanitizeStudioImageUrl,
+  sanitizeStudioVideoUrl,
+  type StudioEffectConfig,
+  type StudioInternalEffectId,
+  type StudioInternalIconId,
 } from "@/lib/studio";
 import { StudioEffectsCanvas } from "@/components/studio-effects-canvas";
 import { cn } from "@/lib/utils";
+
+export function parseStudioVideoEmbed(
+  rawUrl: string | null | undefined,
+): { type: "youtube" | "mp4" | "image"; src: string } | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.match(/\.(mp4|webm|mov)(\?.*)?$/i)) {
+    return { type: "mp4", src: trimmed };
+  }
+  const ytMatch = trimmed.match(
+    /(?:youtube\.com\/(?:shorts\/|embed\/|v\/|.*[?&]v=)|youtu\.be\/)([A-Za-z0-9_-]{11})/i,
+  );
+  if (ytMatch && ytMatch[1]) {
+    const videoId = ytMatch[1];
+    return {
+      type: "youtube",
+      src: `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&loop=1&playlist=${videoId}&controls=0&modestbranding=1&playsinline=1&rel=0`,
+    };
+  }
+  return { type: "image", src: trimmed };
+}
+
+/**
+ * Fundo de mídia em tela cheia (imagem, GIF, MP4 ou YouTube Shorts) ocupando 100% da área
+ * de qualquer categoria do Estúdio (Banner, Moldura, Nick, Patente, Divisão ou Tag),
+ * sem nunca renderizar miniatura/bolinha no canto.
+ */
+export function StudioMediaBackdrop({
+  imageUrl,
+  videoUrl,
+  title = "Estúdio",
+  className,
+}: {
+  imageUrl?: string | null | undefined;
+  videoUrl?: string | null | undefined;
+  title?: string | undefined;
+  className?: string | undefined;
+}) {
+  const safeImage = sanitizeStudioImageUrl(imageUrl);
+  const safeVideo = sanitizeStudioVideoUrl(videoUrl);
+  const mediaEmbed = parseStudioVideoEmbed(safeVideo ?? safeImage);
+
+  if (!safeImage && !mediaEmbed) return null;
+
+  return (
+    <span
+      data-studio-media-backdrop="full"
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-0 z-[0] size-full overflow-hidden",
+        className,
+      )}
+    >
+      {safeImage && mediaEmbed?.type !== "image" ? (
+        <img
+          src={safeImage}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).style.display = "none";
+          }}
+          className="pointer-events-none absolute inset-0 size-full w-full object-cover opacity-95"
+        />
+      ) : null}
+
+      {mediaEmbed ? (
+        mediaEmbed.type === "youtube" ? (
+          <iframe
+            src={mediaEmbed.src}
+            title={`Mídia ${title}`}
+            className="pointer-events-none absolute -inset-[20%] size-[140%] object-cover"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          />
+        ) : mediaEmbed.type === "mp4" ? (
+          <video
+            src={mediaEmbed.src}
+            autoPlay
+            muted
+            loop
+            playsInline
+            onError={(e) => {
+              (e.currentTarget as HTMLVideoElement).style.display = "none";
+            }}
+            className="pointer-events-none absolute inset-0 size-full w-full object-cover opacity-95"
+          />
+        ) : (
+          <img
+            src={mediaEmbed.src}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+            }}
+            className="pointer-events-none absolute inset-0 size-full w-full object-cover opacity-95"
+          />
+        )
+      ) : null}
+
+      <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/20 to-black/20" />
+    </span>
+  );
+}
 
 /** Ícone SVG interno seguro renderizado dentro de criações do Estúdio (sem HTML injetado). */
 export function StudioIconGlyph({

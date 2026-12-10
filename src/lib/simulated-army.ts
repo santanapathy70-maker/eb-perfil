@@ -246,7 +246,7 @@ export function hydrateLiveRobloxAvatars(): Promise<string[]> {
         );
         if (valid.length >= 15) {
           const cleanSeed = REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
-          const merged = Array.from(new Set([...valid, ...cleanSeed])).slice(0, 220);
+          const merged = Array.from(new Set([...valid, ...cleanSeed]));
           liveApprovedUrlsMemory = merged;
           try {
             window.localStorage.setItem(AVATAR_POOL_CACHE_KEY, JSON.stringify(merged));

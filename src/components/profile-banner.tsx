@@ -303,60 +303,72 @@ export function ProfileBanner({
         className,
       )}
     >
-      {safeImageUrl && mediaEmbed?.type !== "image" ? (
-        <img
-          src={safeImageUrl}
-          alt=""
-          referrerPolicy="no-referrer"
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).style.display = "none";
-            reportHealError("Media", `Imagem quebrada no banner: ${safeImageUrl}`, meta.name);
-          }}
-          className="pointer-events-none absolute inset-0 z-[0] size-full object-cover opacity-95"
-        />
-      ) : null}
-
-      {mediaEmbed ? (
-        <>
-          {mediaEmbed.type === "youtube" ? (
-            <div className="pointer-events-none absolute inset-0 z-[1] size-full overflow-hidden">
-              <iframe
-                src={mediaEmbed.src}
-                title={`Vídeo do banner ${meta.name}`}
-                className="pointer-events-none absolute -inset-[20%] size-[140%] object-cover"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              />
-            </div>
-          ) : mediaEmbed.type === "mp4" ? (
-            <video
-              src={mediaEmbed.src}
-              autoPlay
-              muted
-              loop
-              playsInline
-              onError={(e) => {
-                (e.currentTarget as HTMLVideoElement).style.display = "none";
-                reportHealError("Media", `Vídeo quebrado no banner: ${mediaEmbed.src}`, meta.name);
-              }}
-              className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-95"
-            />
-          ) : (
+      {safeImageUrl || mediaEmbed ? (
+        <span
+          data-studio-media-backdrop="full"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[0] size-full overflow-hidden rounded-xl"
+        >
+          {safeImageUrl && mediaEmbed?.type !== "image" ? (
             <img
-              src={mediaEmbed.src}
+              src={safeImageUrl}
               alt=""
               referrerPolicy="no-referrer"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).style.display = "none";
-                reportHealError("Media", `Imagem quebrada no banner: ${mediaEmbed.src}`, meta.name);
+                reportHealError("Media", `Imagem quebrada no banner: ${safeImageUrl}`, meta.name);
               }}
-              className="pointer-events-none absolute inset-0 z-[1] size-full object-cover opacity-95"
+              className="pointer-events-none absolute inset-0 z-[0] size-full w-full object-cover opacity-95"
             />
-          )}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/55 via-transparent to-black/15"
-          />
-        </>
+          ) : null}
+
+          {mediaEmbed ? (
+            <>
+              {mediaEmbed.type === "youtube" ? (
+                <div className="pointer-events-none absolute inset-0 z-[1] size-full overflow-hidden">
+                  <iframe
+                    src={mediaEmbed.src}
+                    title={`Vídeo do banner ${meta.name}`}
+                    className="pointer-events-none absolute -inset-[20%] size-[140%] object-cover"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  />
+                </div>
+              ) : mediaEmbed.type === "mp4" ? (
+                <video
+                  src={mediaEmbed.src}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  onError={(e) => {
+                    (e.currentTarget as HTMLVideoElement).style.display = "none";
+                    reportHealError("Media", `Vídeo quebrado no banner: ${mediaEmbed.src}`, meta.name);
+                  }}
+                  className="pointer-events-none absolute inset-0 z-[1] size-full w-full object-cover opacity-95"
+                />
+              ) : (
+                <img
+                  src={mediaEmbed.src}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = "none";
+                    reportHealError(
+                      "Media",
+                      `Imagem quebrada no banner: ${mediaEmbed.src}`,
+                      meta.name,
+                    );
+                  }}
+                  className="pointer-events-none absolute inset-0 z-[1] size-full w-full object-cover opacity-95"
+                />
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/55 via-transparent to-black/15"
+              />
+            </>
+          ) : null}
+        </span>
       ) : null}
 
       {hasOverlayFx && st ? (
