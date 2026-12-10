@@ -1824,8 +1824,16 @@
 /* Efeito Sandevistan (Silhuetas neon multicoloridas: ciano, verde, roxo, dourado em alta velocidade) */
 .studio-fx-sandevistan {
   background:
-    radial-gradient(circle at 82% 45%, color-mix(in srgb, var(--sandevistan-c4, #facc15) 32%, transparent), transparent 46%),
-    radial-gradient(circle at 38% 55%, color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 30%, transparent), transparent 48%),
+    radial-gradient(
+      circle at 82% 45%,
+      color-mix(in srgb, var(--sandevistan-c4, #facc15) 32%, transparent),
+      transparent 46%
+    ),
+    radial-gradient(
+      circle at 38% 55%,
+      color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 30%, transparent),
+      transparent 48%
+    ),
     linear-gradient(
       95deg,
       color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 18%, transparent) 0%,
@@ -1853,28 +1861,32 @@
   background: linear-gradient(180deg, transparent, var(--sandevistan-c1, #06b6d4), transparent);
   box-shadow: 0 0 18px var(--sandevistan-c1, #06b6d4);
   opacity: 0.72;
-  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
 }
 
 .sandevistan-ghost-2 {
   background: linear-gradient(180deg, transparent, var(--sandevistan-c2, #22c55e), transparent);
   box-shadow: 0 0 18px var(--sandevistan-c2, #22c55e);
   opacity: 0.68;
-  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) 0.16s infinite;
+  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1)
+    0.16s infinite;
 }
 
 .sandevistan-ghost-3 {
   background: linear-gradient(180deg, transparent, var(--sandevistan-c3, #a855f7), transparent);
   box-shadow: 0 0 18px var(--sandevistan-c3, #a855f7);
   opacity: 0.65;
-  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) 0.32s infinite;
+  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1)
+    0.32s infinite;
 }
 
 .sandevistan-ghost-4 {
   background: linear-gradient(180deg, transparent, var(--sandevistan-c4, #facc15), transparent);
   box-shadow: 0 0 18px var(--sandevistan-c4, #facc15);
   opacity: 0.62;
-  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) 0.48s infinite;
+  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1)
+    0.48s infinite;
 }
 
 @keyframes sandevistan-afterimage {
@@ -1909,6 +1921,135 @@
   transform-origin: center center;
   animation: studio-swing-pendulum var(--swing-speed, 1.5s) ease-in-out infinite;
   will-change: transform;
+}
+
+/* Animações Prontas do Estúdio (8 Estilos de Movimento e Efeito) */
+@keyframes studio-anim-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.studio-anim-float {
+  animation: studio-anim-float 2.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes studio-anim-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: brightness(1) drop-shadow(0 0 4px rgba(6, 182, 212, 0.4));
+  }
+  50% {
+    transform: scale(1.04);
+    filter: brightness(1.22) drop-shadow(0 0 16px rgba(6, 182, 212, 0.85));
+  }
+}
+
+.studio-anim-pulse {
+  animation: studio-anim-pulse 2.2s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+@keyframes studio-anim-tremor {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-2px, 2px);
+  }
+  40% {
+    transform: translate(-2px, -2px);
+  }
+  60% {
+    transform: translate(2px, 2px);
+  }
+  80% {
+    transform: translate(2px, -2px);
+  }
+}
+
+.studio-anim-tremor {
+  animation: studio-anim-tremor 0.35s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes studio-anim-tilt {
+  0%,
+  100% {
+    transform: perspective(400px) rotateY(-8deg) rotateX(4deg);
+  }
+  50% {
+    transform: perspective(400px) rotateY(8deg) rotateX(-4deg);
+  }
+}
+
+.studio-anim-tilt {
+  animation: studio-anim-tilt 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes studio-anim-zoom {
+  0%,
+  100% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.studio-anim-zoom {
+  animation: studio-anim-zoom 2.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes studio-anim-wave {
+  0% {
+    transform: translateY(0) skewX(0deg);
+  }
+  25% {
+    transform: translateY(-3px) skewX(2deg);
+  }
+  50% {
+    transform: translateY(0) skewX(0deg);
+  }
+  75% {
+    transform: translateY(3px) skewX(-2deg);
+  }
+  100% {
+    transform: translateY(0) skewX(0deg);
+  }
+}
+
+.studio-anim-wave {
+  animation: studio-anim-wave 2.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes studio-anim-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.studio-anim-spin {
+  animation: studio-anim-spin 8s linear infinite;
+  will-change: transform;
+}
+
+.studio-fx-outward {
+  overflow: visible !important;
+  filter: drop-shadow(0 0 16px rgba(6, 182, 212, 0.45));
 }
 
 .studio-nick-sandevistan-trail {

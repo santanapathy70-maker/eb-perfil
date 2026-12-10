@@ -111,10 +111,16 @@ export function StudioEffectsCanvas({
   return (
     <canvas
       ref={canvasRef}
-      width={320}
-      height={120}
+      width={360}
+      height={140}
       aria-hidden="true"
-      className={cn("pointer-events-none absolute inset-0 z-[2] size-full opacity-80", className)}
+      className={cn(
+        "pointer-events-none absolute z-[2] opacity-85",
+        effectConfig?.effectDirection === "outward"
+          ? "overflow-visible -inset-4 scale-110 size-[calc(100%+2rem)]"
+          : "overflow-hidden inset-0 size-full",
+        className,
+      )}
     />
   );
 }

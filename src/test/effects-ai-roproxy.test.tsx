@@ -524,4 +524,41 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
       }
     });
   });
+
+  it("permite construir efeitos manuais, selecionar direção outward/inward e alternar bibliotecas temáticas", async () => {
+    const onApply = vi.fn();
+    render(
+      <StudioAiEffectsChat
+        targetKind="banner"
+        currentAutoAnimations={["pulse_glow"]}
+        currentInternalEffect="none"
+        currentEffectConfig={{ effectDirection: "outward" }}
+        onApplyEffect={onApply}
+      />,
+    );
+
+    // 1. Alterna para a aba do Construtor Manual
+    const manualTabBtn = screen.getByRole("button", { name: /Criar Meu Próprio Efeito/i });
+    fireEvent.click(manualTabBtn);
+
+    expect(screen.getByText(/1\. Tipo de Efeito/i)).toBeInTheDocument();
+    expect(screen.getByText(/2\. Direção do Efeito/i)).toBeInTheDocument();
+
+    // 2. Clica para aplicar o efeito manual montado
+    const equipBtn = screen.getByRole("button", { name: /Equipar Agora \/ Aplicar na Prévia/i });
+    fireEvent.click(equipBtn);
+
+    expect(onApply).toHaveBeenCalledTimes(1);
+    const manualArg = onApply.mock.calls[0]![0];
+    expect(manualArg.effectConfig.effectDirection).toBe("outward");
+    expect(manualArg.effectConfig.glowEnabled).toBe(true);
+
+    // 3. Alterna para a aba de Biblioteca & Temáticas
+    const libraryTabBtn = screen.getByRole("button", { name: /Biblioteca & Temáticas/i });
+    fireEvent.click(libraryTabBtn);
+
+    expect(screen.getByRole("button", { name: /Anime & Shonen/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Militar & Tático/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cósmico & Mítico/i })).toBeInTheDocument();
+  });
 });

@@ -236,7 +236,10 @@ export function StudioInternalEffectOverlay({
             data-fx-layer={layer}
             aria-hidden="true"
             className={cn(
-              "pointer-events-none absolute inset-0 z-[2] overflow-hidden",
+              "pointer-events-none absolute z-[2]",
+              effectConfig?.effectDirection === "outward"
+                ? "overflow-visible -inset-4 scale-110"
+                : "overflow-hidden inset-0",
               cls,
               className,
             )}

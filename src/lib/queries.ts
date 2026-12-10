@@ -698,57 +698,126 @@ async function fetchDeletedShopIds(): Promise<string[]> {
   return ids;
 }
 
-async function fetchShop() {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error("Sessão expirada. Entre novamente.");
-  const [
-    settings,
-    items,
-    owned,
-    products,
-    prizes,
-    orders,
-    eventItems,
-    limitedClaims,
-    studioData,
-    deletedShopIds,
-  ] = await Promise.all([
-    supabase.from("app_settings").select("coin_discount, vip_discount").single(),
-    supabase.from("shop_items").select("id, kind, name, price").order("sort"),
-    supabase.from("user_items").select("item_id"),
-    supabase
-      .from("vip_products")
-      .select("id, kind, name, description, price_cents, spins")
-      .order("sort"),
-    supabase.from("roulette_prizes").select("rank, tier, weight"),
-    supabase
-      .from("pix_orders")
-      .select("id, product_name, division, amount_cents, status, created_at")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(20),
-    fetchEventShopItems(),
-    fetchLimitedClaims(),
-    fetchStudioData(),
-    fetchDeletedShopIds(),
-  ]);
-  ensureEventRewardsRegistered();
-  return {
-    settings: must(settings),
-    items: must(items),
-    owned: must(owned).map((o) => o.item_id),
-    products: must(products),
-    prizes: must(prizes),
-    orders: must(orders),
-    eventItems,
-    limitedClaims,
-    studioItems: studioData.items,
-    deletedShopIds,
-  };
+const SHOP_CACHE_KEY = "eb_cached_shop_v1";
+
+function readCachedShop(): Shop | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SHOP_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as Shop) : null;
+  } catch {
+    return null;
+  }
 }
-export type Shop = Awaited<ReturnType<typeof fetchShop>>;
+
+function saveCachedShop(data: Shop): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SHOP_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // quota ignore
+  }
+}
+
+async function fetchShop(): Promise<Shop> {
+  const cached = readCachedShop();
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      if (cached) return cached;
+      throw new Error("Sessão expirada. Entre novamente.");
+    }
+    const [
+      settings,
+      items,
+      owned,
+      products,
+      prizes,
+      orders,
+      eventItems,
+      limitedClaims,
+      studioData,
+      deletedShopIds,
+    ] = await Promise.all([
+      supabase.from("app_settings").select("coin_discount, vip_discount").single(),
+      supabase.from("shop_items").select("id, kind, name, price").order("sort"),
+      supabase.from("user_items").select("item_id"),
+      supabase
+        .from("vip_products")
+        .select("id, kind, name, description, price_cents, spins")
+        .order("sort"),
+      supabase.from("roulette_prizes").select("rank, tier, weight"),
+      supabase
+        .from("pix_orders")
+        .select("id, product_name, division, amount_cents, status, created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(20),
+      fetchEventShopItems(),
+      fetchLimitedClaims(),
+      fetchStudioData(),
+      fetchDeletedShopIds(),
+    ]);
+    ensureEventRewardsRegistered();
+    const result: Shop = {
+      settings: must(settings),
+      items: must(items),
+      owned: must(owned).map((o) => o.item_id),
+      products: must(products),
+      prizes: must(prizes),
+      orders: must(orders),
+      eventItems,
+      limitedClaims,
+      studioItems: studioData.items,
+      deletedShopIds,
+    };
+    saveCachedShop(result);
+    return result;
+  } catch (err) {
+    reportHealError("Shop", err, "fetchShop");
+    if (cached) return cached;
+    throw err;
+  }
+}
+export type Shop = {
+  settings: { coin_discount: number; vip_discount: number };
+  items: Array<{ id: string; kind: string; name: string; price: number }>;
+  owned: string[];
+  products: Array<{
+    id: string;
+    kind: string;
+    name: string;
+    description: string;
+    price_cents: number;
+    spins: number;
+  }>;
+  prizes: Array<{ rank: string; tier: string; weight: number }>;
+  orders: Array<{
+    id: string;
+    product_name: string;
+    division: string | null;
+    amount_cents: number;
+    status: string;
+    created_at: string;
+  }>;
+  eventItems: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    price: number;
+    badgeUrl?: string;
+    description?: string;
+    rarity?: string;
+    exclusiveRole?: string;
+    sourceEvent: string;
+    themeKey: string;
+  }>;
+  limitedClaims: Record<string, number>;
+  studioItems: StudioItem[];
+  deletedShopIds: string[];
+};
 export type VipProduct = Shop["products"][number];
 export const shopQuery = queryOptions({ queryKey: ["shop"], queryFn: fetchShop });
 
@@ -823,39 +892,108 @@ export const supportTicketsQuery = queryOptions({
   },
 });
 
+const COMMUNITY_CHAT_CACHE_KEY = "eb_cached_community_chat_v2";
+const COMMUNITY_EVENTS_CACHE_KEY = "eb_cached_community_events_v2";
+const TRADE_OFFERS_CACHE_KEY = "eb_cached_trade_offers_v2";
+
+function readCachedCommunityChat(): CommunityChatMessage[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(COMMUNITY_CHAT_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as CommunityChatMessage[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedCommunityChat(data: CommunityChatMessage[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(COMMUNITY_CHAT_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // quota
+  }
+}
+
+function readCachedCommunityEvents(): CommunityEvent[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(COMMUNITY_EVENTS_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as CommunityEvent[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedCommunityEvents(data: CommunityEvent[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(COMMUNITY_EVENTS_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // quota
+  }
+}
+
+function readCachedTradeOffers(): TradeOffer[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(TRADE_OFFERS_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as TradeOffer[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedTradeOffers(data: TradeOffer[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(TRADE_OFFERS_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // quota
+  }
+}
+
 export const communityChatQuery = queryOptions({
   queryKey: ["community-chat"],
   queryFn: async (): Promise<CommunityChatMessage[]> => {
-    const { data, error } = await supabase
-      .from("avisos_eb")
-      .select("id, mensagem, autor_nick, criado_em, dados")
-      .eq("tipo", "community_chat")
-      .order("criado_em", { ascending: false })
-      .limit(80);
-    if (error) throw error;
-    return data
-      .map((row) => {
-        const d = (row.dados ?? {}) as Record<string, unknown>;
-        const rawPalette = d["nickPalette"];
-        return {
-          id: row.id,
-          userId: String(d["userId"] ?? ""),
-          nick: String(d["nick"] ?? row.autor_nick),
-          rank: String(d["rank"] ?? "Militar"),
-          equippedTag: typeof d["equippedTag"] === "string" ? d["equippedTag"] : null,
-          equippedFrame: typeof d["equippedFrame"] === "string" ? d["equippedFrame"] : null,
-          equippedNickEffect:
-            typeof d["equippedNickEffect"] === "string" ? d["equippedNickEffect"] : null,
-          nickPalette:
-            rawPalette && typeof rawPalette === "object" && !Array.isArray(rawPalette)
-              ? (parseExtraData({ nick_palette: rawPalette }).nick_palette ?? null)
-              : null,
-          isCreatorSender: Boolean(d["isCreatorSender"]),
-          message: String(d["message"] ?? row.mensagem),
-          createdAt: String(d["createdAt"] ?? row.criado_em),
-        };
-      })
-      .reverse();
+    try {
+      const { data, error } = await supabase
+        .from("avisos_eb")
+        .select("id, mensagem, autor_nick, criado_em, dados")
+        .eq("tipo", "community_chat")
+        .order("criado_em", { ascending: false })
+        .limit(80);
+      if (!error && Array.isArray(data)) {
+        const msgs = data
+          .map((row) => {
+            const d = (row.dados ?? {}) as Record<string, unknown>;
+            const rawPalette = d["nickPalette"];
+            return {
+              id: row.id,
+              userId: String(d["userId"] ?? ""),
+              nick: String(d["nick"] ?? row.autor_nick),
+              rank: String(d["rank"] ?? "Militar"),
+              equippedTag: typeof d["equippedTag"] === "string" ? d["equippedTag"] : null,
+              equippedFrame: typeof d["equippedFrame"] === "string" ? d["equippedFrame"] : null,
+              equippedNickEffect:
+                typeof d["equippedNickEffect"] === "string" ? d["equippedNickEffect"] : null,
+              nickPalette:
+                rawPalette && typeof rawPalette === "object" && !Array.isArray(rawPalette)
+                  ? (parseExtraData({ nick_palette: rawPalette }).nick_palette ?? null)
+                  : null,
+              isCreatorSender: Boolean(d["isCreatorSender"]),
+              message: String(d["message"] ?? row.mensagem),
+              createdAt: String(d["createdAt"] ?? row.criado_em),
+            };
+          })
+          .reverse();
+        saveCachedCommunityChat(msgs);
+        return msgs;
+      }
+    } catch (err) {
+      reportHealError("CommunityChat", err, "communityChatQuery");
+    }
+    return readCachedCommunityChat() ?? [];
   },
   refetchInterval: 10_000,
 });
@@ -863,55 +1001,71 @@ export const communityChatQuery = queryOptions({
 export const communityEventsQuery = queryOptions({
   queryKey: ["community-events"],
   queryFn: async (): Promise<CommunityEvent[]> => {
-    const { data, error } = await supabase
-      .from("avisos_eb")
-      .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
-      .eq("tipo", "community_event")
-      .order("criado_em", { ascending: false })
-      .limit(50);
-    if (error) throw error;
-    return data.map((row) => {
-      const d = (row.dados ?? {}) as Record<string, unknown>;
-      return {
-        id: row.id,
-        title: row.titulo,
-        description: row.mensagem,
-        location: String(d["location"] ?? "Quartel General"),
-        category: String(d["category"] ?? row.categoria),
-        startsAt: String(d["startsAt"] ?? row.criado_em),
-        authorNick: row.autor_nick,
-        createdAt: row.criado_em,
-      };
-    });
+    try {
+      const { data, error } = await supabase
+        .from("avisos_eb")
+        .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+        .eq("tipo", "community_event")
+        .order("criado_em", { ascending: false })
+        .limit(50);
+      if (!error && Array.isArray(data)) {
+        const events = data.map((row) => {
+          const d = (row.dados ?? {}) as Record<string, unknown>;
+          return {
+            id: row.id,
+            title: row.titulo,
+            description: row.mensagem,
+            location: String(d["location"] ?? "Quartel General"),
+            category: String(d["category"] ?? row.categoria),
+            startsAt: String(d["startsAt"] ?? row.criado_em),
+            authorNick: row.autor_nick,
+            createdAt: row.criado_em,
+          };
+        });
+        saveCachedCommunityEvents(events);
+        return events;
+      }
+    } catch (err) {
+      reportHealError("CommunityEvents", err, "communityEventsQuery");
+    }
+    return readCachedCommunityEvents() ?? [];
   },
 });
 
 export const tradeOffersQuery = queryOptions({
   queryKey: ["trade-offers"],
   queryFn: async (): Promise<TradeOffer[]> => {
-    const { data, error } = await supabase
-      .from("avisos_eb")
-      .select("id, autor_nick, criado_em, dados")
-      .eq("tipo", "trade_offer")
-      .order("criado_em", { ascending: false })
-      .limit(60);
-    if (error) throw error;
-    return data.map((row) => {
-      const d = (row.dados ?? {}) as Record<string, unknown>;
-      return {
-        id: row.id,
-        fromUserId: String(d["fromUserId"] ?? ""),
-        fromNick: String(d["fromNick"] ?? row.autor_nick),
-        offerCoins: Number(d["offerCoins"] ?? 0),
-        offerItemId: typeof d["offerItemId"] === "string" ? d["offerItemId"] : null,
-        requestCoins: Number(d["requestCoins"] ?? 0),
-        requestItemId: typeof d["requestItemId"] === "string" ? d["requestItemId"] : null,
-        note: String(d["note"] ?? ""),
-        status: (d["status"] as TradeOffer["status"]) ?? "open",
-        acceptedByNick: typeof d["acceptedByNick"] === "string" ? d["acceptedByNick"] : null,
-        createdAt: String(d["createdAt"] ?? row.criado_em),
-      };
-    });
+    try {
+      const { data, error } = await supabase
+        .from("avisos_eb")
+        .select("id, autor_nick, criado_em, dados")
+        .eq("tipo", "trade_offer")
+        .order("criado_em", { ascending: false })
+        .limit(60);
+      if (!error && Array.isArray(data)) {
+        const trades = data.map((row) => {
+          const d = (row.dados ?? {}) as Record<string, unknown>;
+          return {
+            id: row.id,
+            fromUserId: String(d["fromUserId"] ?? ""),
+            fromNick: String(d["fromNick"] ?? row.autor_nick),
+            offerCoins: Number(d["offerCoins"] ?? 0),
+            offerItemId: typeof d["offerItemId"] === "string" ? d["offerItemId"] : null,
+            requestCoins: Number(d["requestCoins"] ?? 0),
+            requestItemId: typeof d["requestItemId"] === "string" ? d["requestItemId"] : null,
+            note: String(d["note"] ?? ""),
+            status: (d["status"] as TradeOffer["status"]) ?? "open",
+            acceptedByNick: typeof d["acceptedByNick"] === "string" ? d["acceptedByNick"] : null,
+            createdAt: String(d["createdAt"] ?? row.criado_em),
+          };
+        });
+        saveCachedTradeOffers(trades);
+        return trades;
+      }
+    } catch (err) {
+      reportHealError("TradeOffers", err, "tradeOffersQuery");
+    }
+    return readCachedTradeOffers() ?? [];
   },
 });
 

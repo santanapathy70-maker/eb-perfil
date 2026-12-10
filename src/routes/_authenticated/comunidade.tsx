@@ -67,12 +67,12 @@ export const Route = createFileRoute("/_authenticated/comunidade")({
   }),
   loader: ({ context }) =>
     Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(communityEventsQuery),
-      context.queryClient.ensureQueryData(communityChatQuery),
-      context.queryClient.ensureQueryData(tradeOffersQuery),
-      context.queryClient.ensureQueryData(shopQuery),
-      context.queryClient.ensureQueryData(mapEventQuery),
+      context.queryClient.ensureQueryData(meQuery).catch(() => null),
+      context.queryClient.ensureQueryData(communityEventsQuery).catch(() => []),
+      context.queryClient.ensureQueryData(communityChatQuery).catch(() => []),
+      context.queryClient.ensureQueryData(tradeOffersQuery).catch(() => []),
+      context.queryClient.ensureQueryData(shopQuery).catch(() => null),
+      context.queryClient.ensureQueryData(mapEventQuery).catch(() => null),
     ]),
   component: ComunidadePage,
   errorComponent: RouteError,

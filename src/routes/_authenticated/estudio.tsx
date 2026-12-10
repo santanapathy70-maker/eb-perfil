@@ -1862,6 +1862,86 @@ function EstudioPage() {
                       })}
                     </div>
                   </div>
+
+                  <div className="space-y-2 border-t border-border/60 pt-3">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-bold uppercase tracking-wider text-primary">
+                        Direção do Efeito Visual ({STUDIO_KIND_LABELS[kind]})
+                      </Label>
+                      <span className="text-[0.68rem] text-muted-foreground">
+                        {(effectConfig?.effectDirection ?? "inward") === "outward"
+                          ? "Vazando para fora (overflow: visible)"
+                          : "Contido no interior (overflow: hidden)"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEffectConfig((prev) => ({
+                            ...(prev ?? {
+                              swingEnabled: autoAnimations.includes("swing_oscillate"),
+                              swingAngleDeg: 7,
+                              swingSpeedSec: 2.2,
+                              sandevistanEnabled:
+                                autoAnimations.includes("sandevistan_trail") ||
+                                internalEffect === "sandevistan",
+                              sandevistanColors: ["#06b6d4", "#22c55e", "#a855f7", "#facc15"],
+                              sandevistanSpeedSec: 1.4,
+                              layeredEffects: internalEffect !== "none" ? [internalEffect] : [],
+                              particlesEnabled: autoAnimations.includes("floating_particles"),
+                            }),
+                            effectDirection: "outward",
+                          }));
+                        }}
+                        className={cn(
+                          "flex min-h-12 flex-col justify-center rounded-xl border p-2.5 text-left transition-all",
+                          (effectConfig?.effectDirection ?? "inward") === "outward"
+                            ? "border-cyan-400 bg-cyan-500/20 text-cyan-200 ring-2 ring-cyan-400/50"
+                            : "border-border bg-background/60 text-muted-foreground hover:border-primary/45",
+                        )}
+                      >
+                        <span className="text-xs font-bold">✨ Para Fora (Externo / Outward)</span>
+                        <span className="text-[0.65rem] text-muted-foreground">
+                          Vaza os limites com overflow: visible, espalha partículas e auras além da
+                          borda
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEffectConfig((prev) => ({
+                            ...(prev ?? {
+                              swingEnabled: autoAnimations.includes("swing_oscillate"),
+                              swingAngleDeg: 7,
+                              swingSpeedSec: 2.2,
+                              sandevistanEnabled:
+                                autoAnimations.includes("sandevistan_trail") ||
+                                internalEffect === "sandevistan",
+                              sandevistanColors: ["#06b6d4", "#22c55e", "#a855f7", "#facc15"],
+                              sandevistanSpeedSec: 1.4,
+                              layeredEffects: internalEffect !== "none" ? [internalEffect] : [],
+                              particlesEnabled: autoAnimations.includes("floating_particles"),
+                            }),
+                            effectDirection: "inward",
+                          }));
+                        }}
+                        className={cn(
+                          "flex min-h-12 flex-col justify-center rounded-xl border p-2.5 text-left transition-all",
+                          (effectConfig?.effectDirection ?? "inward") === "inward"
+                            ? "border-primary bg-primary/20 text-primary ring-2 ring-primary/50"
+                            : "border-border bg-background/60 text-muted-foreground hover:border-primary/45",
+                        )}
+                      >
+                        <span className="text-xs font-bold">🛡️ Para Dentro (Interno / Inward)</span>
+                        <span className="text-[0.65rem] text-muted-foreground">
+                          Fica contido com overflow: hidden, preenchendo a textura e interior do
+                          item
+                        </span>
+                      </button>
+                    </div>
+                  </div>
                 </section>
 
                 {/* 5. Seletor de Loja de Destino */}

@@ -298,6 +298,7 @@ export function ProfileBanner({
       }
       className={cn(
         "profile-banner-base rounded-xl border border-primary/40 shadow-inner",
+        st?.effectConfig?.effectDirection === "outward" && "overflow-visible studio-fx-outward",
         meta.className,
         compact ? "h-20 min-h-20 px-3 py-2" : "h-28 min-h-28 px-4 py-3 sm:h-32 sm:min-h-32",
         className,

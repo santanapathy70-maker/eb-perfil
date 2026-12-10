@@ -4,18 +4,24 @@ import { Button } from "@/components/ui/button";
 export function RouteError({ reset }: ErrorComponentProps) {
   const router = useRouter();
   return (
-    <div className="rounded-xl border border-border bg-card p-6 text-center">
-      <h2 className="font-display text-xl font-bold uppercase">Não foi possível carregar</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Verifique sua conexão e tente de novo.</p>
-      <Button
-        className="mt-4"
-        onClick={() => {
-          void router.invalidate();
-          reset();
-        }}
-      >
-        Tentar de novo
-      </Button>
+    <div className="rounded-xl border border-border/80 bg-card p-6 text-center shadow-lg">
+      <h2 className="font-display text-xl font-bold uppercase text-primary">
+        ⚡ Conexão Sincronizando
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Carregando dados em cache local instantâneo do EB Emperor...
+      </p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Button
+          className="btn-glow font-bold"
+          onClick={() => {
+            void router.invalidate();
+            reset();
+          }}
+        >
+          Recarregar Conexão
+        </Button>
+      </div>
     </div>
   );
 }

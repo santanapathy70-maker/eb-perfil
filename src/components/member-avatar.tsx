@@ -317,7 +317,10 @@ export function MemberAvatar({
       data-sandevistan={sandevistanActive ? "active" : undefined}
       style={studioVars}
       className={cn(
-        "avatar-frame relative size-18 shrink-0 overflow-hidden",
+        "avatar-frame relative size-18 shrink-0",
+        studioItem?.effectConfig?.effectDirection === "outward"
+          ? "overflow-visible studio-fx-outward"
+          : "overflow-hidden",
         studioItem ? "studio-frame-wrap" : frameClass(frame),
         hasFrameMedia ? "p-2" : "",
         className,
@@ -517,7 +520,10 @@ export function NickDisplay({
             ...(hasNickMedia ? { borderColor: border.hex } : {}),
           }}
           className={cn(
-            "relative inline-flex max-w-full flex-wrap items-baseline overflow-hidden font-bold",
+            "relative inline-flex max-w-full flex-wrap items-baseline font-bold",
+            studioItem.effectConfig?.effectDirection === "outward"
+              ? "overflow-visible studio-fx-outward"
+              : "overflow-hidden",
             hasNickMedia
               ? "rounded-lg border-2 px-3 py-1 shadow-md"
               : sandevistanActive
@@ -591,7 +597,10 @@ export function NickDisplay({
           ...(hasNickMedia ? { borderColor: border.hex } : {}),
         }}
         className={cn(
-          "relative inline-flex items-center gap-1 overflow-hidden",
+          "relative inline-flex items-center gap-1",
+          studioItem.effectConfig?.effectDirection === "outward"
+            ? "overflow-visible studio-fx-outward"
+            : "overflow-hidden",
           hasNickMedia
             ? "rounded-lg border-2 px-3 py-1 shadow-md"
             : sandevistanActive
@@ -782,7 +791,10 @@ export function TagBadge({
           color: inner.id === "branco" ? "#0f172a" : border.brightHex,
         }}
         className={cn(
-          "studio-tag-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-md border-2 px-2.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
+          "studio-tag-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 rounded-md border-2 px-2.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
+          studioDirect.effectConfig?.effectDirection === "outward"
+            ? "overflow-visible studio-fx-outward"
+            : "overflow-hidden",
           className,
         )}
       >

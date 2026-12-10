@@ -48,7 +48,10 @@ export function DivisionBadge({
           color: inner.id === "branco" ? "#0f172a" : border.brightHex,
         }}
         className={cn(
-          "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-full border-2 px-3 py-1 text-xs font-bold",
+          "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-bold",
+          st.effectConfig?.effectDirection === "outward"
+            ? "overflow-visible studio-fx-outward"
+            : "overflow-hidden",
           className,
         )}
       >
@@ -137,7 +140,10 @@ export function StudioRankChip({
         color: inner.id === "branco" ? "#0f172a" : border.brightHex,
       }}
       className={cn(
-        "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-md border-2 px-3 py-1 text-xs font-bold uppercase tracking-wider",
+        "studio-badge-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 rounded-md border-2 px-3 py-1 text-xs font-bold uppercase tracking-wider",
+        st.effectConfig?.effectDirection === "outward"
+          ? "overflow-visible studio-fx-outward"
+          : "overflow-hidden",
         className,
       )}
     >

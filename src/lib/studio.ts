@@ -57,17 +57,27 @@ export type StudioAutoAnimEffect =
   | "prismatic_letters"
   | "neon_sweep"
   | "swing_oscillate"
-  | "sandevistan_trail";
+  | "sandevistan_trail"
+  | "float_gentle"
+  | "tremor_shake"
+  | "tilt_sway"
+  | "zoom_breathe"
+  | "wave_ripple";
 
 export const STUDIO_AUTO_ANIM_LABELS: Record<StudioAutoAnimEffect, string> = {
-  pulse_glow: "Brilho Pulsante",
-  floating_particles: "Partículas Flutuantes",
-  gradient_flow: "Gradiente Animado",
-  orbit_spin: "Órbita Giratória",
-  prismatic_letters: "Letras Prismáticas",
-  neon_sweep: "Varredura Neon",
-  swing_oscillate: "Balanço Pendular",
-  sandevistan_trail: "⚡ Sandevistan Trail",
+  swing_oscillate: "↔️ Balanço de Pêndulo",
+  float_gentle: "🎈 Flutuação Suave",
+  pulse_glow: "🫀 Pulso de Respiração",
+  tremor_shake: "⚡ Tremor de Impacto (Glitch Shake)",
+  tilt_sway: "📐 Inclinação 3D (Sway)",
+  zoom_breathe: "🔍 Zoom de Respiração",
+  wave_ripple: "🌊 Onda Contínua",
+  orbit_spin: "🌪️ Rotação Contínua (Vórtice)",
+  floating_particles: "✨ Partículas Flutuantes",
+  gradient_flow: "🌈 Gradiente Fluido",
+  prismatic_letters: "💎 Letras Prismáticas",
+  neon_sweep: "🔦 Varredura Neon",
+  sandevistan_trail: "⚡ Sandevistan Afterimage",
 };
 
 export type StudioEffectConfig = {
@@ -86,6 +96,10 @@ export type StudioEffectConfig = {
   particleColor?: string;
   glowEnabled?: boolean;
   glowColor?: string;
+  effectDirection?: "outward" | "inward";
+  effectType?: string;
+  effectIntensity?: number;
+  effectSpeed?: number;
   summary?: string;
 };
 
@@ -403,6 +417,11 @@ const VALID_AUTO_ANIMS: ReadonlySet<StudioAutoAnimEffect> = new Set([
   "neon_sweep",
   "swing_oscillate",
   "sandevistan_trail",
+  "float_gentle",
+  "tremor_shake",
+  "tilt_sway",
+  "zoom_breathe",
+  "wave_ripple",
 ]);
 
 const VALID_EFFECT_IDS: ReadonlySet<StudioInternalEffectId> = new Set([
@@ -484,6 +503,17 @@ export function sanitizeStudioEffectConfig(raw: unknown): StudioEffectConfig | n
     glowEnabled: rec["glowEnabled"] !== undefined ? Boolean(rec["glowEnabled"]) : undefined,
     glowColor:
       typeof rec["glowColor"] === "string" ? normalizeHex(rec["glowColor"], "#06b6d4") : undefined,
+    effectDirection:
+      rec["effectDirection"] === "outward" || rec["effectDirection"] === "inward"
+        ? (rec["effectDirection"] as "outward" | "inward")
+        : "inward",
+    effectType: typeof rec["effectType"] === "string" ? rec["effectType"].slice(0, 32) : undefined,
+    effectIntensity: Number.isFinite(Number(rec["effectIntensity"]))
+      ? Math.max(1, Math.min(10, Number(rec["effectIntensity"])))
+      : undefined,
+    effectSpeed: Number.isFinite(Number(rec["effectSpeed"]))
+      ? Math.max(0.5, Math.min(3, Number(rec["effectSpeed"])))
+      : undefined,
     summary: typeof rec["summary"] === "string" ? rec["summary"].slice(0, 140) : undefined,
   };
 }
@@ -1603,6 +1633,44 @@ export function parseEffectAiCommand(
     nickTextStyle = "gold";
   }
 
+  // Detecção de Direção do Efeito ("para fora" / outward vs "para dentro" / inward)
+  const wantsOutward =
+    /\bpara fora\b/.test(norm) ||
+    /\bextern/.test(norm) ||
+    /\boutward\b/.test(norm) ||
+    /\bvazar\b/.test(norm) ||
+    /\btransbord/.test(norm) ||
+    /\bexpandir\b/.test(norm) ||
+    /\bsuper saiyajin\b/.test(norm) ||
+    /\bdominio infinito\b/.test(norm) ||
+    /\btempestade solar\b/.test(norm) ||
+    /\bfenix\b/.test(norm) ||
+    /\brelampago de zeus\b/.test(norm);
+
+  const wantsInward =
+    /\bpara dentro\b/.test(norm) ||
+    /\bintern/.test(norm) ||
+    /\binward\b/.test(norm) ||
+    /\bcontido\b/.test(norm) ||
+    /\bdentro\b/.test(norm) ||
+    /\bvisao noturna\b/.test(norm) ||
+    /\bgelo artico\b/.test(norm);
+
+  const effectDirection: "outward" | "inward" = wantsOutward
+    ? "outward"
+    : wantsInward
+      ? "inward"
+      : "inward";
+
+  // Detecção de Animações Prontas no texto
+  if (/\bflutuac|\bfloat\b|\blevitac/.test(norm)) autoAnims.add("float_gentle");
+  if (/\bpulso\b|\brespirac|\bbreathe\b/.test(norm)) autoAnims.add("pulse_glow");
+  if (/\btremor\b|\bterremoto\b|\bglitch shake\b|\btreme/.test(norm)) autoAnims.add("tremor_shake");
+  if (/\binclinac|\bsway\b|\btilt\b/.test(norm)) autoAnims.add("tilt_sway");
+  if (/\bzoom\b|\baproxim/.test(norm)) autoAnims.add("zoom_breathe");
+  if (/\bonda\b|\bripple\b/.test(norm)) autoAnims.add("wave_ripple");
+  if (/\brotac|\bvortice\b|\bspin\b|\bgir/.test(norm) && !wantsSwing) autoAnims.add("orbit_spin");
+
   const parts: string[] = [];
   if (wantsSwing) {
     parts.push(
@@ -1620,6 +1688,9 @@ export function parseEffectAiCommand(
   }
   if (autoAnims.has("floating_particles")) {
     parts.push("Partículas Flutuantes");
+  }
+  if (wantsOutward) {
+    parts.push("Efeito Para Fora (Outward)");
   }
 
   const presetName =
@@ -1644,10 +1715,11 @@ export function parseEffectAiCommand(
     particleColor: finalSandColors[0] ?? "#06b6d4",
     glowEnabled: true,
     glowColor: finalSandColors[0] ?? "#06b6d4",
+    effectDirection,
     summary,
   };
 
-  const assistantReply = `Apliquei na prévia de ${STUDIO_KIND_LABELS[targetKind]}: ${summary}. Você pode visualizar em tempo real acima, salvar em "Meus Efeitos e Animações Salvos" ou publicar direto na loja.`;
+  const assistantReply = `Apliquei na prévia de ${STUDIO_KIND_LABELS[targetKind]} (${effectDirection === "outward" ? "Direção Para Fora" : "Direção Para Dentro"}): ${summary}. Você pode visualizar em tempo real acima, ajustar parâmetros ou publicar na loja.`;
 
   return {
     presetName: presetName.slice(0, 48),
@@ -1660,4 +1732,23 @@ export function parseEffectAiCommand(
     ...(nickTextStyle ? { nickTextStyle } : {}),
     ...(internalIcon ? { internalIcon } : {}),
   };
+}
+
+export function resolveAutoAnimClasses(
+  item?: {
+    autoAnimations?: readonly StudioAutoAnimEffect[];
+    effectConfig?: StudioEffectConfig | null;
+  } | null,
+): string {
+  if (!item?.autoAnimations) return "";
+  const anims = item.autoAnimations;
+  const classes: string[] = [];
+  if (anims.includes("float_gentle")) classes.push("studio-anim-float");
+  if (anims.includes("pulse_glow")) classes.push("studio-anim-pulse");
+  if (anims.includes("tremor_shake")) classes.push("studio-anim-tremor");
+  if (anims.includes("tilt_sway")) classes.push("studio-anim-tilt");
+  if (anims.includes("zoom_breathe")) classes.push("studio-anim-zoom");
+  if (anims.includes("wave_ripple")) classes.push("studio-anim-wave");
+  if (anims.includes("orbit_spin")) classes.push("studio-anim-spin");
+  return classes.join(" ");
 }
