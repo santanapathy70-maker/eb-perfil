@@ -29,6 +29,7 @@ import {
 } from "@/lib/shop";
 import { parseExtraData } from "@/lib/app-types";
 import {
+  createUniqueBotAvatarDataUrl,
   getSimulatedArmySnapshot,
   hydrateLiveRobloxAvatars,
   type SimulatedMemberRecord,
@@ -131,6 +132,7 @@ function MilitaresPage() {
             training_status: syncTrainingStatusForRank(gm.rank, gm.roleName),
             equipped_banner: null,
             medals: [],
+            roproxy_avatar_url: gm.avatarUrl ?? null,
           },
         }));
         setGroupSyncMembers(converted);
@@ -179,10 +181,18 @@ function MilitaresPage() {
 
     for (const gm of groupSyncMembers) {
       if (gm.roblox_id && !byRoblox.has(gm.roblox_id) && !byId.has(gm.id)) {
+        const extraRec =
+          gm.extra_data && typeof gm.extra_data === "object" && !Array.isArray(gm.extra_data)
+            ? (gm.extra_data as Record<string, unknown>)
+            : {};
+        const roproxyUrl =
+          typeof extraRec["roproxy_avatar_url"] === "string"
+            ? extraRec["roproxy_avatar_url"]
+            : null;
         const entry: CombinedDirectoryEntry = {
           ...gm,
           isSimulated: false as const,
-          avatarDataUrl: null as string | null,
+          avatarDataUrl: roproxyUrl,
         };
         byId.set(gm.id, entry);
         if (gm.roblox_id) byRoblox.set(gm.roblox_id, entry);
@@ -199,7 +209,34 @@ function MilitaresPage() {
   }, [realMembers, groupSyncMembers, simulatedMembers]);
 
   const found = combinedMembers.filter((m) => matchesMember(m, q));
-  const shown = found.slice(0, MAX_SHOWN);
+
+  // Garante zero repetição de avatares entre os 50 militares exibidos na tela
+  const shown = useMemo(() => {
+    void livePoolNonce;
+    const rawSlice = found.slice(0, MAX_SHOWN);
+    const usedUrls = new Set<string>();
+    return rawSlice.map((member, index) => {
+      const isCreator = isCreatorIdentity(member.roblox_id, member.nick, member.rank);
+      if (isCreator) {
+        if (member.avatarDataUrl) usedUrls.add(member.avatarDataUrl);
+        return member;
+      }
+      const candidate = member.avatarDataUrl;
+      if (candidate && !usedUrls.has(candidate)) {
+        usedUrls.add(candidate);
+        return member;
+      }
+      if (member.roblox_id && !candidate && !member.isSimulated) {
+        // Real user without pre-fetched roproxy URL uses live getAvatarUrl; still keep fallback unique
+        return member;
+      }
+      const uniqueFallback = createUniqueBotAvatarDataUrl(index * 3 + 1, usedUrls);
+      return {
+        ...member,
+        avatarDataUrl: uniqueFallback,
+      };
+    });
+  }, [found, livePoolNonce]);
 
   return (
     <>
@@ -327,6 +364,7 @@ function MilitaresPage() {
                       robloxId={m.roblox_id}
                       avatarDataUrl={m.avatarDataUrl}
                       frame={safeFrame}
+                      uniqueSeed={idx + 1}
                       className="size-14"
                     />
                     <div className="min-w-0">

@@ -1821,66 +1821,101 @@
   animation: banner-gradient-flow 3.8s ease infinite;
 }
 
-/* Efeito Sandevistan (Afterimages amarelas/ciano/verde deslizando em alta velocidade) */
+/* Efeito Sandevistan (Silhuetas neon multicoloridas: ciano, verde, roxo, dourado em alta velocidade) */
 .studio-fx-sandevistan {
   background:
-    radial-gradient(circle at 82% 45%, rgba(250, 204, 21, 0.28), transparent 45%),
-    radial-gradient(circle at 38% 55%, rgba(6, 182, 212, 0.24), transparent 46%),
+    radial-gradient(circle at 82% 45%, color-mix(in srgb, var(--sandevistan-c4, #facc15) 32%, transparent), transparent 46%),
+    radial-gradient(circle at 38% 55%, color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 30%, transparent), transparent 48%),
     linear-gradient(
       95deg,
-      rgba(250, 204, 21, 0.14) 0%,
-      rgba(6, 182, 212, 0.18) 45%,
-      rgba(34, 197, 94, 0.16) 75%,
-      transparent 100%
+      color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 18%, transparent) 0%,
+      color-mix(in srgb, var(--sandevistan-c2, #22c55e) 18%, transparent) 36%,
+      color-mix(in srgb, var(--sandevistan-c3, #a855f7) 20%, transparent) 68%,
+      color-mix(in srgb, var(--sandevistan-c4, #facc15) 18%, transparent) 100%
     );
-  box-shadow: inset 0 0 18px rgba(250, 204, 21, 0.35);
+  box-shadow: inset 0 0 22px color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 45%, transparent);
 }
 
 .sandevistan-ghost-1,
 .sandevistan-ghost-2,
-.sandevistan-ghost-3 {
+.sandevistan-ghost-3,
+.sandevistan-ghost-4 {
   position: absolute;
-  inset: -10% auto -10% 18%;
-  width: 28%;
+  inset: -12% auto -12% 10%;
+  width: 24%;
   transform: skewX(-18deg);
-  filter: blur(1.5px);
+  filter: blur(1.4px);
   pointer-events: none;
   border-radius: 999px;
 }
 
 .sandevistan-ghost-1 {
-  background: linear-gradient(180deg, transparent, rgba(250, 204, 21, 0.65), transparent);
-  box-shadow: 0 0 18px rgba(250, 204, 21, 0.75);
-  animation: sandevistan-afterimage 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  background: linear-gradient(180deg, transparent, var(--sandevistan-c1, #06b6d4), transparent);
+  box-shadow: 0 0 18px var(--sandevistan-c1, #06b6d4);
+  opacity: 0.72;
+  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .sandevistan-ghost-2 {
-  background: linear-gradient(180deg, transparent, rgba(6, 182, 212, 0.58), transparent);
-  box-shadow: 0 0 16px rgba(6, 182, 212, 0.75);
-  animation: sandevistan-afterimage 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.22s infinite;
+  background: linear-gradient(180deg, transparent, var(--sandevistan-c2, #22c55e), transparent);
+  box-shadow: 0 0 18px var(--sandevistan-c2, #22c55e);
+  opacity: 0.68;
+  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) 0.16s infinite;
 }
 
 .sandevistan-ghost-3 {
-  background: linear-gradient(180deg, transparent, rgba(34, 197, 94, 0.52), transparent);
-  box-shadow: 0 0 16px rgba(34, 197, 94, 0.7);
-  animation: sandevistan-afterimage 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.44s infinite;
+  background: linear-gradient(180deg, transparent, var(--sandevistan-c3, #a855f7), transparent);
+  box-shadow: 0 0 18px var(--sandevistan-c3, #a855f7);
+  opacity: 0.65;
+  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) 0.32s infinite;
+}
+
+.sandevistan-ghost-4 {
+  background: linear-gradient(180deg, transparent, var(--sandevistan-c4, #facc15), transparent);
+  box-shadow: 0 0 18px var(--sandevistan-c4, #facc15);
+  opacity: 0.62;
+  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1) 0.48s infinite;
 }
 
 @keyframes sandevistan-afterimage {
   0% {
-    transform: translateX(-140%) skewX(-20deg) scaleY(0.92);
+    transform: translateX(-150%) skewX(-20deg) scaleY(0.92);
     opacity: 0;
   }
-  25% {
-    opacity: 0.9;
+  22% {
+    opacity: 0.92;
   }
-  70% {
-    opacity: 0.55;
+  72% {
+    opacity: 0.56;
   }
   100% {
-    transform: translateX(360%) skewX(-20deg) scaleY(1.04);
+    transform: translateX(400%) skewX(-20deg) scaleY(1.04);
     opacity: 0;
   }
+}
+
+/* Balanço Pendular ("girando para lá e para cá" / oscilação suave ou rápida sem giro de 360°) */
+@keyframes studio-swing-pendulum {
+  0%,
+  100% {
+    transform: rotate(calc(var(--swing-angle, 7deg) * -1)) translate3d(-2px, 0, 0);
+  }
+  50% {
+    transform: rotate(var(--swing-angle, 7deg)) translate3d(2px, -2px, 0);
+  }
+}
+
+.studio-swing-shell {
+  transform-origin: center center;
+  animation: studio-swing-pendulum var(--swing-speed, 1.5s) ease-in-out infinite;
+  will-change: transform;
+}
+
+.studio-nick-sandevistan-trail {
+  text-shadow:
+    -3px 0 10px var(--sandevistan-c1, #06b6d4),
+    3px 0 10px var(--sandevistan-c3, #a855f7),
+    0 0 16px var(--sandevistan-c4, #facc15);
 }
 
 /* Paleta Individual de Nick + Modo Prismático Exclusivo Creator */
@@ -1924,9 +1959,11 @@
   .studio-fx-rays,
   .studio-fx-waves,
   .studio-fx-sandevistan,
+  .studio-swing-shell,
   .sandevistan-ghost-1,
   .sandevistan-ghost-2,
   .sandevistan-ghost-3,
+  .sandevistan-ghost-4,
   .nick-palette-gradient,
   .nick-palette-pulse,
   .nick-creator-wave-text {

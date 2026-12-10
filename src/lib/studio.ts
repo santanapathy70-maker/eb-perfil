@@ -55,7 +55,39 @@ export type StudioAutoAnimEffect =
   | "gradient_flow"
   | "orbit_spin"
   | "prismatic_letters"
-  | "neon_sweep";
+  | "neon_sweep"
+  | "swing_oscillate"
+  | "sandevistan_trail";
+
+export const STUDIO_AUTO_ANIM_LABELS: Record<StudioAutoAnimEffect, string> = {
+  pulse_glow: "Brilho Pulsante",
+  floating_particles: "Partículas Flutuantes",
+  gradient_flow: "Gradiente Animado",
+  orbit_spin: "Órbita Giratória",
+  prismatic_letters: "Letras Prismáticas",
+  neon_sweep: "Varredura Neon",
+  swing_oscillate: "Balanço Pendular",
+  sandevistan_trail: "⚡ Sandevistan Trail",
+};
+
+export type StudioEffectConfig = {
+  swingEnabled?: boolean;
+  /** Ângulo de oscilação pendular (ex: 7 deg -> balança de -7° a +7°, sem giro de 360°) */
+  swingAngleDeg?: number;
+  /** Velocidade do ciclo pendular em segundos (menor = mais rápido) */
+  swingSpeedSec?: number;
+  sandevistanEnabled?: boolean;
+  /** Cores das silhuetas neon Sandevistan (ex: ciano, verde, roxo, dourado) */
+  sandevistanColors?: string[];
+  sandevistanSpeedSec?: number;
+  /** Camadas internas combinadas simultaneamente */
+  layeredEffects?: StudioInternalEffectId[];
+  particlesEnabled?: boolean;
+  particleColor?: string;
+  glowEnabled?: boolean;
+  glowColor?: string;
+  summary?: string;
+};
 
 export type StudioColorPreset = {
   id: StudioColorId;
@@ -234,6 +266,7 @@ export type StudioItem = {
   nickTextStyle: StudioNickTextStyle;
   nickLetterColors: string[];
   autoAnimations: StudioAutoAnimEffect[];
+  effectConfig?: StudioEffectConfig | null;
   destination: StudioDestination;
   priceCoins: number;
   maxStock: number;
@@ -267,6 +300,8 @@ export type StudioDraftPayload = {
   batchId?: string | null;
   nickTextStyle: StudioNickTextStyle;
   nickLetterColors: string[];
+  autoAnimations?: StudioAutoAnimEffect[];
+  effectConfig?: StudioEffectConfig | null;
   destination: StudioDestination;
   priceCoins: number;
   maxStock: number;
@@ -296,6 +331,8 @@ export const PRISM_PALETTE = [
   "#a78bfa",
   "#f472b6",
 ] as const;
+
+export const DEFAULT_SANDEVISTAN_COLORS = ["#06b6d4", "#22c55e", "#a855f7", "#facc15"] as const;
 
 export function normalizeHex(hex: string | null | undefined, fallback = "#eab308"): string {
   if (!hex) return fallback;
@@ -357,12 +394,136 @@ export function resolveStudioColor(
   return found ?? STUDIO_COLORS[9]!; // dourado fallback
 }
 
+const VALID_AUTO_ANIMS: ReadonlySet<StudioAutoAnimEffect> = new Set([
+  "pulse_glow",
+  "floating_particles",
+  "gradient_flow",
+  "orbit_spin",
+  "prismatic_letters",
+  "neon_sweep",
+  "swing_oscillate",
+  "sandevistan_trail",
+]);
+
+const VALID_EFFECT_IDS: ReadonlySet<StudioInternalEffectId> = new Set([
+  "none",
+  "embers",
+  "frost",
+  "matrix",
+  "nebula",
+  "lightning",
+  "rays",
+  "waves",
+  "sandevistan",
+]);
+
+export function sanitizeAutoAnimations(raw: unknown): StudioAutoAnimEffect[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<StudioAutoAnimEffect>();
+  for (const item of raw) {
+    if (typeof item === "string" && VALID_AUTO_ANIMS.has(item as StudioAutoAnimEffect)) {
+      out.add(item as StudioAutoAnimEffect);
+    }
+  }
+  return Array.from(out);
+}
+
+export function sanitizeStudioEffectConfig(raw: unknown): StudioEffectConfig | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const swingEnabled = Boolean(rec["swingEnabled"]);
+  const rawAngle = Number(rec["swingAngleDeg"]);
+  const swingAngleDeg = Number.isFinite(rawAngle)
+    ? Math.max(2, Math.min(15, Math.round(rawAngle * 10) / 10))
+    : 7;
+  const rawSwingSpeed = Number(rec["swingSpeedSec"]);
+  const swingSpeedSec = Number.isFinite(rawSwingSpeed)
+    ? Math.max(0.45, Math.min(4, Math.round(rawSwingSpeed * 100) / 100))
+    : 1.5;
+
+  const sandevistanEnabled = Boolean(rec["sandevistanEnabled"]);
+  const sandevistanColors = Array.isArray(rec["sandevistanColors"])
+    ? rec["sandevistanColors"]
+        .filter((c): c is string => typeof c === "string")
+        .map((c) => normalizeHex(c, "#06b6d4"))
+        .slice(0, 6)
+    : [...DEFAULT_SANDEVISTAN_COLORS];
+  const rawSandSpeed = Number(rec["sandevistanSpeedSec"]);
+  const sandevistanSpeedSec = Number.isFinite(rawSandSpeed)
+    ? Math.max(0.5, Math.min(2.5, Math.round(rawSandSpeed * 100) / 100))
+    : 1.05;
+
+  const layeredEffects = Array.isArray(rec["layeredEffects"])
+    ? Array.from(
+        new Set(
+          rec["layeredEffects"].filter(
+            (e): e is StudioInternalEffectId =>
+              typeof e === "string" &&
+              e !== "none" &&
+              VALID_EFFECT_IDS.has(e as StudioInternalEffectId),
+          ),
+        ),
+      ).slice(0, 5)
+    : [];
+
+  return {
+    swingEnabled,
+    swingAngleDeg,
+    swingSpeedSec,
+    sandevistanEnabled,
+    sandevistanColors:
+      sandevistanColors.length >= 2 ? sandevistanColors : [...DEFAULT_SANDEVISTAN_COLORS],
+    sandevistanSpeedSec,
+    layeredEffects,
+    particlesEnabled:
+      rec["particlesEnabled"] !== undefined ? Boolean(rec["particlesEnabled"]) : undefined,
+    particleColor:
+      typeof rec["particleColor"] === "string"
+        ? normalizeHex(rec["particleColor"], "#facc15")
+        : undefined,
+    glowEnabled: rec["glowEnabled"] !== undefined ? Boolean(rec["glowEnabled"]) : undefined,
+    glowColor:
+      typeof rec["glowColor"] === "string" ? normalizeHex(rec["glowColor"], "#06b6d4") : undefined,
+    summary: typeof rec["summary"] === "string" ? rec["summary"].slice(0, 140) : undefined,
+  };
+}
+
+export function hasSwingOscillate(
+  item?: {
+    autoAnimations?: readonly StudioAutoAnimEffect[];
+    effectConfig?: StudioEffectConfig | null;
+  } | null,
+): boolean {
+  if (!item) return false;
+  return Boolean(
+    item.effectConfig?.swingEnabled || item.autoAnimations?.includes("swing_oscillate"),
+  );
+}
+
+export function hasSandevistanLayer(
+  item?: {
+    internalEffect?: StudioInternalEffectId | null;
+    autoAnimations?: readonly StudioAutoAnimEffect[];
+    effectConfig?: StudioEffectConfig | null;
+  } | null,
+): boolean {
+  if (!item) return false;
+  return Boolean(
+    item.internalEffect === "sandevistan" ||
+    item.effectConfig?.sandevistanEnabled ||
+    item.autoAnimations?.includes("sandevistan_trail") ||
+    item.effectConfig?.layeredEffects?.includes("sandevistan"),
+  );
+}
+
 export function deriveAutoAnimations(input: {
   kind: StudioItemKind;
   innerColor: StudioColorId;
   borderColor: StudioColorId;
   hasImage: boolean;
   nickTextStyle?: StudioNickTextStyle;
+  internalEffect?: StudioInternalEffectId | null;
+  effectConfig?: StudioEffectConfig | null;
 }): StudioAutoAnimEffect[] {
   const set = new Set<StudioAutoAnimEffect>(["pulse_glow", "gradient_flow"]);
   const hasPrism = input.innerColor === "prismatico" || input.borderColor === "prismatico";
@@ -384,7 +545,8 @@ export function deriveAutoAnimations(input: {
     hasPrism ||
     hasGoldOrGlow ||
     input.kind === "banner" ||
-    input.kind === "rank"
+    input.kind === "rank" ||
+    input.effectConfig?.particlesEnabled
   ) {
     set.add("floating_particles");
   }
@@ -393,6 +555,16 @@ export function deriveAutoAnimations(input: {
   }
   if (hasGoldOrGlow || input.nickTextStyle === "neon" || input.nickTextStyle === "gold") {
     set.add("neon_sweep");
+  }
+  if (input.effectConfig?.swingEnabled) {
+    set.add("swing_oscillate");
+  }
+  if (
+    input.internalEffect === "sandevistan" ||
+    input.effectConfig?.sandevistanEnabled ||
+    input.effectConfig?.layeredEffects?.includes("sandevistan")
+  ) {
+    set.add("sandevistan_trail");
   }
   return Array.from(set);
 }
@@ -586,23 +758,40 @@ export function canUserAccessStudio(
   return isAdminRank || roles.includes("admin") || roles.includes("owner");
 }
 
-/** Monta variáveis CSS dinâmicas para interior e borda separados + animações automáticas. */
+/** Monta variáveis CSS dinâmicas para interior e borda separados + animações automáticas + Sandevistan + Balanço Pendular. */
 export function buildStudioVisualVars(item: {
   innerColor: StudioColorId;
   innerCustomHex?: string | null;
   borderColor: StudioColorId;
   borderCustomHex?: string | null;
+  effectConfig?: StudioEffectConfig | null;
 }): CSSProperties {
   const inner = resolveStudioColor(item.innerColor, item.innerCustomHex);
   const border = resolveStudioColor(item.borderColor, item.borderCustomHex);
+  const cfg = item.effectConfig;
+  const sColors =
+    cfg?.sandevistanColors && cfg.sandevistanColors.length > 0
+      ? cfg.sandevistanColors
+      : [...DEFAULT_SANDEVISTAN_COLORS];
+  const swingAngle = cfg?.swingAngleDeg ?? 7;
+  const swingSpeed = cfg?.swingSpeedSec ?? 1.5;
+  const sandSpeed = cfg?.sandevistanSpeedSec ?? 1.05;
+
   return {
     "--studio-inner": inner.hex,
     "--studio-inner-bright": inner.brightHex,
     "--studio-inner-deep": inner.deepHex,
     "--studio-border": border.hex,
     "--studio-border-bright": border.brightHex,
-    "--studio-glow": border.glowRgba,
+    "--studio-glow": cfg?.glowColor ? hexGlowRgba(cfg.glowColor, 0.78) : border.glowRgba,
     "--studio-inner-glow": inner.glowRgba,
+    "--swing-angle": `${swingAngle}deg`,
+    "--swing-speed": `${swingSpeed}s`,
+    "--sandevistan-c1": sColors[0] ?? "#06b6d4",
+    "--sandevistan-c2": sColors[1] ?? sColors[0] ?? "#22c55e",
+    "--sandevistan-c3": sColors[2] ?? sColors[1] ?? "#a855f7",
+    "--sandevistan-c4": sColors[3] ?? sColors[0] ?? "#facc15",
+    "--sandevistan-speed": `${sandSpeed}s`,
   } as CSSProperties;
 }
 
@@ -1210,6 +1399,9 @@ export function parseStudioCommandAndGenerate(
     const flipColors = i % 2 === 1 && matchedTheme.borderColor !== "branco";
     const innerColor = flipColors ? matchedTheme.borderColor : matchedTheme.innerColor;
     const borderColor = flipColors ? matchedTheme.innerColor : matchedTheme.borderColor;
+    const wantsFxLayers =
+      /\b(sandevistan|oscil|balanc|pendul|para la e para ca|afterimage|vulto)\b/.test(norm);
+    const fxOverlay = wantsFxLayers ? parseEffectAiCommand(command, kind) : null;
 
     drafts.push({
       kind,
@@ -1222,7 +1414,13 @@ export function parseStudioCommandAndGenerate(
       borderCustomHex: matchedTheme.borderCustomHex,
       imageUrl: null,
       internalIcon: matchedTheme.internalIcon,
-      internalEffect: matchedTheme.internalEffect,
+      internalEffect:
+        fxOverlay && fxOverlay.internalEffect !== "none"
+          ? fxOverlay.internalEffect
+          : matchedTheme.internalEffect,
+      ...(fxOverlay
+        ? { autoAnimations: fxOverlay.autoAnimations, effectConfig: fxOverlay.effectConfig }
+        : {}),
       themeName,
       nickTextStyle: matchedTheme.nickTextStyle,
       nickLetterColors: matchedTheme.letterColors,
@@ -1257,5 +1455,209 @@ export function parseStudioCommandAndGenerate(
     isPackage,
     protectedMatch,
     drafts,
+  };
+}
+
+export type GeneratedEffectsResult = {
+  presetName: string;
+  assistantReply: string;
+  autoAnimations: StudioAutoAnimEffect[];
+  internalEffect: StudioInternalEffectId;
+  effectConfig: StudioEffectConfig;
+  innerColor?: StudioColorId;
+  borderColor?: StudioColorId;
+  nickTextStyle?: StudioNickTextStyle;
+  internalIcon?: StudioInternalIconId;
+};
+
+/**
+ * Interpretador inteligente em português para geração de camadas combinadas de animação e efeitos CSS/Canvas
+ * (ex: balanço pendular sem giro 360° + efeito Sandevistan multicolorido simultâneo).
+ */
+export function parseEffectAiCommand(
+  rawPrompt: string,
+  targetKind: StudioItemKind = "banner",
+): GeneratedEffectsResult {
+  const prompt = rawPrompt.trim();
+  const norm = stripAccentsLower(prompt);
+
+  const autoAnims = new Set<StudioAutoAnimEffect>(["pulse_glow", "gradient_flow"]);
+  const layeredEffects: StudioInternalEffectId[] = [];
+
+  // 1. Movimento pendular / oscilação ("oscilando para lá e para cá", "balanço", sem 360°)
+  const wantsSwing =
+    /\boscil/.test(norm) ||
+    /\bpara la e para ca\b/.test(norm) ||
+    /\bida e volta\b/.test(norm) ||
+    /\bindo e vindo\b/.test(norm) ||
+    /\bbalanc/.test(norm) ||
+    /\bpendul/.test(norm) ||
+    /\bgirando para la e para ca\b/.test(norm) ||
+    /\bswing\b/.test(norm);
+
+  const isFast = /\brapid|\bveloz|\bintens|\bturbo|\benerg|\bacelerad/.test(norm);
+  const isGentle = /\bsuave|\bleve|\blent|\bcalmo|\bdevagar/.test(norm);
+  const swingAngleDeg = isFast ? 10 : isGentle ? 5 : 7;
+  const swingSpeedSec = isFast ? 0.78 : isGentle ? 2.4 : 1.45;
+
+  if (wantsSwing) {
+    autoAnims.add("swing_oscillate");
+  }
+
+  // 2. Efeito Sandevistan (silhuetas neon multicoloridas com delay em cascata)
+  const wantsSandevistan =
+    /\bsandevistan\b/.test(norm) ||
+    /\bafterimage/.test(norm) ||
+    /\bvulto/.test(norm) ||
+    /\bcyberpunk\b/.test(norm) ||
+    /\bdavid martinez\b/.test(norm) ||
+    /\bsilhueta/.test(norm);
+
+  // Paleta solicitada para Sandevistan / glow
+  const sandevistanColors: string[] = [];
+  if (/\bciano\b|\bcyan\b|\bazul claro\b/.test(norm)) sandevistanColors.push("#06b6d4");
+  if (/\bverde\b|\bgreen\b|\besmeralda\b/.test(norm)) sandevistanColors.push("#22c55e");
+  if (/\broxo\b|\bvioleta\b|\bpurpura\b|\bpurple\b/.test(norm)) sandevistanColors.push("#a855f7");
+  if (/\bdourad|\bouro\b|\bamarel|\bgold\b/.test(norm)) sandevistanColors.push("#facc15");
+  if (/\bvermelh|\bcarme|\bscarlet\b/.test(norm)) sandevistanColors.push("#ef4444");
+  if (/\brosa\b|\bmagenta\b|\bpink\b/.test(norm)) sandevistanColors.push("#ec4899");
+  if (/\bazul\b/.test(norm) && !sandevistanColors.includes("#3b82f6")) {
+    sandevistanColors.push("#3b82f6");
+  }
+  const finalSandColors =
+    sandevistanColors.length >= 2
+      ? sandevistanColors
+      : sandevistanColors.length === 1
+        ? [sandevistanColors[0]!, "#06b6d4", "#a855f7", "#facc15"]
+        : [...DEFAULT_SANDEVISTAN_COLORS];
+
+  if (wantsSandevistan) {
+    layeredEffects.push("sandevistan");
+    autoAnims.add("sandevistan_trail");
+    autoAnims.add("neon_sweep");
+  }
+
+  // 3. Demais camadas visuais combináveis
+  if (/\bfogo\b|\bchama|\bbrasa|\blava\b/.test(norm)) layeredEffects.push("embers");
+  if (/\bgelo\b|\bcristal\b|\bneve\b|\bfrost\b/.test(norm)) layeredEffects.push("frost");
+  if (/\bmatrix\b|\bdigital\b|\bhacker\b|\bcodigo\b/.test(norm)) layeredEffects.push("matrix");
+  if (/\bgalaxia\b|\bnebulosa\b|\bestrel|\bcosm/.test(norm)) layeredEffects.push("nebula");
+  if (/\braio\b|\beletric|\brelampago\b|\btrovao\b/.test(norm)) layeredEffects.push("lightning");
+  if (/\braios\b|\bimperial\b|\bsol\b|\bcoroa\b/.test(norm)) layeredEffects.push("rays");
+  if (/\bonda|\bneon\b|\bwave\b/.test(norm)) layeredEffects.push("waves");
+
+  if (/\bparticul|\bflutuant|\bfaisca|\bspark/.test(norm) || wantsSandevistan) {
+    autoAnims.add("floating_particles");
+  }
+  if (/\bprismatic|\barco\s*iris\b|\brgb\b/.test(norm)) {
+    autoAnims.add("prismatic_letters");
+  }
+  if (/\bvarredura\b|\bneon\b|\bscanner\b/.test(norm)) {
+    autoAnims.add("neon_sweep");
+  }
+  if (/\borbita\b|\b360\b/.test(norm) && !wantsSwing) {
+    autoAnims.add("orbit_spin");
+  }
+
+  // Se nada específico foi citado além de um comando genérico, entrega pacote estiloso combinado
+  if (!wantsSwing && !wantsSandevistan && layeredEffects.length === 0) {
+    layeredEffects.push("nebula");
+    autoAnims.add("floating_particles");
+    autoAnims.add("neon_sweep");
+  }
+
+  const primaryEffect: StudioInternalEffectId = layeredEffects[0] ?? "none";
+
+  // Sugestão inteligente de cores quando explícitas
+  let innerColor: StudioColorId | undefined;
+  let borderColor: StudioColorId | undefined;
+  let nickTextStyle: StudioNickTextStyle | undefined;
+  let internalIcon: StudioInternalIconId | undefined;
+
+  if (wantsSandevistan) {
+    innerColor = "preto";
+    borderColor = "ciano";
+    nickTextStyle = "split_letters";
+    internalIcon = "zap";
+  } else if (layeredEffects.includes("embers")) {
+    innerColor = "vermelho";
+    borderColor = "laranja";
+    nickTextStyle = "neon";
+    internalIcon = "flame";
+  } else if (layeredEffects.includes("frost")) {
+    innerColor = "ciano";
+    borderColor = "branco";
+    nickTextStyle = "neon";
+    internalIcon = "snowflake";
+  } else if (/\bprismatic|\barco\s*iris\b/.test(norm)) {
+    innerColor = "prismatico";
+    borderColor = "prismatico";
+    nickTextStyle = "prismatic";
+    internalIcon = "sparkles";
+  } else if (/\broxo\b/.test(norm)) {
+    innerColor = "roxo";
+    borderColor = "ciano";
+  } else if (/\bdourad/.test(norm)) {
+    innerColor = "dourado";
+    borderColor = "branco";
+    nickTextStyle = "gold";
+  }
+
+  const parts: string[] = [];
+  if (wantsSwing) {
+    parts.push(
+      `Balanço Pendular (${swingAngleDeg}° · ${isFast ? "rápido" : isGentle ? "suave" : "equilibrado"})`,
+    );
+  }
+  if (wantsSandevistan) {
+    parts.push("Sandevistan Afterimages Neon");
+  }
+  for (const fx of layeredEffects) {
+    if (fx !== "sandevistan" && fx !== "none") {
+      const fxLabel = STUDIO_INTERNAL_EFFECTS.find((e) => e.id === fx)?.label ?? fx;
+      parts.push(fxLabel);
+    }
+  }
+  if (autoAnims.has("floating_particles")) {
+    parts.push("Partículas Flutuantes");
+  }
+
+  const presetName =
+    wantsSwing && wantsSandevistan
+      ? "Sandevistan + Balanço Pendular"
+      : wantsSandevistan
+        ? "Sandevistan Cyber Multicolor"
+        : wantsSwing
+          ? `Balanço Pendular ${isFast ? "Turbo" : "Suave"}`
+          : parts[0] || `Efeito Custom ${STUDIO_KIND_LABELS[targetKind]}`;
+
+  const summary = parts.join(" + ") || "Efeito Visual Combinado";
+  const effectConfig: StudioEffectConfig = {
+    swingEnabled: wantsSwing,
+    swingAngleDeg,
+    swingSpeedSec,
+    sandevistanEnabled: wantsSandevistan,
+    sandevistanColors: finalSandColors,
+    sandevistanSpeedSec: isFast ? 0.72 : 1.05,
+    layeredEffects,
+    particlesEnabled: autoAnims.has("floating_particles"),
+    particleColor: finalSandColors[0] ?? "#06b6d4",
+    glowEnabled: true,
+    glowColor: finalSandColors[0] ?? "#06b6d4",
+    summary,
+  };
+
+  const assistantReply = `Apliquei na prévia de ${STUDIO_KIND_LABELS[targetKind]}: ${summary}. Você pode visualizar em tempo real acima, salvar em "Meus Efeitos e Animações Salvos" ou publicar direto na loja.`;
+
+  return {
+    presetName: presetName.slice(0, 48),
+    assistantReply,
+    autoAnimations: Array.from(autoAnims),
+    internalEffect: primaryEffect,
+    effectConfig,
+    ...(innerColor ? { innerColor } : {}),
+    ...(borderColor ? { borderColor } : {}),
+    ...(nickTextStyle ? { nickTextStyle } : {}),
+    ...(internalIcon ? { internalIcon } : {}),
   };
 }

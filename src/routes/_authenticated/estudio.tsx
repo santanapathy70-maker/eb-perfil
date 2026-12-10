@@ -54,6 +54,7 @@ import {
   PRISM_PALETTE,
   sanitizeStudioImageUrl,
   sanitizeStudioVideoUrl,
+  STUDIO_AUTO_ANIM_LABELS,
   STUDIO_COLORS,
   STUDIO_DESTINATION_LABELS,
   STUDIO_INTERNAL_EFFECTS,
@@ -65,6 +66,7 @@ import {
   type StudioColorId,
   type StudioDestination,
   type StudioDraftPayload,
+  type StudioEffectConfig,
   type StudioInternalEffectId,
   type StudioInternalIconId,
   type StudioItem,
@@ -77,6 +79,10 @@ import { CustomSystemIcon, CustomSystemInteractiveView } from "@/components/cust
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
+import {
+  StudioAiEffectsChat,
+  type AppliedStudioEffectsPayload,
+} from "@/components/studio-ai-effects-chat";
 import { StudioIconGlyph } from "@/components/studio-glyph";
 import { RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -113,15 +119,6 @@ export const Route = createFileRoute("/_authenticated/estudio")({
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
 });
-
-const ANIM_LABELS: Record<StudioAutoAnimEffect, string> = {
-  pulse_glow: "Brilho Pulsante",
-  floating_particles: "Partículas Flutuantes",
-  gradient_flow: "Gradiente Animado",
-  orbit_spin: "Órbita Giratória",
-  prismatic_letters: "Letras Prismáticas",
-  neon_sweep: "Varredura Neon",
-};
 
 type StudioTab = "criar" | "catalogo" | "aprovacoes" | "permissoes";
 
@@ -340,6 +337,7 @@ function EstudioPage() {
       [targetKind]: { ...(prev[targetKind] ?? { imageUrl: "", videoUrl: "" }), videoUrl: url },
     }));
   const [customAutoAnims, setCustomAutoAnims] = useState<StudioAutoAnimEffect[]>([]);
+  const [effectConfig, setEffectConfig] = useState<StudioEffectConfig | null>(null);
   const [internalIcon, setInternalIcon] = useState<StudioInternalIconId>("none");
   const [internalEffect, setInternalEffect] = useState<StudioInternalEffectId>("none");
   const [nickTextStyle, setNickTextStyle] = useState<StudioNickTextStyle>("prismatic");
@@ -373,6 +371,8 @@ function EstudioPage() {
     setThemeName("");
     setImageUrl("", kind);
     setVideoUrl("", kind);
+    setCustomAutoAnims([]);
+    setEffectConfig(null);
     setInternalIcon("none");
     setInternalEffect("none");
   }
@@ -390,6 +390,8 @@ function EstudioPage() {
     setBorderCustomHex(draft.borderCustomHex ?? "#06b6d4");
     setImageUrl(draft.imageUrl ?? "", draft.kind);
     setVideoUrl(draft.videoUrl ?? "", draft.kind);
+    setCustomAutoAnims(draft.autoAnimations ?? []);
+    setEffectConfig(draft.effectConfig ?? null);
     setInternalIcon(draft.internalIcon ?? "none");
     setInternalEffect(draft.internalEffect ?? "none");
     setNickTextStyle(draft.nickTextStyle);
@@ -441,6 +443,8 @@ function EstudioPage() {
         _internal_effect: internalEffect,
         _nick_text_style: nickTextStyle,
         _nick_letter_colors: nickTextStyle === "split_letters" ? splitPalette : [],
+        _auto_animations: autoAnimations,
+        _effect_config: effectConfig,
         _destination: destination,
         _price_coins: parsedCoins,
         _max_stock: parsedStock,
@@ -660,8 +664,49 @@ function EstudioPage() {
   const autoAnimations = Array.from(new Set([...baseAutoAnimations, ...customAutoAnims]));
 
   function toggleAutoAnim(anim: StudioAutoAnimEffect) {
-    setCustomAutoAnims((prev) =>
-      prev.includes(anim) ? prev.filter((a) => a !== anim) : [...prev, anim],
+    setCustomAutoAnims((prev) => {
+      const next = prev.includes(anim) ? prev.filter((a) => a !== anim) : [...prev, anim];
+      if (anim === "swing_oscillate") {
+        setEffectConfig((cfg) => ({
+          ...(cfg ?? {}),
+          swingEnabled: next.includes("swing_oscillate"),
+        }));
+      }
+      if (anim === "sandevistan_trail") {
+        setEffectConfig((cfg) => ({
+          ...(cfg ?? {}),
+          sandevistanEnabled: next.includes("sandevistan_trail"),
+        }));
+      }
+      return next;
+    });
+  }
+
+  function handleApplyAiEffects(payload: AppliedStudioEffectsPayload) {
+    setCustomAutoAnims(payload.autoAnimations);
+    setInternalEffect(payload.internalEffect);
+    setEffectConfig(payload.effectConfig);
+    if (payload.innerColor) setInnerColor(payload.innerColor);
+    if (payload.borderColor) setBorderColor(payload.borderColor);
+    if (payload.nickTextStyle) setNickTextStyle(payload.nickTextStyle);
+    if (payload.internalIcon) setInternalIcon(payload.internalIcon);
+    toast.success(`✨ ${payload.label ?? "Efeitos em camadas"} aplicados na Prévia ao Vivo!`);
+  }
+
+  function handleApplyAiEffectsToPackage(payload: AppliedStudioEffectsPayload) {
+    handleApplyAiEffects(payload);
+    setGeneratedPreview((prev) =>
+      prev
+        ? {
+            ...prev,
+            drafts: prev.drafts.map((d) => ({
+              ...d,
+              internalEffect: payload.internalEffect,
+              autoAnimations: payload.autoAnimations,
+              effectConfig: payload.effectConfig,
+            })),
+          }
+        : null,
     );
   }
 
@@ -684,6 +729,7 @@ function EstudioPage() {
     nickTextStyle,
     nickLetterColors: splitPalette,
     autoAnimations,
+    effectConfig: effectConfig ?? undefined,
     destination,
     priceCoins: Number(priceCoins || 0),
     maxStock: Math.max(1, bigCoinsToSafeNumber(liveStockBI)),
@@ -1226,13 +1272,19 @@ function EstudioPage() {
                             ...draft,
                             imageUrl: sanitizeStudioImageUrl(draft.imageUrl),
                             videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
-                            autoAnimations: deriveAutoAnimations({
-                              kind: draft.kind,
-                              innerColor: draft.innerColor,
-                              borderColor: draft.borderColor,
-                              hasImage: Boolean(sanitizeStudioImageUrl(draft.imageUrl)),
-                              nickTextStyle: draft.nickTextStyle,
-                            }),
+                            autoAnimations: Array.from(
+                              new Set([
+                                ...deriveAutoAnimations({
+                                  kind: draft.kind,
+                                  innerColor: draft.innerColor,
+                                  borderColor: draft.borderColor,
+                                  hasImage: Boolean(sanitizeStudioImageUrl(draft.imageUrl)),
+                                  nickTextStyle: draft.nickTextStyle,
+                                }),
+                                ...(draft.autoAnimations ?? []),
+                              ]),
+                            ),
+                            effectConfig: draft.effectConfig,
                             vipProductId: null,
                             rewardValue: draft.name,
                             protectedApproved: me.isCreator,
@@ -1373,24 +1425,26 @@ function EstudioPage() {
                       <Sparkles className="size-4" /> Prévia ao Vivo + Animações Automáticas
                     </h2>
                     <div className="flex flex-wrap gap-1">
-                      {(Object.keys(ANIM_LABELS) as StudioAutoAnimEffect[]).map((anim) => {
-                        const active = autoAnimations.includes(anim);
-                        return (
-                          <button
-                            key={anim}
-                            type="button"
-                            onClick={() => toggleAutoAnim(anim)}
-                            className={cn(
-                              "rounded border px-1.5 py-0.5 text-[0.65rem] font-semibold transition-colors",
-                              active
-                                ? "border-primary/65 bg-primary/20 text-primary"
-                                : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
-                            )}
-                          >
-                            ✦ {ANIM_LABELS[anim]}
-                          </button>
-                        );
-                      })}
+                      {(Object.keys(STUDIO_AUTO_ANIM_LABELS) as StudioAutoAnimEffect[]).map(
+                        (anim) => {
+                          const active = autoAnimations.includes(anim);
+                          return (
+                            <button
+                              key={anim}
+                              type="button"
+                              onClick={() => toggleAutoAnim(anim)}
+                              className={cn(
+                                "rounded border px-1.5 py-0.5 text-[0.65rem] font-semibold transition-colors",
+                                active
+                                  ? "border-primary/65 bg-primary/20 text-primary"
+                                  : "border-border bg-background/60 text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              ✦ {STUDIO_AUTO_ANIM_LABELS[anim]}
+                            </button>
+                          );
+                        },
+                      )}
                     </div>
                   </div>
 
@@ -1438,6 +1492,16 @@ function EstudioPage() {
                       />
                     </div>
                   </div>
+
+                  <StudioAiEffectsChat
+                    targetKind={kind}
+                    currentAutoAnimations={autoAnimations}
+                    currentInternalEffect={internalEffect}
+                    currentEffectConfig={effectConfig}
+                    onApplyEffect={handleApplyAiEffects}
+                    packageDraftCount={generatedPreview?.drafts.length ?? 0}
+                    onApplyToWholePackage={handleApplyAiEffectsToPackage}
+                  />
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                     <Button
@@ -2157,13 +2221,19 @@ function EstudioPage() {
               const previewReq: StudioItem = {
                 id: req.id,
                 ...req.draft,
-                autoAnimations: deriveAutoAnimations({
-                  kind: req.draft.kind,
-                  innerColor: req.draft.innerColor,
-                  borderColor: req.draft.borderColor,
-                  hasImage: Boolean(req.draft.imageUrl),
-                  nickTextStyle: req.draft.nickTextStyle,
-                }),
+                autoAnimations: Array.from(
+                  new Set([
+                    ...deriveAutoAnimations({
+                      kind: req.draft.kind,
+                      innerColor: req.draft.innerColor,
+                      borderColor: req.draft.borderColor,
+                      hasImage: Boolean(req.draft.imageUrl),
+                      nickTextStyle: req.draft.nickTextStyle,
+                    }),
+                    ...(req.draft.autoAnimations ?? []),
+                  ]),
+                ),
+                effectConfig: req.draft.effectConfig,
                 vipProductId: null,
                 rewardValue: req.draft.name,
                 protectedApproved: false,

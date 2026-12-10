@@ -183,11 +183,14 @@ export function hydrateLiveRobloxAvatars(): Promise<string[]> {
         const valid = Array.from(
           new Set(
             json.urls.filter(
-              (u): u is string => typeof u === "string" && u.startsWith("https://tr.rbxcdn.com/"),
+              (u): u is string =>
+                typeof u === "string" &&
+                (u.startsWith("https://tr.rbxcdn.com/") ||
+                  u.startsWith("https://thumbnails.roproxy.com/")),
             ),
           ),
         );
-        if (valid.length >= 150) {
+        if (valid.length >= 25) {
           const merged = Array.from(new Set([...valid, ...REAL_ROBLOX_AVATAR_SEED])).slice(0, 220);
           try {
             window.localStorage.setItem(AVATAR_POOL_CACHE_KEY, JSON.stringify(merged));

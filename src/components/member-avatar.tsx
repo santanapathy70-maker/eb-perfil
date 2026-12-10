@@ -1,4 +1,4 @@
-import { useState, useEffect, type CSSProperties } from "react";
+import { useState, useEffect, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
 
@@ -17,6 +17,8 @@ import {
 import {
   PRISM_PALETTE,
   buildStudioVisualVars,
+  hasSandevistanLayer,
+  hasSwingOscillate,
   resolveStudioColor,
   sanitizeStudioImageUrl,
   studioBorderBackground,
@@ -112,27 +114,30 @@ function PrismaticCrownIcon({ className }: { className?: string }) {
   );
 }
 
-function deterministicPoolFallback(robloxId: number | null): string {
-  const idx = Math.abs(robloxId ?? 7) % REAL_ROBLOX_AVATAR_SEED.length;
+function deterministicPoolFallback(robloxId: number | null, uniqueSeed = 0): string {
+  const base = Math.abs(robloxId ?? uniqueSeed * 13 + 7);
+  const idx = base % REAL_ROBLOX_AVATAR_SEED.length;
   return REAL_ROBLOX_AVATAR_SEED[idx]!;
 }
 
-/** Foto real do boneco 3D do Roblox com proteção anti-CORS (`/api/img-proxy`) e fallback instantâneo no `onError`. */
+/** Foto real do boneco 3D do Roblox com proteção anti-CORS (`/api/img-proxy`) e fallback instantâneo único no `onError`. */
 export function MemberAvatar({
   robloxId,
   avatarDataUrl,
   frame,
   studioFrameOverride,
+  uniqueSeed = 0,
   className,
 }: {
   robloxId: number | null;
   avatarDataUrl?: string | null | undefined;
   frame: string | null;
   studioFrameOverride?: StudioItem | null | undefined;
+  uniqueSeed?: number | undefined;
   className?: string | undefined;
 }) {
   const { data: fetchedUrl } = useQuery(avatarQuery(avatarDataUrl ? null : robloxId));
-  const primaryUrl = avatarDataUrl || fetchedUrl || deterministicPoolFallback(robloxId);
+  const primaryUrl = avatarDataUrl || fetchedUrl || deterministicPoolFallback(robloxId, uniqueSeed);
   const [imgSrc, setImgSrc] = useState<string>(primaryUrl);
   const [failStep, setFailStep] = useState<number>(0);
 
@@ -147,10 +152,21 @@ export function MemberAvatar({
   const studioBorder = studioItem
     ? resolveStudioColor(studioItem.borderColor, studioItem.borderCustomHex)
     : null;
+  const seedHash = Math.abs((robloxId ?? 0) + uniqueSeed * 31 + 7);
+  const swingActive = studioItem ? hasSwingOscillate(studioItem) : false;
+  const sandevistanActive = studioItem ? hasSandevistanLayer(studioItem) : false;
+  const studioVars = studioItem ? buildStudioVisualVars(studioItem) : undefined;
+  const hasFrameOverlay = Boolean(
+    studioItem &&
+    ((studioItem.internalEffect && studioItem.internalEffect !== "none") ||
+      sandevistanActive ||
+      (studioItem.effectConfig?.layeredEffects?.length ?? 0) > 0),
+  );
 
-  return (
+  const frameNode = (
     <div
-      style={studioItem ? buildStudioVisualVars(studioItem) : undefined}
+      data-sandevistan={sandevistanActive ? "active" : undefined}
+      style={studioVars}
       className={cn(
         "avatar-frame relative size-18 shrink-0",
         studioItem ? "studio-frame-wrap" : frameClass(frame),
@@ -187,20 +203,25 @@ export function MemberAvatar({
           onError={() => {
             if (failStep === 0 && !imgSrc.startsWith("/api/img-proxy")) {
               setFailStep(1);
-              setImgSrc(`/api/img-proxy?url=${encodeURIComponent(primaryUrl)}`);
-            } else if (failStep <= 2) {
-              const altIdx =
-                (Math.abs(robloxId ?? 11) + failStep * 17 + 3) % REAL_ROBLOX_AVATAR_SEED.length;
+              setImgSrc(`/api/img-proxy?url=${encodeURIComponent(primaryUrl)}&idx=${seedHash}`);
+            } else if (failStep <= 3) {
+              const altIdx = (seedHash + failStep * 37 + 11) % REAL_ROBLOX_AVATAR_SEED.length;
               const altUrl = REAL_ROBLOX_AVATAR_SEED[altIdx]!;
               setFailStep((s) => s + 1);
-              setImgSrc(`/api/img-proxy?url=${encodeURIComponent(altUrl)}`);
+              setImgSrc(`/api/img-proxy?url=${encodeURIComponent(altUrl)}&idx=${altIdx}`);
             }
           }}
         />
-        {studioItem?.internalEffect && studioItem.internalEffect !== "none" ? (
+        {hasFrameOverlay && studioItem ? (
           <StudioInternalEffectOverlay
             effect={studioItem.internalEffect}
-            className="z-10 rounded-xl opacity-80"
+            effectConfig={studioItem.effectConfig}
+            sandevistanActive={sandevistanActive}
+            particlesActive={Boolean(
+              studioItem.autoAnimations?.includes("floating_particles") ||
+              studioItem.effectConfig?.particlesEnabled,
+            )}
+            className="z-10 rounded-xl opacity-85"
           />
         ) : null}
       </div>
@@ -233,6 +254,14 @@ export function MemberAvatar({
         </span>
       ) : null}
     </div>
+  );
+
+  return swingActive ? (
+    <div style={studioVars} data-swing="active" className="studio-swing-shell shrink-0">
+      {frameNode}
+    </div>
+  ) : (
+    frameNode
   );
 }
 
@@ -297,6 +326,20 @@ export function NickDisplay({
     const vars = buildStudioVisualVars(studioItem);
     const inner = resolveStudioColor(studioItem.innerColor, studioItem.innerCustomHex);
     const border = resolveStudioColor(studioItem.borderColor, studioItem.borderCustomHex);
+    const swingActive = hasSwingOscillate(studioItem);
+    const sandevistanActive = hasSandevistanLayer(studioItem);
+    const wrapNick = (node: ReactNode) =>
+      swingActive ? (
+        <span
+          style={vars}
+          data-swing="active"
+          className="studio-swing-shell inline-flex items-center"
+        >
+          {node}
+        </span>
+      ) : (
+        node
+      );
 
     if (studioItem.nickTextStyle === "split_letters") {
       const palette =
@@ -304,10 +347,15 @@ export function NickDisplay({
           ? studioItem.nickLetterColors
           : [inner.brightHex, border.brightHex, ...PRISM_PALETTE];
       const chars = Array.from(name);
-      return (
+      return wrapNick(
         <span
+          data-sandevistan={sandevistanActive ? "active" : undefined}
           style={vars}
-          className={cn("inline-flex max-w-full flex-wrap items-baseline font-bold", className)}
+          className={cn(
+            "relative inline-flex max-w-full flex-wrap items-baseline font-bold",
+            sandevistanActive ? "studio-nick-sandevistan-trail px-1" : "",
+            className,
+          )}
         >
           {studioItem.internalIcon && studioItem.internalIcon !== "none" ? (
             <StudioIconGlyph
@@ -335,7 +383,7 @@ export function NickDisplay({
             );
           })}
           {renderBadge()}
-        </span>
+        </span>,
       );
     }
 
@@ -348,8 +396,17 @@ export function NickDisplay({
             ? "studio-nick-prismatic"
             : "studio-nick-solid";
 
-    return (
-      <span style={vars} className={cn("inline-flex items-center gap-1", cls, className)}>
+    return wrapNick(
+      <span
+        data-sandevistan={sandevistanActive ? "active" : undefined}
+        style={vars}
+        className={cn(
+          "relative inline-flex items-center gap-1",
+          cls,
+          sandevistanActive ? "studio-nick-sandevistan-trail px-1" : "",
+          className,
+        )}
+      >
         {studioItem.internalIcon && studioItem.internalIcon !== "none" ? (
           <StudioIconGlyph
             icon={studioItem.internalIcon}
@@ -359,7 +416,7 @@ export function NickDisplay({
         ) : null}
         <span>{name}</span>
         {renderBadge()}
-      </span>
+      </span>,
     );
   }
 
@@ -496,9 +553,12 @@ export function TagBadge({
     const inner = resolveStudioColor(studioDirect.innerColor, studioDirect.innerCustomHex);
     const safeImg = sanitizeStudioImageUrl(studioDirect.imageUrl);
     const label = studioDirect.shortText || studioDirect.name || "TAG";
+    const swingActive = hasSwingOscillate(studioDirect);
+    const sandevistanActive = hasSandevistanLayer(studioDirect);
 
-    return (
+    const tagNode = (
       <span
+        data-sandevistan={sandevistanActive ? "active" : undefined}
         style={{
           ...vars,
           background: studioInnerBackground(studioDirect),
@@ -510,7 +570,16 @@ export function TagBadge({
           className,
         )}
       >
-        <StudioInternalEffectOverlay effect={studioDirect.internalEffect} className="rounded-md" />
+        <StudioInternalEffectOverlay
+          effect={studioDirect.internalEffect}
+          effectConfig={studioDirect.effectConfig}
+          sandevistanActive={sandevistanActive}
+          particlesActive={Boolean(
+            studioDirect.autoAnimations?.includes("floating_particles") ||
+            studioDirect.effectConfig?.particlesEnabled,
+          )}
+          className="rounded-md"
+        />
         {safeImg ? (
           <img
             src={safeImg}
@@ -544,6 +613,14 @@ export function TagBadge({
           {label}
         </span>
       </span>
+    );
+
+    return swingActive ? (
+      <span style={vars} data-swing="active" className="studio-swing-shell inline-flex shrink-0">
+        {tagNode}
+      </span>
+    ) : (
+      tagNode
     );
   }
 

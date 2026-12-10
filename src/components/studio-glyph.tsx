@@ -13,7 +13,12 @@ import {
   Zap,
 } from "lucide-react";
 
-import type { StudioInternalEffectId, StudioInternalIconId } from "@/lib/studio";
+import type {
+  StudioEffectConfig,
+  StudioInternalEffectId,
+  StudioInternalIconId,
+} from "@/lib/studio";
+import { StudioEffectsCanvas } from "@/components/studio-effects-canvas";
 import { cn } from "@/lib/utils";
 
 /** Ícone SVG interno seguro renderizado dentro de criações do Estúdio (sem HTML injetado). */
@@ -73,29 +78,83 @@ const FX_CLASS: Record<Exclude<StudioInternalEffectId, "none">, string> = {
   sandevistan: "studio-fx-sandevistan",
 };
 
-/** Camada visual animada interna aplicada a banners, molduras, tags, patentes e divisões do Estúdio. */
+/**
+ * Camada visual animada interna com suporte a múltiplas camadas combinadas simultaneamente
+ * (ex: Sandevistan + Brasas / Nebulosa / Partículas em Canvas) para banners, molduras, tags, patentes e divisões.
+ */
 export function StudioInternalEffectOverlay({
   effect,
+  extraEffects,
+  effectConfig,
+  sandevistanActive,
+  particlesActive,
   className,
 }: {
-  effect: StudioInternalEffectId | null | undefined;
+  effect?: StudioInternalEffectId | null | undefined;
+  extraEffects?: readonly StudioInternalEffectId[] | undefined;
+  effectConfig?: StudioEffectConfig | null | undefined;
+  sandevistanActive?: boolean | undefined;
+  particlesActive?: boolean | undefined;
   className?: string | undefined;
 }) {
-  if (!effect || effect === "none") return null;
-  const cls = FX_CLASS[effect];
-  if (!cls) return null;
+  const layerSet = new Set<Exclude<StudioInternalEffectId, "none">>();
+  if (effect && effect !== "none" && FX_CLASS[effect]) {
+    layerSet.add(effect);
+  }
+  for (const fx of extraEffects ?? []) {
+    if (fx && fx !== "none" && FX_CLASS[fx]) {
+      layerSet.add(fx);
+    }
+  }
+  for (const fx of effectConfig?.layeredEffects ?? []) {
+    if (fx && fx !== "none" && FX_CLASS[fx]) {
+      layerSet.add(fx);
+    }
+  }
+  if (sandevistanActive || effectConfig?.sandevistanEnabled) {
+    layerSet.add("sandevistan");
+  }
+
+  const layers = Array.from(layerSet);
+  const hasSandevistan = layerSet.has("sandevistan");
+  const hasCanvasParticles = Boolean(particlesActive || effectConfig?.particlesEnabled);
+
+  if (layers.length === 0 && !hasCanvasParticles) return null;
+
   return (
-    <span
-      aria-hidden="true"
-      className={cn("pointer-events-none absolute inset-0 z-[2] overflow-hidden", cls, className)}
-    >
-      {effect === "sandevistan" ? (
-        <>
-          <span className="sandevistan-ghost-1" />
-          <span className="sandevistan-ghost-2" />
-          <span className="sandevistan-ghost-3" />
-        </>
+    <>
+      {layers.map((layer) => {
+        const cls = FX_CLASS[layer];
+        return (
+          <span
+            key={layer}
+            data-fx-layer={layer}
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute inset-0 z-[2] overflow-hidden",
+              cls,
+              className,
+            )}
+          >
+            {layer === "sandevistan" ? (
+              <>
+                <span className="sandevistan-ghost-1" />
+                <span className="sandevistan-ghost-2" />
+                <span className="sandevistan-ghost-3" />
+                <span className="sandevistan-ghost-4" />
+              </>
+            ) : null}
+          </span>
+        );
+      })}
+      {hasSandevistan || hasCanvasParticles ? (
+        <StudioEffectsCanvas
+          sandevistan={hasSandevistan}
+          particles={hasCanvasParticles}
+          effectConfig={effectConfig}
+          className={className}
+        />
       ) : null}
-    </span>
+    </>
   );
 }

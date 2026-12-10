@@ -125,22 +125,44 @@ export async function getRobloxProfile(robloxId: number) {
 }
 
 export async function getRobloxAvatar(robloxId: number): Promise<string | null> {
-  try {
-    const json = (await robloxJson(
-      `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
-    )) as { data?: { imageUrl?: string | null }[] };
-    return json.data?.[0]?.imageUrl ?? null;
-  } catch {
-    return null;
+  const candidates = [
+    `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
+    `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
+    `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${robloxId}&size=352x352&format=Png&isCircular=false`,
+  ];
+  for (const url of candidates) {
+    try {
+      const json = (await robloxJson(url)) as {
+        data?: { state?: string; imageUrl?: string | null }[];
+      };
+      const img = json.data?.[0]?.imageUrl;
+      if (typeof img === "string" && img.startsWith("https://")) {
+        return img;
+      }
+    } catch {
+      // Try next endpoint
+    }
   }
+  return null;
 }
 
 /** The member's role name in the EB Emperor group (739314350), or null when not a member. */
 export async function getGroupRole(robloxId: number): Promise<string | null> {
-  const json = (await robloxJson(
+  const urls = [
+    `https://groups.roproxy.com/v2/users/${robloxId}/groups/roles`,
     `https://groups.roblox.com/v2/users/${robloxId}/groups/roles`,
-  )) as { data?: { group: { id: number }; role: { name: string } }[] };
-  return json.data?.find((entry) => entry.group.id === ROBLOX_GROUP_ID)?.role.name ?? null;
+  ];
+  for (const url of urls) {
+    try {
+      const json = (await robloxJson(url)) as {
+        data?: { group: { id: number }; role: { name: string } }[];
+      };
+      return json.data?.find((entry) => entry.group.id === ROBLOX_GROUP_ID)?.role.name ?? null;
+    } catch {
+      // Try next endpoint
+    }
+  }
+  return null;
 }
 
 export type RobloxGroupMemberItem = {
@@ -149,53 +171,92 @@ export type RobloxGroupMemberItem = {
   displayName: string;
   roleName: string;
   rank: string;
+  avatarUrl?: string | null;
 };
 
 /**
- * Consulta membros públicos do Grupo 739314350 no servidor com timeout rápido
- * e sem nenhum risco de CORS no navegador.
+ * Consulta membros públicos do Grupo 739314350 no servidor via RoProxy com timeout rápido
+ * e busca em lote das skins 3D sem repetição nem risco de CORS.
  */
 export async function getRobloxGroupMembersSnapshot(
   groupId = ROBLOX_GROUP_ID,
 ): Promise<RobloxGroupMemberItem[]> {
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const rolesRes = (await robloxJson(`https://groups.roblox.com/v1/groups/${groupId}/roles`, {
-      signal: controller.signal,
-    })) as { roles?: { id: number; name: string; rank: number }[] };
-    clearTimeout(timer);
+    const timer = setTimeout(() => controller.abort(), 4000);
+    let usersJson: {
+      data?: Array<{
+        user?: { userId?: number; username?: string; displayName?: string };
+        role?: { name?: string };
+      }>;
+    } | null = null;
 
-    const roles = Array.isArray(rolesRes?.roles) ? rolesRes.roles : [];
+    try {
+      usersJson = (await robloxJson(
+        `https://groups.roproxy.com/v1/groups/${groupId}/users?limit=50&sortOrder=Desc`,
+        { signal: controller.signal },
+      )) as typeof usersJson;
+    } catch {
+      usersJson = (await robloxJson(
+        `https://groups.roblox.com/v1/groups/${groupId}/users?limit=50&sortOrder=Desc`,
+        { signal: controller.signal },
+      )) as typeof usersJson;
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const rawRows = Array.isArray(usersJson?.data) ? usersJson.data : [];
     const members: RobloxGroupMemberItem[] = [];
+    for (const row of rawRows) {
+      const uid = row.user?.userId;
+      const uname = (row.user?.username ?? "").trim();
+      if (!uid || !uname) continue;
+      const roleName = (row.role?.name ?? "Recruta").trim() || "Recruta";
+      const groupRank = rankForGroupRole(roleName);
+      members.push({
+        robloxId: uid,
+        nick: uname,
+        displayName: (row.user?.displayName ?? uname).trim() || uname,
+        roleName,
+        rank: groupRank?.rank ?? roleName,
+        avatarUrl: null,
+      });
+    }
 
-    // Busca membros dos cargos principais em paralelo/rápido
-    for (const r of roles.slice(-6)) {
-      try {
-        const memController = new AbortController();
-        const memTimer = setTimeout(() => memController.abort(), 2000);
-        const memJson = (await robloxJson(
-          `https://groups.roblox.com/v1/groups/${groupId}/roles/${r.id}/users?limit=25`,
-          { signal: memController.signal },
-        )) as { data?: { id: number; name: string; displayName: string }[] };
-        clearTimeout(memTimer);
+    if (members.length === 0) return [];
 
-        if (Array.isArray(memJson?.data)) {
-          for (const u of memJson.data) {
-            const groupRank = rankForGroupRole(r.name);
-            members.push({
-              robloxId: u.id,
-              nick: u.name,
-              displayName: u.displayName || u.name,
-              roleName: r.name,
-              rank: groupRank?.rank ?? r.name,
-            });
-          }
+    // Busca thumbnails 3D via thumbnails.roproxy.com em lote (e elimina imagens repetidas de contas padrão)
+    const idsCsv = members
+      .slice(0, 50)
+      .map((m) => m.robloxId)
+      .join(",");
+    const thumbMap = new Map<number, string>();
+    const urlFrequency = new Map<string, number>();
+
+    try {
+      const thumbJson = (await robloxJson(
+        `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
+      )) as { data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }> };
+
+      for (const t of thumbJson?.data ?? []) {
+        if (t.state === "Completed" && typeof t.targetId === "number" && t.imageUrl) {
+          thumbMap.set(t.targetId, t.imageUrl);
+          urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
         }
-      } catch {
-        // Ignora erro em cargo individual
+      }
+    } catch {
+      // Fallback silencioso para o pool único
+    }
+
+    const usedUrls = new Set<string>();
+    for (const m of members) {
+      const candidate = thumbMap.get(m.robloxId);
+      if (candidate && (urlFrequency.get(candidate) ?? 0) === 1 && !usedUrls.has(candidate)) {
+        usedUrls.add(candidate);
+        m.avatarUrl = candidate;
       }
     }
+
     return members;
   } catch (err) {
     console.warn("getRobloxGroupMembersSnapshot error:", err);

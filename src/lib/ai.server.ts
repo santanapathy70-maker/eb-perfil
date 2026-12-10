@@ -1,5 +1,18 @@
 import { GoogleGenAI, ThinkingLevel, Type, type Schema } from "@google/genai";
 import { bigCoinsToSafeNumber, parseStockBigInt } from "./format";
+import {
+  DEFAULT_SANDEVISTAN_COLORS,
+  parseEffectAiCommand,
+  sanitizeAutoAnimations,
+  sanitizeStudioEffectConfig,
+  type StudioAutoAnimEffect,
+  type StudioColorId,
+  type StudioEffectConfig,
+  type StudioInternalEffectId,
+  type StudioInternalIconId,
+  type StudioItemKind,
+  type StudioNickTextStyle,
+} from "./studio";
 
 export type AiReasoningMode = "fast" | "balanced";
 
@@ -1028,4 +1041,210 @@ export async function runUniversalSearchAi(params: {
     modelUsed,
     items,
   };
+}
+
+export type PackageEffectsAiOutput = {
+  presetName: string;
+  assistantReply: string;
+  modelUsed: string;
+  autoAnimations: StudioAutoAnimEffect[];
+  internalEffect: StudioInternalEffectId;
+  effectConfig: StudioEffectConfig;
+  innerColor?: StudioColorId;
+  borderColor?: StudioColorId;
+  nickTextStyle?: StudioNickTextStyle;
+  internalIcon?: StudioInternalIconId;
+};
+
+/**
+ * IA dedicada a criação/combinação de efeitos visuais e animações CSS/Canvas para qualquer item ou pacote.
+ * Combina Gemini (com Schema estruturado) e o interpretador determinístico local (`parseEffectAiCommand`)
+ * para funcionar em tempo real mesmo sem chave externa ou sob alta demanda (503).
+ */
+export async function runPackageEffectsAi(params: {
+  prompt: string;
+  targetKind: StudioItemKind;
+  currentAutoAnimations?: StudioAutoAnimEffect[];
+  currentInternalEffect?: StudioInternalEffectId;
+  reasoningMode?: AiReasoningMode;
+}): Promise<PackageEffectsAiOutput> {
+  const localBaseline = parseEffectAiCommand(params.prompt, params.targetKind);
+
+  if (!process.env["GEMINI_API_KEY"]?.trim()) {
+    return {
+      ...localBaseline,
+      modelUsed: "motor-local-instantaneo",
+    };
+  }
+
+  const systemInstruction = [
+    "Você é a IA Especialista em Shaders CSS, Canvas 2D e Animações Visuais do Estúdio EB Emperor.",
+    "Sua função é traduzir pedidos criativos em português para combinações reais de animações e efeitos em camadas aplicadas imediatamente na Prévia ao Vivo (Banners, Molduras, Nicks, Patentes, Divisões e Tags).",
+    "Regras técnicas estritas:",
+    "- Se o pedido mencionar 'oscilar', 'para lá e para cá', 'balanço' ou 'pêndulo', ative swingEnabled=true com swingAngleDeg entre 4 e 12 graus (NUNCA giro de 360 graus) e inclua 'swing_oscillate' em autoAnimations.",
+    "- Se o pedido mencionar 'Sandevistan', 'vulto', 'afterimage' ou 'cyberpunk', ative sandevistanEnabled=true, defina internalEffect='sandevistan', inclua 'sandevistan_trail' em autoAnimations e 'sandevistan' em layeredEffects, usando cores vibrantes em hex (#06b6d4, #22c55e, #a855f7, #facc15).",
+    "- Você PODE combinar múltiplos efeitos simultâneos em layeredEffects e autoAnimations (ex: swing_oscillate + sandevistan_trail + neon_sweep + floating_particles).",
+    "- Responda sempre em português do Brasil claro e direto.",
+  ].join("\n");
+
+  const userPrompt = [
+    `Categoria selecionada: ${params.targetKind}`,
+    `Animações atualmente ativas: ${(params.currentAutoAnimations ?? []).join(", ") || "nenhuma"}`,
+    `Efeito interno atual: ${params.currentInternalEffect ?? "none"}`,
+    `Pedido do usuário: "${params.prompt.trim()}"`,
+  ].join("\n");
+
+  try {
+    const { text, modelUsed } = await generateWithFallback({
+      contents: [{ role: "user" as const, parts: [{ text: userPrompt }] }],
+      systemInstruction,
+      reasoningMode: params.reasoningMode,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          presetName: { type: Type.STRING },
+          assistantReply: { type: Type.STRING },
+          autoAnimations: { type: Type.ARRAY, items: { type: Type.STRING } },
+          internalEffect: { type: Type.STRING },
+          swingEnabled: { type: Type.BOOLEAN },
+          swingAngleDeg: { type: Type.NUMBER },
+          swingSpeedSec: { type: Type.NUMBER },
+          sandevistanEnabled: { type: Type.BOOLEAN },
+          sandevistanColors: { type: Type.ARRAY, items: { type: Type.STRING } },
+          sandevistanSpeedSec: { type: Type.NUMBER },
+          layeredEffects: { type: Type.ARRAY, items: { type: Type.STRING } },
+          particlesEnabled: { type: Type.BOOLEAN },
+          innerColor: { type: Type.STRING },
+          borderColor: { type: Type.STRING },
+          nickTextStyle: { type: Type.STRING },
+          internalIcon: { type: Type.STRING },
+        },
+        required: ["presetName", "assistantReply", "autoAnimations", "internalEffect"],
+      },
+    });
+
+    const cleaned = text
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/```\s*$/i, "")
+      .trim();
+    const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+
+    const validInternal = new Set<StudioInternalEffectId>([
+      "none",
+      "embers",
+      "frost",
+      "matrix",
+      "nebula",
+      "lightning",
+      "rays",
+      "waves",
+      "sandevistan",
+    ]);
+    const rawInternal = String(parsed["internalEffect"] ?? localBaseline.internalEffect);
+    const aiInternal = validInternal.has(rawInternal as StudioInternalEffectId)
+      ? (rawInternal as StudioInternalEffectId)
+      : localBaseline.internalEffect;
+
+    const mergedAnims = sanitizeAutoAnimations([
+      ...localBaseline.autoAnimations,
+      ...(Array.isArray(parsed["autoAnimations"]) ? parsed["autoAnimations"] : []),
+    ]);
+
+    const rawLayered = Array.isArray(parsed["layeredEffects"])
+      ? parsed["layeredEffects"]
+          .map((e) => String(e) as StudioInternalEffectId)
+          .filter((e) => validInternal.has(e) && e !== "none")
+      : [];
+    const mergedLayered = Array.from(
+      new Set<StudioInternalEffectId>([
+        ...(localBaseline.effectConfig.layeredEffects ?? []),
+        ...rawLayered,
+      ]),
+    );
+
+    const swingEnabled = Boolean(
+      parsed["swingEnabled"] ??
+      localBaseline.effectConfig.swingEnabled ??
+      mergedAnims.includes("swing_oscillate"),
+    );
+    if (swingEnabled && !mergedAnims.includes("swing_oscillate")) {
+      mergedAnims.push("swing_oscillate");
+    }
+
+    const sandEnabled = Boolean(
+      parsed["sandevistanEnabled"] ??
+      localBaseline.effectConfig.sandevistanEnabled ??
+      (aiInternal === "sandevistan" || mergedAnims.includes("sandevistan_trail")),
+    );
+    if (sandEnabled && !mergedAnims.includes("sandevistan_trail")) {
+      mergedAnims.push("sandevistan_trail");
+    }
+    if (sandEnabled && !mergedLayered.includes("sandevistan")) {
+      mergedLayered.unshift("sandevistan");
+    }
+
+    const aiColors = Array.isArray(parsed["sandevistanColors"])
+      ? parsed["sandevistanColors"].filter(
+          (c): c is string => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c.trim()),
+        )
+      : [];
+
+    const effectConfig =
+      sanitizeStudioEffectConfig({
+        swingEnabled,
+        swingAngleDeg:
+          typeof parsed["swingAngleDeg"] === "number"
+            ? parsed["swingAngleDeg"]
+            : localBaseline.effectConfig.swingAngleDeg,
+        swingSpeedSec:
+          typeof parsed["swingSpeedSec"] === "number"
+            ? parsed["swingSpeedSec"]
+            : localBaseline.effectConfig.swingSpeedSec,
+        sandevistanEnabled: sandEnabled,
+        sandevistanColors:
+          aiColors.length >= 2
+            ? aiColors
+            : (localBaseline.effectConfig.sandevistanColors ?? [...DEFAULT_SANDEVISTAN_COLORS]),
+        sandevistanSpeedSec:
+          typeof parsed["sandevistanSpeedSec"] === "number"
+            ? parsed["sandevistanSpeedSec"]
+            : localBaseline.effectConfig.sandevistanSpeedSec,
+        layeredEffects: mergedLayered,
+        particlesEnabled: Boolean(
+          parsed["particlesEnabled"] ??
+          localBaseline.effectConfig.particlesEnabled ??
+          mergedAnims.includes("floating_particles"),
+        ),
+        summary: localBaseline.effectConfig.summary,
+      }) ?? localBaseline.effectConfig;
+
+    const finalInternal: StudioInternalEffectId =
+      sandEnabled && aiInternal === "none" ? "sandevistan" : aiInternal;
+
+    return {
+      presetName:
+        typeof parsed["presetName"] === "string" && parsed["presetName"].trim()
+          ? parsed["presetName"].trim().slice(0, 56)
+          : localBaseline.presetName,
+      assistantReply:
+        typeof parsed["assistantReply"] === "string" && parsed["assistantReply"].trim()
+          ? parsed["assistantReply"].trim()
+          : localBaseline.assistantReply,
+      modelUsed,
+      autoAnimations: mergedAnims,
+      internalEffect: finalInternal,
+      effectConfig,
+      innerColor: localBaseline.innerColor,
+      borderColor: localBaseline.borderColor,
+      nickTextStyle: localBaseline.nickTextStyle,
+      internalIcon: localBaseline.internalIcon,
+    };
+  } catch {
+    return {
+      ...localBaseline,
+      modelUsed: "motor-local-resiliente",
+    };
+  }
 }

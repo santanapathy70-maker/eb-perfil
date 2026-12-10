@@ -57,6 +57,10 @@ import {
 } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import {
+  StudioAiEffectsChat,
+  type AppliedStudioEffectsPayload,
+} from "@/components/studio-ai-effects-chat";
+import {
   creatorCommandQuery,
   mapEventQuery,
   meQuery,
@@ -76,14 +80,17 @@ import { actionError, LIMITED_SHOP_ITEMS } from "@/lib/shop";
 import {
   compressImageFileToDataUrl,
   deriveAutoAnimations,
+  parseEffectAiCommand,
   parseStudioCommandAndGenerate,
   sanitizeStudioImageUrl,
   sanitizeStudioVideoUrl,
+  STUDIO_AUTO_ANIM_LABELS,
   STUDIO_DESTINATION_LABELS,
   STUDIO_KIND_LABELS,
   type StudioAutoAnimEffect,
   type StudioColorId,
   type StudioDraftPayload,
+  type StudioEffectConfig,
   type StudioInternalEffectId,
   type StudioInternalIconId,
   type StudioItem,
@@ -102,15 +109,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-
-const ANIM_LABELS: Record<string, string> = {
-  pulse_glow: "Brilho Pulsante",
-  floating_particles: "Partículas Flutuantes",
-  gradient_flow: "Gradiente Animado",
-  orbit_spin: "Anel Giratório",
-  prismatic_letters: "Letras Prismáticas",
-  neon_sweep: "Varredura Neon",
-};
 
 export const Route = createFileRoute("/_authenticated/creator")({
   ssr: false,
@@ -196,6 +194,7 @@ function CreatorPanelPage() {
     "gradient_flow",
     "floating_particles",
   ]);
+  const [liveEffectConfig, setLiveEffectConfig] = useState<StudioEffectConfig | null>(null);
   const [liveInnerColor, setLiveInnerColor] = useState<StudioColorId>("dourado");
   const [liveBorderColor, setLiveBorderColor] = useState<StudioColorId>("ciano");
   const [liveInternalIcon, setLiveInternalIcon] = useState<StudioInternalIconId>("sparkles");
@@ -314,11 +313,16 @@ function CreatorPanelPage() {
             reasoningMode: aiReasoningMode,
           },
         });
+        const wantsFxCue =
+          /\b(sandevistan|oscil|balanc|pendul|para l[aá] e para c[aá]|afterimage)\b/i.test(
+            cleanPrompt,
+          );
         const drafts: StudioDraftPayload[] = res.items.map((item) => {
           const itemStockBI =
             stockBI > 50n
               ? stockBI
               : parseStockBigInt(item.maxStockExact ?? item.maxStock ?? stockExact, stockBI);
+          const fxCue = wantsFxCue ? parseEffectAiCommand(cleanPrompt, item.kind) : null;
           return {
             kind: item.kind,
             name: item.name,
@@ -331,7 +335,11 @@ function CreatorPanelPage() {
             imageUrl: item.imageUrl ?? null,
             videoUrl: item.videoUrl ?? null,
             internalIcon: item.internalIcon,
-            internalEffect: item.internalEffect,
+            internalEffect:
+              fxCue && fxCue.internalEffect !== "none" ? fxCue.internalEffect : item.internalEffect,
+            ...(fxCue
+              ? { autoAnimations: fxCue.autoAnimations, effectConfig: fxCue.effectConfig }
+              : {}),
             themeName: res.themeLabel,
             nickTextStyle: item.nickTextStyle,
             nickLetterColors: item.nickLetterColors ?? [],
@@ -422,6 +430,8 @@ function CreatorPanelPage() {
         videoUrl: item.videoUrl ?? null,
         internalIcon: item.internalIcon ?? null,
         internalEffect: item.internalEffect ?? null,
+        autoAnimations: item.autoAnimations,
+        effectConfig: item.effectConfig ?? null,
         themeName: item.themeName ?? null,
         nickTextStyle: item.nickTextStyle,
         nickLetterColors: item.nickLetterColors,
@@ -707,6 +717,7 @@ function CreatorPanelPage() {
     nickTextStyle: liveNickTextStyle,
     nickLetterColors: ["#facc15", "#38bdf8", "#ef4444"],
     autoAnimations: liveAutoAnimations,
+    effectConfig: liveEffectConfig ?? undefined,
     destination: universalDest,
     priceCoins: universalDest === "real_money" || universalDest === "inventory_creator" ? 0 : 500,
     maxStock: Math.max(1, bigCoinsToSafeNumber(liveStockBI)),
@@ -722,8 +733,49 @@ function CreatorPanelPage() {
   };
 
   function toggleLiveAnim(anim: StudioAutoAnimEffect) {
-    setLiveCustomAnims((prev) =>
-      prev.includes(anim) ? prev.filter((a) => a !== anim) : [...prev, anim],
+    setLiveCustomAnims((prev) => {
+      const next = prev.includes(anim) ? prev.filter((a) => a !== anim) : [...prev, anim];
+      if (anim === "swing_oscillate") {
+        setLiveEffectConfig((cfg) => ({
+          ...(cfg ?? {}),
+          swingEnabled: next.includes("swing_oscillate"),
+        }));
+      }
+      if (anim === "sandevistan_trail") {
+        setLiveEffectConfig((cfg) => ({
+          ...(cfg ?? {}),
+          sandevistanEnabled: next.includes("sandevistan_trail"),
+        }));
+      }
+      return next;
+    });
+  }
+
+  function handleApplyCreatorAiEffects(payload: AppliedStudioEffectsPayload) {
+    setLiveCustomAnims(payload.autoAnimations);
+    setLiveInternalEffect(payload.internalEffect);
+    setLiveEffectConfig(payload.effectConfig);
+    if (payload.innerColor) setLiveInnerColor(payload.innerColor);
+    if (payload.borderColor) setLiveBorderColor(payload.borderColor);
+    if (payload.nickTextStyle) setLiveNickTextStyle(payload.nickTextStyle);
+    if (payload.internalIcon) setLiveInternalIcon(payload.internalIcon);
+    toast.success(`✨ ${payload.label ?? "Efeitos em camadas"} aplicados na Prévia ao Vivo!`);
+  }
+
+  function handleApplyCreatorAiEffectsToPackage(payload: AppliedStudioEffectsPayload) {
+    handleApplyCreatorAiEffects(payload);
+    setUniversalPreview((prev) =>
+      prev
+        ? {
+            ...prev,
+            drafts: prev.drafts.map((d) => ({
+              ...d,
+              internalEffect: payload.internalEffect,
+              autoAnimations: payload.autoAnimations,
+              effectConfig: payload.effectConfig,
+            })),
+          }
+        : null,
     );
   }
 
@@ -1424,7 +1476,7 @@ function CreatorPanelPage() {
                   <Sparkles className="size-5" /> Prévia ao Vivo + Animações Automáticas
                 </h3>
                 <div className="flex flex-wrap gap-1.5">
-                  {(Object.keys(ANIM_LABELS) as StudioAutoAnimEffect[]).map((anim) => {
+                  {(Object.keys(STUDIO_AUTO_ANIM_LABELS) as StudioAutoAnimEffect[]).map((anim) => {
                     const active = liveAutoAnimations.includes(anim);
                     return (
                       <button
@@ -1437,7 +1489,7 @@ function CreatorPanelPage() {
                             : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
                         }`}
                       >
-                        ✦ {ANIM_LABELS[anim] ?? anim}
+                        ✦ {STUDIO_AUTO_ANIM_LABELS[anim]}
                       </button>
                     );
                   })}
@@ -1546,6 +1598,16 @@ function CreatorPanelPage() {
                 </div>
               </div>
 
+              <StudioAiEffectsChat
+                targetKind={liveKind}
+                currentAutoAnimations={liveAutoAnimations}
+                currentInternalEffect={liveInternalEffect}
+                currentEffectConfig={liveEffectConfig}
+                onApplyEffect={handleApplyCreatorAiEffects}
+                packageDraftCount={universalPreview?.drafts.length ?? 0}
+                onApplyToWholePackage={handleApplyCreatorAiEffectsToPackage}
+              />
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(["banner", "frame", "nick_effect", "rank", "division", "tag"] as const).map(
@@ -1623,13 +1685,19 @@ function CreatorPanelPage() {
                       ...draft,
                       imageUrl: sanitizeStudioImageUrl(draft.imageUrl),
                       videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
-                      autoAnimations: deriveAutoAnimations({
-                        kind: draft.kind,
-                        innerColor: draft.innerColor,
-                        borderColor: draft.borderColor,
-                        hasImage: Boolean(sanitizeStudioImageUrl(draft.imageUrl)),
-                        nickTextStyle: draft.nickTextStyle,
-                      }),
+                      autoAnimations: Array.from(
+                        new Set([
+                          ...deriveAutoAnimations({
+                            kind: draft.kind,
+                            innerColor: draft.innerColor,
+                            borderColor: draft.borderColor,
+                            hasImage: Boolean(sanitizeStudioImageUrl(draft.imageUrl)),
+                            nickTextStyle: draft.nickTextStyle,
+                          }),
+                          ...(draft.autoAnimations ?? []),
+                        ]),
+                      ),
+                      effectConfig: draft.effectConfig,
                       vipProductId: null,
                       rewardValue: draft.name,
                       protectedApproved: true,

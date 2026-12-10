@@ -97,8 +97,10 @@ import {
   getStudioItem,
   registerStudioItems,
   removeStudioItemFromRegistry,
+  sanitizeAutoAnimations,
   sanitizeNickPalette,
   sanitizePaymentUrl,
+  sanitizeStudioEffectConfig,
   sanitizeStudioImageUrl,
   sanitizeStudioVideoUrl,
   type StudioApprovalRequest,
@@ -1380,13 +1382,18 @@ function publishStudioItemToStore(
 ): StudioItem {
   const id = `studio_${draft.kind}_${makeUuid().slice(0, 8)}`;
   const now = new Date().toISOString();
-  const autoAnimations = deriveAutoAnimations({
+  const baseAutoAnimations = deriveAutoAnimations({
     kind: draft.kind,
     innerColor: draft.innerColor,
     borderColor: draft.borderColor,
     hasImage: Boolean(draft.imageUrl),
     nickTextStyle: draft.nickTextStyle,
+    internalEffect: sanitizeStudioInternalEffect(draft.internalEffect),
+    effectConfig: draft.effectConfig ?? null,
   });
+  const extraAutoAnimations = sanitizeAutoAnimations(draft.autoAnimations);
+  const autoAnimations = Array.from(new Set([...baseAutoAnimations, ...extraAutoAnimations]));
+  const effectConfig = sanitizeStudioEffectConfig(draft.effectConfig);
 
   let rewardValue = id;
   if (draft.kind === "rank") {
@@ -1424,6 +1431,7 @@ function publishStudioItemToStore(
     nickTextStyle: draft.nickTextStyle,
     nickLetterColors: draft.nickLetterColors,
     autoAnimations,
+    effectConfig,
     destination: draft.destination,
     priceCoins: draft.priceCoins,
     maxStock: draft.maxStock,
@@ -4675,6 +4683,8 @@ export function createMockSupabaseClient() {
               batchId,
               nickTextStyle,
               nickLetterColors,
+              autoAnimations: sanitizeAutoAnimations(args["_auto_animations"]),
+              effectConfig: sanitizeStudioEffectConfig(args["_effect_config"]),
               destination,
               priceCoins,
               maxStock,
@@ -4857,6 +4867,8 @@ export function createMockSupabaseClient() {
                       .filter((c) => /^#[0-9a-fA-F]{3,6}$/.test(c))
                       .slice(0, 12)
                   : [],
+                autoAnimations: sanitizeAutoAnimations(d["autoAnimations"]),
+                effectConfig: sanitizeStudioEffectConfig(d["effectConfig"]),
                 destination,
                 priceCoins,
                 maxStock,
@@ -5087,13 +5099,26 @@ export function createMockSupabaseClient() {
               throw { code: "P0001", message: "Defina um valor mínimo de R$ 1,00." };
             }
 
-            const autoAnimations = deriveAutoAnimations({
+            const effectConfig =
+              args["_effect_config"] !== undefined
+                ? sanitizeStudioEffectConfig(args["_effect_config"])
+                : (current.effectConfig ?? null);
+            const baseAutoAnimations = deriveAutoAnimations({
               kind: current.kind,
               innerColor,
               borderColor,
               hasImage: Boolean(imageUrl),
               nickTextStyle,
+              internalEffect,
+              effectConfig,
             });
+            const explicitAutoAnimations =
+              args["_auto_animations"] !== undefined
+                ? sanitizeAutoAnimations(args["_auto_animations"])
+                : [];
+            const autoAnimations = Array.from(
+              new Set([...baseAutoAnimations, ...explicitAutoAnimations]),
+            );
 
             const nextVipProductId =
               destination === "real_money" || destination === "all_shops"
@@ -5117,6 +5142,7 @@ export function createMockSupabaseClient() {
               nickTextStyle,
               nickLetterColors,
               autoAnimations,
+              effectConfig,
               destination,
               priceCoins,
               maxStock,

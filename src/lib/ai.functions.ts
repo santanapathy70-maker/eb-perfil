@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { CREATOR_ROBLOX_ID, isCreatorAccount } from "./ranks";
-import { runAdminAi, runCreatorStructureAi, runMemberAi, runUniversalSearchAi } from "./ai.server";
+import {
+  runAdminAi,
+  runCreatorStructureAi,
+  runMemberAi,
+  runPackageEffectsAi,
+  runUniversalSearchAi,
+} from "./ai.server";
 
 const TurnSchema = z.object({
   role: z.enum(["user", "model"]),
@@ -137,6 +143,35 @@ export const generateUniversalPackage = createServerFn({ method: "POST" })
       prompt: data.prompt,
       defaultDestination: data.defaultDestination,
       defaultMaxStock: data.defaultMaxStock,
+      reasoningMode: data.reasoningMode,
+    });
+  });
+
+/** IA Especialista em Efeitos & Animações em Camadas para Construtor / Estúdio Creator. */
+export const generatePackageEffectsAi = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        prompt: z.string().trim().min(1).max(600),
+        targetKind: z
+          .enum(["banner", "frame", "tag", "nick_effect", "rank", "division"])
+          .default("banner"),
+        currentAutoAnimations: z.array(z.string()).max(16).default([]),
+        currentInternalEffect: z.string().default("none"),
+        reasoningMode: ReasoningModeSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return runPackageEffectsAi({
+      prompt: data.prompt,
+      targetKind: data.targetKind,
+      currentAutoAnimations: data.currentAutoAnimations as Parameters<
+        typeof runPackageEffectsAi
+      >[0]["currentAutoAnimations"],
+      currentInternalEffect: data.currentInternalEffect as Parameters<
+        typeof runPackageEffectsAi
+      >[0]["currentInternalEffect"],
       reasoningMode: data.reasoningMode,
     });
   });

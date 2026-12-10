@@ -4,6 +4,8 @@ import { divisionInfo } from "@/lib/divisions";
 import { rankInfo } from "@/lib/ranks";
 import {
   buildStudioVisualVars,
+  hasSandevistanLayer,
+  hasSwingOscillate,
   resolveStudioColor,
   sanitizeStudioImageUrl,
   studioInnerBackground,
@@ -31,9 +33,12 @@ export function DivisionBadge({
     const border = resolveStudioColor(st.borderColor, st.borderCustomHex);
     const inner = resolveStudioColor(st.innerColor, st.innerCustomHex);
     const safeImg = sanitizeStudioImageUrl(st.imageUrl);
-    return (
+    const swingActive = hasSwingOscillate(st);
+    const sandevistanActive = hasSandevistanLayer(st);
+    const badgeNode = (
       <span
         title={st.name}
+        data-sandevistan={sandevistanActive ? "active" : undefined}
         style={{
           ...buildStudioVisualVars(st),
           background: studioInnerBackground(st),
@@ -45,7 +50,13 @@ export function DivisionBadge({
           className,
         )}
       >
-        <StudioInternalEffectOverlay effect={st.internalEffect} className="rounded-full" />
+        <StudioInternalEffectOverlay
+          effect={st.internalEffect}
+          effectConfig={st.effectConfig}
+          sandevistanActive={sandevistanActive}
+          particlesActive={st.autoAnimations?.includes("floating_particles")}
+          className="rounded-full"
+        />
         {safeImg ? (
           <img
             src={safeImg}
@@ -62,6 +73,17 @@ export function DivisionBadge({
         )}
         <span className="relative z-10">{showFullName ? st.name : st.shortText || st.name}</span>
       </span>
+    );
+    return swingActive ? (
+      <span
+        style={buildStudioVisualVars(st)}
+        className="studio-swing-shell inline-flex shrink-0"
+        data-swing="active"
+      >
+        {badgeNode}
+      </span>
+    ) : (
+      badgeNode
     );
   }
 
@@ -103,8 +125,11 @@ export function StudioRankChip({
   const border = resolveStudioColor(st.borderColor, st.borderCustomHex);
   const inner = resolveStudioColor(st.innerColor, st.innerCustomHex);
   const safeImg = sanitizeStudioImageUrl(st.imageUrl);
-  return (
+  const swingActive = hasSwingOscillate(st);
+  const sandevistanActive = hasSandevistanLayer(st);
+  const chipNode = (
     <span
+      data-sandevistan={sandevistanActive ? "active" : undefined}
       style={{
         ...buildStudioVisualVars(st),
         background: studioInnerBackground(st),
@@ -116,7 +141,13 @@ export function StudioRankChip({
         className,
       )}
     >
-      <StudioInternalEffectOverlay effect={st.internalEffect} className="rounded-md" />
+      <StudioInternalEffectOverlay
+        effect={st.internalEffect}
+        effectConfig={st.effectConfig}
+        sandevistanActive={sandevistanActive}
+        particlesActive={st.autoAnimations?.includes("floating_particles")}
+        className="rounded-md"
+      />
       {safeImg ? (
         <img
           src={safeImg}
@@ -133,5 +164,16 @@ export function StudioRankChip({
       )}
       <span className="relative z-10">{st.name}</span>
     </span>
+  );
+  return swingActive ? (
+    <span
+      style={buildStudioVisualVars(st)}
+      className="studio-swing-shell inline-flex shrink-0"
+      data-swing="active"
+    >
+      {chipNode}
+    </span>
+  ) : (
+    chipNode
   );
 }

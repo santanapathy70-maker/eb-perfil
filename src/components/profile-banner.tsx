@@ -3,6 +3,8 @@ import { Cpu, Crown, Flame, Shield, Sparkles, Stars, Waves, Zap } from "lucide-r
 import { bannerInfo, SUPREME_CREATOR_BANNER_ID, type BannerMeta } from "@/lib/shop";
 import {
   buildStudioVisualVars,
+  hasSandevistanLayer,
+  hasSwingOscillate,
   resolveStudioColor,
   sanitizeStudioImageUrl,
   sanitizeStudioVideoUrl,
@@ -271,13 +273,23 @@ export function ProfileBanner({
   const mediaEmbed = parseVideoEmbedUrl(safeVideoUrl ?? safeImageUrl);
   const hasVisualMedia = Boolean(safeVideoUrl || safeImageUrl);
   const borderColor = st ? resolveStudioColor(st.borderColor, st.borderCustomHex) : null;
+  const swingActive = st ? hasSwingOscillate(st) : false;
+  const sandevistanActive = st ? hasSandevistanLayer(st) : false;
+  const studioVars = st ? buildStudioVisualVars(st) : undefined;
+  const hasOverlayFx = Boolean(
+    st &&
+    ((st.internalEffect && st.internalEffect !== "none") ||
+      sandevistanActive ||
+      (st.effectConfig?.layeredEffects?.length ?? 0) > 0),
+  );
 
-  return (
+  const bannerNode = (
     <div
+      data-sandevistan={sandevistanActive ? "active" : undefined}
       style={
         st
           ? {
-              ...buildStudioVisualVars(st),
+              ...studioVars,
               background: studioInnerBackground(st),
               borderColor: borderColor?.hex ?? undefined,
               borderWidth: "2px",
@@ -347,8 +359,18 @@ export function ProfileBanner({
         </>
       ) : null}
 
-      {st?.internalEffect && st.internalEffect !== "none" ? (
-        <StudioInternalEffectOverlay effect={st.internalEffect} className="rounded-xl" />
+      {hasOverlayFx && st ? (
+        <StudioInternalEffectOverlay
+          effect={st.internalEffect}
+          effectConfig={st.effectConfig}
+          sandevistanActive={sandevistanActive}
+          particlesActive={Boolean(
+            showParticles &&
+            (st.autoAnimations?.includes("floating_particles") ||
+              st.effectConfig?.particlesEnabled),
+          )}
+          className="rounded-xl"
+        />
       ) : null}
 
       {isSupreme ? (
@@ -447,5 +469,13 @@ export function ProfileBanner({
         </div>
       </div>
     </div>
+  );
+
+  return swingActive ? (
+    <div style={studioVars} data-swing="active" className="studio-swing-shell">
+      {bannerNode}
+    </div>
+  ) : (
+    bannerNode
   );
 }
