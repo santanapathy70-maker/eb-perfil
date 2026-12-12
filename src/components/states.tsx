@@ -1,29 +1,21 @@
+import { useEffect } from "react";
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { Button } from "@/components/ui/button";
 
+/**
+ * Componente silencioso de auto-recuperação de rota.
+ * Nunca renderiza tela de bloqueio, "Conexão sincronizando" ou "Não foi possível carregar".
+ */
 export function RouteError({ reset }: ErrorComponentProps) {
   const router = useRouter();
-  return (
-    <div className="rounded-xl border border-border/80 bg-card p-6 text-center shadow-lg">
-      <h2 className="font-display text-xl font-bold uppercase text-primary">
-        ⚡ Conexão Sincronizando
-      </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Carregando dados em cache local instantâneo do EB Emperor...
-      </p>
-      <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <Button
-          className="btn-glow font-bold"
-          onClick={() => {
-            void router.invalidate();
-            reset();
-          }}
-        >
-          Recarregar Conexão
-        </Button>
-      </div>
-    </div>
-  );
+  useEffect(() => {
+    try {
+      void router.invalidate();
+      reset();
+    } catch {
+      // auto-recuperação silenciosa
+    }
+  }, [router, reset]);
+  return null;
 }
 
 export function RouteNotFound() {

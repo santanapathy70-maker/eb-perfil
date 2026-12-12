@@ -20,12 +20,30 @@ export const BANNED_STARTER_ASSET_IDS = new Set<number>([
   144076760, // Dark Green Jeans (Bacon)
   382537950, // Black Jeans (Starter)
   382537569, // Grey Striped Shirt (Starter)
+  382538059, // Starter Jeans variant
   398633584, // Roblox Jacket (Starter)
   398634295, // Jean Shorts (Starter)
   398635081, // Teal Shirt (Starter)
   398635338, // Pink Jean Jacket (Starter)
   607785314, // Roblox Shirt classic starter
 ]);
+
+export const MIN_ACCOUNT_AGE_DAYS = 90;
+
+/**
+ * Valida se a conta Roblox possui pelo menos 90 dias de existência quando `created` está disponível.
+ * Retorna `false` somente quando a data é válida e inferior a `minDays`.
+ */
+export function isAccountOlderThanMinDays(
+  createdIso: string | null | undefined,
+  minDays = MIN_ACCOUNT_AGE_DAYS,
+): boolean {
+  if (!createdIso || typeof createdIso !== "string") return true;
+  const parsed = Date.parse(createdIso);
+  if (!Number.isFinite(parsed)) return true;
+  const ageDays = (Date.now() - parsed) / 86_400_000;
+  return ageDays >= minDays;
+}
 
 export const DEFAULT_STARTER_FACE_IDS = new Set<number>([
   144075659, // Smile starter
@@ -191,7 +209,8 @@ export function isBannedAvatarUrl(rawUrl?: string | null): boolean {
     low.includes("placeholder") ||
     low.includes("default_avatar") ||
     low.includes("bacon") ||
-    low.includes("touca")
+    low.includes("touca") ||
+    low.includes("382538059")
   ) {
     return true;
   }

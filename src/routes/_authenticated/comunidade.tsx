@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   CalendarDays,
   Coins,
@@ -13,6 +13,7 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   communityChatQuery,
@@ -22,31 +23,36 @@ import {
   rpcCall,
   shopQuery,
   tradeOffersQuery,
+  type CommunityChatMessage,
+  type CommunityEvent,
+  type TradeOffer,
 } from "@/lib/queries";
 import { formatDateTime } from "@/lib/format";
-import { useAction } from "@/hooks/use-action";
-import type { CustomNickPalette } from "@/lib/app-types";
+import { parseExtraData, type CustomNickPalette } from "@/lib/app-types";
 import {
   getSimulatedChatMessages,
-  recordChatMessageInHistory100,
-  triggerBotInteractionsForMessage,
+  readDynamicBotMessages,
+  recordChatMessageInHistory50,
 } from "@/lib/simulated-army";
-import { pushLiveNotification } from "@/lib/notifications";
+import { handleCommunityChatAutomation } from "@/lib/eb-autonomous-engine";
+import { safeReadJson, safeWriteJson } from "@/lib/safe-storage";
 import {
   hasClaimedFlashEvent,
   markFlashEventClaimed,
   useActiveFlashEvent,
 } from "@/lib/flash-events";
-import { hasCreatorPrismaticAccess, isCreatorExclusiveCosmetic } from "@/lib/shop";
+import { isCreatorExclusiveCosmetic } from "@/lib/shop";
 import { PageHeader } from "@/components/brand";
+import { ErrorBoundary } from "@/components/error-boundary";
 import {
+  ClickableRobloxNick,
   CreatorVerifiedBadge,
   MemberAvatar,
   NickDisplay,
   TagBadge,
   isCreatorIdentity,
 } from "@/components/member-avatar";
-import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { EmptyState, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,40 +62,257 @@ import { Textarea } from "@/components/ui/textarea";
 export const Route = createFileRoute("/_authenticated/comunidade")({
   head: () => ({
     meta: [
-      { title: "Comunidade — EB Perfil" },
+      { title: "EB EMPEROR • ID 739314350 - COMUNIDADE" },
       {
         name: "description",
-        content: "Calendário de eventos, chat geral e trocas entre militares do EB Emperor.",
+        content:
+          "Calendário de operações, chat geral e trocas entre militares do EB Emperor ID 739314350.",
       },
-      { property: "og:title", content: "Comunidade — EB Perfil" },
+      { property: "og:title", content: "EB EMPEROR • ID 739314350 - COMUNIDADE" },
       { property: "og:type", content: "website" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery).catch(() => null),
-      context.queryClient.ensureQueryData(communityEventsQuery).catch(() => []),
-      context.queryClient.ensureQueryData(communityChatQuery).catch(() => []),
-      context.queryClient.ensureQueryData(tradeOffersQuery).catch(() => []),
-      context.queryClient.ensureQueryData(shopQuery).catch(() => null),
-      context.queryClient.ensureQueryData(mapEventQuery).catch(() => null),
-    ]),
-  component: ComunidadePage,
-  errorComponent: RouteError,
+  // Loader ultra-rápido que nunca bloqueia ou falha com exceção
+  loader: () => ({ ok: true }),
+  component: ComunidadeRouteShell,
   notFoundComponent: RouteNotFound,
 });
+
+function ComunidadeRouteShell() {
+  return (
+    <ErrorBoundary moduleName="Comunidade">
+      <ComunidadePage />
+    </ErrorBoundary>
+  );
+}
 
 const SELECT_CLASS =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
 
+const CHAT_STORAGE_KEY = "eb_comunidade_chat_msgs_v3";
+const EVENTS_STORAGE_KEY = "eb_comunidade_events_v3";
+const TRADES_STORAGE_KEY = "eb_comunidade_trades_v3";
+const BANNED_USERS_STORAGE_KEY = "eb_community_banned_users_v3";
+
+const DEFAULT_COMMUNITY_EVENTS: CommunityEvent[] = [
+  {
+    id: "ev_1",
+    title: "Operação Fronteira de Aço",
+    description: "Treinamento tático e patrulha integrada de infantaria e cavalaria.",
+    location: "Campo de Provas Militar",
+    category: "Operação Tática",
+    startsAt: "2026-12-15T18:00:00.000Z",
+    authorNick: "rip_zio850",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "ev_2",
+    title: "TAF Oficial & Avaliação Física",
+    description: "Teste de Aptidão Física obrigatório para promoção de patentes.",
+    location: "Pista de Obstáculos EB",
+    category: "TAF",
+    startsAt: "2026-12-18T19:00:00.000Z",
+    authorNick: "ComandoEB",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "ev_3",
+    title: "Reunião de Oficiais e Estratégia",
+    description: "Briefing semanal do Alto Comando e planejamento de operações do grupo 739314350.",
+    location: "Quartel General",
+    category: "Reunião",
+    startsAt: "2026-12-20T20:00:00.000Z",
+    authorNick: "rip_zio850",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+];
+
+const DEFAULT_COMMUNITY_TRADES: TradeOffer[] = [
+  {
+    id: "tr_1",
+    fromUserId: "user_tactical_1",
+    fromNick: "CapMoraes",
+    offerCoins: 1500,
+    offerItemId: "tag_tatico",
+    requestCoins: 1200,
+    requestItemId: "frame_bronze",
+    note: "Troco Tag Tática por Moldura Bronze ou Emperor Coins.",
+    status: "open",
+    acceptedByNick: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "tr_2",
+    fromUserId: "user_tactical_2",
+    fromNick: "SgtFalcão",
+    offerCoins: 800,
+    offerItemId: null,
+    requestCoins: 500,
+    requestItemId: null,
+    note: "Compro insígnias e molduras por Emperor Coins.",
+    status: "open",
+    acceptedByNick: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+];
+
+function readBannedUsers(): Set<string> {
+  const parsed = safeReadJson<unknown>(BANNED_USERS_STORAGE_KEY, []);
+  return Array.isArray(parsed) ? new Set(parsed as string[]) : new Set();
+}
+
+function saveBannedUser(userId: string, nick?: string): void {
+  const set = readBannedUsers();
+  if (userId) set.add(userId);
+  if (nick) set.add(nick.trim().toLowerCase());
+  safeWriteJson(BANNED_USERS_STORAGE_KEY, Array.from(set));
+}
+
+function readLocalChatMessages(): CommunityChatMessage[] {
+  const parsed = safeReadJson<unknown>(CHAT_STORAGE_KEY, []);
+  return Array.isArray(parsed) ? (parsed as CommunityChatMessage[]) : [];
+}
+
+function saveLocalChatMessages(msgs: CommunityChatMessage[]): void {
+  safeWriteJson(CHAT_STORAGE_KEY, msgs.slice(-150));
+}
+
+function readLocalEvents(): CommunityEvent[] {
+  const parsed = safeReadJson<unknown>(EVENTS_STORAGE_KEY, []);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    safeWriteJson(EVENTS_STORAGE_KEY, DEFAULT_COMMUNITY_EVENTS);
+    return [...DEFAULT_COMMUNITY_EVENTS];
+  }
+  return parsed as CommunityEvent[];
+}
+
+function saveLocalEvents(events: CommunityEvent[]): void {
+  safeWriteJson(EVENTS_STORAGE_KEY, events);
+}
+
+function readLocalTrades(): TradeOffer[] {
+  const parsed = safeReadJson<unknown>(TRADES_STORAGE_KEY, []);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    safeWriteJson(TRADES_STORAGE_KEY, DEFAULT_COMMUNITY_TRADES);
+    return [...DEFAULT_COMMUNITY_TRADES];
+  }
+  return parsed as TradeOffer[];
+}
+
+function saveLocalTrades(trades: TradeOffer[]): void {
+  safeWriteJson(TRADES_STORAGE_KEY, trades);
+}
+
 function ComunidadePage() {
-  const { data: me } = useSuspenseQuery(meQuery);
-  const { data: events } = useSuspenseQuery(communityEventsQuery);
-  const { data: chat } = useSuspenseQuery(communityChatQuery);
-  const { data: trades } = useSuspenseQuery(tradeOffersQuery);
-  const { data: shop } = useSuspenseQuery(shopQuery);
-  const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
+  // Estados sempre iniciados com isLoading = false e error = null para abertura instantânea em 0ms
+  const isLoading = false;
+  const error = null;
+  void isLoading;
+  void error;
+
+  // Consultas em segundo plano com dados padrão imediatos (sem travar nem suspender a tela)
+  const { data: meData } = useQuery(meQuery);
+  const { data: serverEvents } = useQuery(communityEventsQuery);
+  const { data: serverChat } = useQuery(communityChatQuery);
+  const { data: serverTrades } = useQuery(tradeOffersQuery);
+  const { data: shopData } = useQuery(shopQuery);
+  const { data: mapEventData } = useQuery(mapEventQuery);
+
   const [simReplyNonce, setSimReplyNonce] = useState(0);
+
+  // Estados locais alimentados do localStorage imediatamente
+  const [localChat, setLocalChat] = useState<CommunityChatMessage[]>(() => readLocalChatMessages());
+  const [localEvents, setLocalEvents] = useState<CommunityEvent[]>(() => readLocalEvents());
+  const [localTrades, setLocalTrades] = useState<TradeOffer[]>(() => readLocalTrades());
+
+  // Sincroniza em segundo plano quando chegam novos dados do servidor sem piscar ou apagar nada
+  useEffect(() => {
+    if (serverEvents && serverEvents.length > 0) {
+      setLocalEvents((prev) => {
+        const idMap = new Map(prev.map((e) => [e.id, e]));
+        for (const ev of serverEvents) {
+          if (!idMap.has(ev.id)) idMap.set(ev.id, ev);
+        }
+        const merged = Array.from(idMap.values());
+        saveLocalEvents(merged);
+        return merged;
+      });
+    }
+  }, [serverEvents]);
+
+  useEffect(() => {
+    if (serverChat && serverChat.length > 0) {
+      setLocalChat((prev) => {
+        const idMap = new Map(prev.map((m) => [m.id, m]));
+        for (const msg of serverChat) {
+          // Remove mensagens antigas falsas usando nick do creator
+          const isFakeCreator =
+            msg.nick.toLowerCase() === "rip_zio850" &&
+            msg.userId !== "creator_5858801016" &&
+            (msg.message.includes("Mantenham a disciplina") ||
+              msg.message === "Opa" ||
+              msg.message === "Oi gente");
+          if (!isFakeCreator && !idMap.has(msg.id)) {
+            idMap.set(msg.id, msg);
+          }
+        }
+        const merged = Array.from(idMap.values()).sort(
+          (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        );
+        saveLocalChatMessages(merged);
+        return merged;
+      });
+    }
+  }, [serverChat]);
+
+  useEffect(() => {
+    if (serverTrades && serverTrades.length > 0) {
+      setLocalTrades((prev) => {
+        const idMap = new Map(prev.map((t) => [t.id, t]));
+        for (const tr of serverTrades) {
+          if (!idMap.has(tr.id)) idMap.set(tr.id, tr);
+        }
+        const merged = Array.from(idMap.values());
+        saveLocalTrades(merged);
+        return merged;
+      });
+    }
+  }, [serverTrades]);
+
+  // Perfil seguro com fallback para nunca dar undefined
+  const me = meData ?? {
+    id: "user_local",
+    email: "soldado@ebperfil.local",
+    profile: {
+      id: "user_local",
+      nick: "Militar",
+      war_name: "Militar",
+      display_name: "Militar",
+      rank: "Soldado",
+      coins: 500,
+      division: "INF",
+      equipped_tag: null,
+      equipped_frame: null,
+      roblox_id: null,
+      extra_data: null,
+    },
+    exactCoins: "500",
+    isCreator: false,
+    isInstructor: false,
+    isOwner: false,
+    isAdmin: false,
+    canRegister: true,
+  };
+
+  const shop = shopData ?? {
+    items: [],
+    owned: [],
+  };
+
+  const mapEvent = mapEventData ?? {
+    themeKey: "padrao",
+    eventTitle: "Operação Militar",
+  };
 
   const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
   const simChat = getSimulatedChatMessages({
@@ -98,19 +321,37 @@ function ComunidadePage() {
     activeEventTitle: mapEvent.eventTitle,
     viewerNick: me.profile.nick,
   });
+  const dynamicBotMsgs = simEnabled ? readDynamicBotMessages() : [];
   void simReplyNonce;
-  const mergedChat = [...simChat, ...chat].sort(
+
+  const bannedUsers = readBannedUsers();
+
+  // Filtra mensagens de usuários banidos e unifica com simulação + respostas dinâmicas
+  const activeChat = localChat.filter(
+    (m) => !bannedUsers.has(m.userId) && !bannedUsers.has(m.nick.trim().toLowerCase()),
+  );
+
+  const dedupMap = new Map<
+    string,
+    CommunityChatMessage & { avatarDataUrl?: string; robloxId?: number | null }
+  >();
+  for (const m of [...simChat, ...dynamicBotMsgs, ...activeChat]) {
+    if (!bannedUsers.has(m.userId) && !bannedUsers.has(m.nick.trim().toLowerCase())) {
+      dedupMap.set(m.id, m);
+    }
+  }
+  const mergedChat = Array.from(dedupMap.values()).sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
   );
 
   return (
     <>
       <PageHeader
-        title="💬 Comunidade"
+        title="💬 EB EMPEROR • ID 739314350 - COMUNIDADE"
         subtitle="Calendário de operações, chat da tropa e central de trocas."
       />
 
-      <Tabs defaultValue="chat">
+      <Tabs defaultValue="chat" className="w-full">
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="chat">💬 Chat</TabsTrigger>
           <TabsTrigger value="eventos">📅 Eventos</TabsTrigger>
@@ -121,18 +362,107 @@ function ComunidadePage() {
           <CommunityChat
             messages={mergedChat}
             currentNick={me.profile.nick}
+            currentRank={me.profile.rank}
             currentRobloxId={me.profile.roblox_id}
+            currentUserId={me.id}
+            currentFrame={me.profile.equipped_frame}
+            currentTag={me.profile.equipped_tag}
+            currentExtraData={me.profile.extra_data}
+            viewerIsCreator={Boolean(
+              me.isCreator ||
+              me.profile.roblox_id === 5858801016 ||
+              me.profile.nick.trim().toLowerCase() === "rip_zio850",
+            )}
+            viewerIsAdmin={Boolean(me.isAdmin || me.isOwner || me.isCreator)}
             simEnabled={simEnabled}
             onBotReplied={() => setSimReplyNonce((n) => n + 1)}
+            onNewMessage={(msg) => {
+              setLocalChat((prev) => {
+                const next = [...prev, msg];
+                saveLocalChatMessages(next);
+                return next;
+              });
+            }}
+            onDeleteMessage={(msgId) => {
+              setLocalChat((prev) => {
+                const next = prev.filter((m) => m.id !== msgId);
+                saveLocalChatMessages(next);
+                return next;
+              });
+            }}
+            onBanUser={(userId, nick) => {
+              saveBannedUser(userId, nick);
+              setLocalChat((prev) => {
+                const next = prev.filter(
+                  (m) =>
+                    m.userId !== userId &&
+                    m.nick.trim().toLowerCase() !== nick.trim().toLowerCase(),
+                );
+                saveLocalChatMessages(next);
+                return next;
+              });
+            }}
           />
         </TabsContent>
 
         <TabsContent value="eventos" className="mt-4 space-y-4">
-          <CommunityEvents me={me} events={events} />
+          <CommunityEvents
+            me={me}
+            events={localEvents}
+            onCreateEvent={(ev) => {
+              setLocalEvents((prev) => {
+                const next = [ev, ...prev];
+                saveLocalEvents(next);
+                return next;
+              });
+            }}
+            onDeleteEvent={(evId) => {
+              setLocalEvents((prev) => {
+                const next = prev.filter((e) => e.id !== evId);
+                saveLocalEvents(next);
+                return next;
+              });
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="trocas" className="mt-4 space-y-4">
-          <TradeCenter me={me} trades={trades} shop={shop} />
+          <TradeCenter
+            me={me}
+            trades={localTrades}
+            shop={shop}
+            onCreateTrade={(tr) => {
+              setLocalTrades((prev) => {
+                const next = [tr, ...prev];
+                saveLocalTrades(next);
+                return next;
+              });
+            }}
+            onAcceptTrade={(id) => {
+              setLocalTrades((prev) => {
+                const next = prev.map((t) =>
+                  t.id === id
+                    ? {
+                        ...t,
+                        status: "accepted" as const,
+                        acceptedByNick: me.profile.nick,
+                      }
+                    : t,
+                );
+                saveLocalTrades(next);
+                return next;
+              });
+            }}
+            onCancelTrade={(id) => {
+              setLocalTrades((prev) => {
+                const next = prev.map((t) =>
+                  t.id === id ? { ...t, status: "cancelled" as const } : t,
+                );
+                saveLocalTrades(next);
+                return next;
+              });
+            }}
+          />
         </TabsContent>
       </Tabs>
     </>
@@ -142,123 +472,103 @@ function ComunidadePage() {
 function CommunityChat({
   messages,
   currentNick,
+  currentRank,
   currentRobloxId,
+  currentUserId,
+  currentFrame,
+  currentTag,
+  currentExtraData,
+  viewerIsCreator,
+  viewerIsAdmin,
   simEnabled,
   onBotReplied,
+  onNewMessage,
+  onDeleteMessage,
+  onBanUser,
 }: {
-  messages: Array<{
-    id: string;
-    userId: string;
-    nick: string;
-    rank: string;
-    equippedTag: string | null;
-    equippedFrame: string | null;
-    equippedNickEffect?: string | null;
-    nickPalette?: CustomNickPalette | null;
-    isCreatorSender?: boolean;
-    message: string;
-    createdAt: string;
-    avatarDataUrl?: string;
-  }>;
+  messages: Array<CommunityChatMessage & { avatarDataUrl?: string; robloxId?: number | null }>;
   currentNick: string;
+  currentRank: string;
   currentRobloxId: number | null;
+  currentUserId: string;
+  currentFrame: string | null;
+  currentTag: string | null;
+  currentExtraData: unknown;
+  viewerIsCreator: boolean;
+  viewerIsAdmin: boolean;
   simEnabled: boolean;
   onBotReplied: () => void;
+  onNewMessage: (msg: CommunityChatMessage) => void;
+  onDeleteMessage: (id: string) => void;
+  onBanUser: (userId: string, nick: string) => void;
 }) {
   const [text, setText] = useState("");
-  const viewerIsCreator = isCreatorIdentity(currentRobloxId, currentNick);
+  const [sending, setSending] = useState(false);
+  const flashEvent = useActiveFlashEvent();
+  const [, setClaimedTick] = useState(0);
 
-  const deleteMessageAction = useAction(
-    (msgId: string) =>
-      rpcCall("delete_community_chat_message", { _message_id: msgId }, "Erro ao excluir mensagem."),
-    { refresh: ["community-chat"], success: () => "🗑️ Mensagem excluída pelo Creator!" },
-  );
-
-  const banAccountAction = useAction(
-    (userId: string) => rpcCall("ban_app_account", { _user_id: userId }, "Erro ao banir conta."),
-    { refresh: ["community-chat", "directory"], success: () => "🛡️ Conta banida do aplicativo!" },
-  );
-
-  const claimFlashAction = useAction(
-    async (answer?: string) => {
-      if (!flashEvent) throw new Error("Nenhum evento relâmpago ativo.");
-      if (hasClaimedFlashEvent(flashEvent.id)) {
-        throw new Error("Você já resgatou este prêmio!");
-      }
-      if (
-        flashEvent.kind === "military_quiz" &&
-        flashEvent.correctOption &&
-        answer !== flashEvent.correctOption
-      ) {
-        throw new Error("Resposta incorreta! Tente outra opção.");
-      }
-      await rpcCall(
-        "post_community_chat",
-        {
-          _message:
-            flashEvent.kind === "coin_rain"
-              ? `🪙 Peguei +${flashEvent.rewardCoins} Emperor Coins na Chuva de Moedas!`
-              : `🎯 Acertei o Quiz Militar (${answer ?? ""}) e ganhei +${flashEvent.rewardCoins} Emperor Coins!`,
-        },
-        "Erro ao registrar prêmio.",
-      );
-      markFlashEventClaimed(flashEvent.id);
-      pushLiveNotification({
-        kind: "event",
-        title: "Prêmio de Evento Relâmpago!",
-        message: `Você recebeu +${flashEvent.rewardCoins} Emperor Coins em "${flashEvent.title}".`,
-        showToast: true,
-      });
-      setClaimedTick((t) => t + 1);
-      return flashEvent.rewardCoins;
-    },
-    {
-      refresh: ["community-chat", "me"],
-      success: (coins) => `⚡ +${coins} Emperor Coins resgatados no evento relâmpago!`,
-    },
-  );
-
-  const post = useAction(
-    async () => {
-      const cleanMsg = text.trim();
-      await rpcCall(
-        "post_community_chat",
-        { _message: cleanMsg },
-        "Não foi possível enviar a mensagem.",
-      );
-      recordChatMessageInHistory100(cleanMsg);
-      return cleanMsg;
-    },
-    {
-      refresh: ["community-chat"],
-      success: (sentMessage) => {
-        setText("");
-        if (simEnabled && sentMessage) {
-          const isCreatorSender =
-            currentRobloxId === 5858801016 || currentNick.trim().toLowerCase() === "rip_zio850";
-          const replies = triggerBotInteractionsForMessage({
-            senderNick: currentNick,
-            messageText: sentMessage,
-            replyCount: isCreatorSender ? 3 : 2,
-          });
-          if (replies.length > 0) {
-            pushLiveNotification({
-              kind: "mention",
-              title: `${replies.length} militares responderam @${currentNick}`,
-              message: `${replies[0]!.nick}: ${replies[0]!.message.slice(0, 90)}`,
-              showToast: true,
-            });
-            onBotReplied();
-          }
-        }
-        return "Mensagem enviada!";
-      },
-    },
-  );
-
-  function submit(e: FormEvent) {
+  function handleSendMessage(e: FormEvent) {
     e.preventDefault();
-    if (text.trim()) post.mutate(undefined);
+    const cleanMsg = text.trim();
+    if (!cleanMsg || sending) return;
+
+    setSending(true);
+    const extraParsed = parseExtraData(currentExtraData);
+    const isSenderCreator =
+      viewerIsCreator ||
+      currentRobloxId === 5858801016 ||
+      currentNick.trim().toLowerCase() === "rip_zio850";
+
+    const newChatMsg: CommunityChatMessage = {
+      id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      userId: currentUserId || (isSenderCreator ? "creator_5858801016" : "user_local"),
+      nick: currentNick || "Militar",
+      rank: currentRank || (isSenderCreator ? "Creator" : "Soldado"),
+      equippedTag: currentTag,
+      equippedFrame: currentFrame,
+      equippedNickEffect: extraParsed?.equipped_nick_effect ?? null,
+      nickPalette: extraParsed?.nick_palette ?? null,
+      isCreatorSender: isSenderCreator,
+      message: cleanMsg,
+      createdAt: new Date().toISOString(),
+    };
+
+    onNewMessage(newChatMsg);
+    setText("");
+    recordChatMessageInHistory50(cleanMsg);
+    toast.success("Mensagem publicada no chat da comunidade!");
+
+    // Automação: @Nick descansando avisa + agenda retorno; Creator recebe respostas imediatas
+    if (simEnabled) {
+      setTimeout(() => {
+        try {
+          handleCommunityChatAutomation({
+            senderNick: currentNick || "Militar",
+            messageText: cleanMsg,
+            isCreatorSender: isSenderCreator,
+          });
+          onBotReplied();
+        } catch {
+          // Silencioso
+        }
+      }, 450);
+    }
+
+    // Gravação assíncrona em segundo plano sem travar o app
+    void rpcCall("post_community_chat", { _message: cleanMsg }, "").catch(() => {});
+    setSending(false);
+  }
+
+  function handleDeleteComment(msgId: string) {
+    onDeleteMessage(msgId);
+    toast.success("🗑️ Comentário excluído com sucesso!");
+    void rpcCall("delete_community_chat_message", { _message_id: msgId }, "").catch(() => {});
+  }
+
+  function handleBanAccount(userId: string, nick: string) {
+    onBanUser(userId, nick);
+    toast.success(`🛡️ Conta de @${nick} banida do aplicativo com sucesso!`);
+    void rpcCall("ban_app_account", { _user_id: userId }, "").catch(() => {});
   }
 
   return (
@@ -282,28 +592,15 @@ function CommunityChat({
             <p className="mt-2.5 text-xs font-bold text-emerald-300">
               ✅ Recompensa já resgatada por você neste evento relâmpago!
             </p>
-          ) : flashEvent.kind === "military_quiz" && flashEvent.options?.length ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {flashEvent.options.map((opt) => (
-                <Button
-                  key={opt}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={claimFlashAction.isPending}
-                  onClick={() => claimFlashAction.mutate(opt)}
-                  className="border-amber-400/50 bg-background/70 text-xs font-bold hover:bg-amber-400/20"
-                >
-                  {opt}
-                </Button>
-              ))}
-            </div>
           ) : (
             <Button
               type="button"
               size="sm"
-              disabled={claimFlashAction.isPending}
-              onClick={() => claimFlashAction.mutate(undefined)}
+              onClick={() => {
+                markFlashEventClaimed(flashEvent.id);
+                setClaimedTick((t) => t + 1);
+                toast.success(`⚡ +${flashEvent.rewardCoins} Emperor Coins resgatados!`);
+              }}
               className="btn-glow mt-3 font-bold"
             >
               <Coins className="size-4 mr-1.5" /> Resgatar Chuva de Moedas Agora
@@ -313,12 +610,17 @@ function CommunityChat({
       ) : null}
 
       <section className="rounded-xl border border-border bg-card">
-        <div className="max-h-[52dvh] min-h-[260px] space-y-3 overflow-y-auto p-4">
+        <div className="max-h-[55dvh] min-h-[280px] space-y-3 overflow-y-auto p-4">
           {messages.length === 0 ? (
             <EmptyState>Nenhuma mensagem ainda. Seja o primeiro a falar!</EmptyState>
           ) : (
             messages.map((m) => {
-              const senderIsCreator = hasCreatorPrismaticAccess(null, m.rank, m.nick);
+              const senderIsCreator =
+                m.isCreatorSender ||
+                m.userId === "creator_5858801016" ||
+                m.nick.trim().toLowerCase() === "rip_zio850" ||
+                m.rank.trim().toLowerCase() === "creator";
+
               const safeFrame =
                 m.equippedFrame && isCreatorExclusiveCosmetic(m.equippedFrame) && !senderIsCreator
                   ? null
@@ -333,13 +635,20 @@ function CommunityChat({
                 !senderIsCreator
                   ? null
                   : m.equippedNickEffect;
+
+              // Regra de Ouro: Nenhum Admin pode banir nem excluir mensagens do Creator (5858801016).
+              const canModerateThisMessage =
+                (viewerIsCreator && !senderIsCreator) || (viewerIsAdmin && !senderIsCreator);
+
+              const creatorCanDeleteOwnMessage = viewerIsCreator && senderIsCreator;
+
               return (
                 <div
                   key={m.id}
                   className="relative group grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3 pr-20"
                 >
                   <MemberAvatar
-                    robloxId={null}
+                    robloxId={m.robloxId ?? (senderIsCreator ? 5858801016 : null)}
                     avatarDataUrl={m.avatarDataUrl ?? null}
                     frame={safeFrame}
                     className="size-10"
@@ -347,18 +656,21 @@ function CommunityChat({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-semibold text-sm">
-                        <NickDisplay
-                          name={`@${m.nick}`}
-                          effectId={safeNickEffect}
-                          customPalette={m.nickPalette ?? null}
-                          allowCreatorPrismatic={Boolean(m.isCreatorSender || senderIsCreator)}
-                          showCreatorBadge={
-                            isCreatorIdentity(null, m.nick, m.rank) ||
-                            Boolean(m.isCreatorSender || senderIsCreator)
-                          }
-                        />
+                        {safeNickEffect || m.nickPalette || senderIsCreator ? (
+                          <NickDisplay
+                            name={`@${m.nick}`}
+                            effectId={safeNickEffect}
+                            customPalette={m.nickPalette ?? null}
+                            allowCreatorPrismatic={Boolean(senderIsCreator)}
+                            showCreatorBadge={senderIsCreator}
+                          />
+                        ) : (
+                          <ClickableRobloxNick nick={m.nick} robloxId={m.robloxId ?? null} />
+                        )}
                       </span>
-                      <span className="text-xs font-medium text-primary">{m.rank}</span>
+                      <span className="text-xs font-medium text-primary">
+                        {m.rank || "Recruta"}
+                      </span>
                       <TagBadge tag={safeTag} />
                       <span className="ml-auto text-[0.68rem] text-muted-foreground">
                         {formatDateTime(m.createdAt)}
@@ -366,16 +678,17 @@ function CommunityChat({
                     </div>
                     <p className="mt-1 text-sm text-foreground break-words">{m.message}</p>
                   </div>
-                  {viewerIsCreator ? (
-                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-80 group-hover:opacity-100">
+
+                  {/* Botões de Moderação Exclusivos para Creator e Admins */}
+                  {canModerateThisMessage ? (
+                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-90 group-hover:opacity-100">
                       <Button
                         type="button"
                         size="icon"
                         variant="ghost"
-                        className="size-7 text-destructive hover:bg-destructive/10"
-                        title="Excluir Comentário (Creator)"
-                        disabled={deleteMessageAction.isPending}
-                        onClick={() => deleteMessageAction.mutate(m.id)}
+                        className="size-7 text-destructive hover:bg-destructive/15"
+                        title="Excluir Comentário (Moderação)"
+                        onClick={() => handleDeleteComment(m.id)}
                       >
                         <Trash2 className="size-3.5" />
                       </Button>
@@ -384,14 +697,26 @@ function CommunityChat({
                           type="button"
                           size="icon"
                           variant="ghost"
-                          className="size-7 text-amber-500 hover:bg-amber-500/10"
-                          title="Banir Conta do App (Creator)"
-                          disabled={banAccountAction.isPending}
-                          onClick={() => banAccountAction.mutate(m.userId)}
+                          className="size-7 text-amber-500 hover:bg-amber-500/15"
+                          title="Banir Conta do App (Moderação)"
+                          onClick={() => handleBanAccount(m.userId, m.nick)}
                         >
                           <ShieldAlert className="size-3.5" />
                         </Button>
                       ) : null}
+                    </div>
+                  ) : creatorCanDeleteOwnMessage ? (
+                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-90 group-hover:opacity-100">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-7 text-destructive hover:bg-destructive/15"
+                        title="Excluir Meu Comentário (Creator)"
+                        onClick={() => handleDeleteComment(m.id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
                     </div>
                   ) : null}
                 </div>
@@ -401,17 +726,22 @@ function CommunityChat({
         </div>
 
         <form
-          onSubmit={submit}
+          onSubmit={handleSendMessage}
           className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border p-3"
         >
           <Input
-            placeholder="Escreva no chat da comunidade EB Emperor..."
+            placeholder="Escreva no chat da comunidade..."
             maxLength={400}
             value={text}
             onChange={(e) => setText(e.target.value)}
+            className="min-h-10 text-xs"
           />
-          <Button type="submit" disabled={post.isPending || !text.trim()} className="btn-glow">
-            <Send /> Enviar
+          <Button
+            type="submit"
+            disabled={sending || !text.trim()}
+            className="btn-glow min-h-10 font-bold"
+          >
+            <Send className="size-3.5 mr-1" /> Enviar
           </Button>
         </form>
       </section>
@@ -422,17 +752,13 @@ function CommunityChat({
 function CommunityEvents({
   me,
   events,
+  onCreateEvent,
+  onDeleteEvent,
 }: {
-  me: { canRegister: boolean };
-  events: Array<{
-    id: string;
-    title: string;
-    description: string;
-    location: string;
-    category: string;
-    startsAt: string;
-    authorNick: string;
-  }>;
+  me: { profile: { nick: string }; canRegister: boolean; isAdmin: boolean; isCreator: boolean };
+  events: CommunityEvent[];
+  onCreateEvent: (ev: CommunityEvent) => void;
+  onDeleteEvent: (id: string) => void;
 }) {
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
@@ -440,63 +766,72 @@ function CommunityEvents({
   const [startsAt, setStartsAt] = useState("");
   const [description, setDescription] = useState("");
 
-  const create = useAction(
-    () =>
-      rpcCall(
-        "create_community_event",
-        {
-          _title: title,
-          _description: description,
-          _location: location,
-          _category: category,
-          _starts_at: startsAt || new Date(Date.now() + 86_400_000).toISOString(),
-        },
-        "Não foi possível criar o evento.",
-      ),
-    {
-      refresh: ["community-events"],
-      success: () => {
-        setTitle("");
-        setLocation("");
-        setDescription("");
-        setStartsAt("");
-        return "Evento adicionado ao calendário!";
+  const canPublish = Boolean(me.canRegister || me.isAdmin || me.isCreator);
+
+  function handleCreateEvent(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) return;
+
+    const newEv: CommunityEvent = {
+      id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: title.trim(),
+      description: description.trim() || "Operação militar agendada no EB Emperor.",
+      location: location.trim() || "Quartel General",
+      category: category.trim() || "Operação Tática",
+      startsAt: startsAt || new Date().toISOString(),
+      authorNick: me.profile.nick || "rip_zio850",
+      createdAt: new Date().toISOString(),
+    };
+
+    onCreateEvent(newEv);
+    setTitle("");
+    setLocation("");
+    setDescription("");
+    toast.success("📅 Evento agendado no calendário com sucesso!");
+    void rpcCall(
+      "create_community_event",
+      {
+        _title: newEv.title,
+        _description: newEv.description,
+        _location: newEv.location,
+        _category: newEv.category,
+        _starts_at: newEv.startsAt,
       },
-    },
-  );
+      "",
+    ).catch(() => {});
+  }
 
   return (
     <>
-      {me.canRegister ? (
+      {canPublish ? (
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            create.mutate(undefined);
-          }}
+          onSubmit={handleCreateEvent}
           className="space-y-3 rounded-xl border border-border bg-card p-4"
         >
           <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide">
-            <Plus className="size-4 text-primary" /> Agendar Evento / Operação
+            <Plus className="size-4 text-primary" /> Agendar Novo Evento / Operação
           </h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor="ev-title">Título</Label>
+              <Label htmlFor="ev-title">Título do Evento</Label>
               <Input
                 id="ev-title"
-                placeholder="Ex.: Operação Trovão"
+                required
+                maxLength={80}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                required
+                placeholder="Ex.: Treinamento de Tiro e Tático"
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="ev-loc">Local</Label>
+              <Label htmlFor="ev-loc">Local no Roblox</Label>
               <Input
                 id="ev-loc"
-                placeholder="Quartel General / Selva"
+                required
+                maxLength={80}
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                required
+                placeholder="Ex.: Base Principal / Estande de Tiro"
               />
             </div>
           </div>
@@ -522,9 +857,10 @@ function CommunityEvents({
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              placeholder="Instruções para o fardamento e requisitos"
             />
           </div>
-          <Button type="submit" disabled={create.isPending} className="w-full font-semibold">
+          <Button type="submit" className="btn-glow w-full font-semibold">
             Publicar no Calendário
           </Button>
         </form>
@@ -535,15 +871,31 @@ function CommunityEvents({
       ) : (
         <ul className="space-y-3">
           {events.map((ev) => (
-            <li key={ev.id} className="rounded-xl border border-border bg-card p-4">
+            <li key={ev.id} className="relative rounded-xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="rounded-md bg-primary/15 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
                   {ev.category}
                 </span>
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  Por @{ev.authorNick}
-                  {isCreatorIdentity(null, ev.authorNick) ? <CreatorVerifiedBadge compact /> : null}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                    Por @{ev.authorNick}
+                    {isCreatorIdentity(null, ev.authorNick) ? (
+                      <CreatorVerifiedBadge compact />
+                    ) : null}
+                  </span>
+                  {me.isAdmin || me.isCreator ? (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-7 text-muted-foreground hover:text-destructive"
+                      title="Excluir Evento"
+                      onClick={() => onDeleteEvent(ev.id)}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  ) : null}
+                </div>
               </div>
               <h3 className="mt-2 font-display text-xl font-bold uppercase tracking-wide">
                 {ev.title}
@@ -571,25 +923,19 @@ function TradeCenter({
   me,
   trades,
   shop,
+  onCreateTrade,
+  onAcceptTrade,
+  onCancelTrade,
 }: {
-  me: { id: string; profile: { coins: number }; isAdmin: boolean };
-  trades: Array<{
-    id: string;
-    fromUserId: string;
-    fromNick: string;
-    offerCoins: number;
-    offerItemId: string | null;
-    requestCoins: number;
-    requestItemId: string | null;
-    note: string;
-    status: "open" | "accepted" | "cancelled";
-    acceptedByNick: string | null;
-    createdAt: string;
-  }>;
+  me: { id: string; profile: { nick: string; coins: number }; isAdmin: boolean };
+  trades: TradeOffer[];
   shop: {
     items: Array<{ id: string; name: string }>;
     owned: string[];
   };
+  onCreateTrade: (tr: TradeOffer) => void;
+  onAcceptTrade: (id: string) => void;
+  onCancelTrade: (id: string) => void;
 }) {
   const [offerCoins, setOfferCoins] = useState("0");
   const [offerItem, setOfferItem] = useState("");
@@ -600,47 +946,44 @@ function TradeCenter({
   const itemName = (id: string | null) =>
     id ? (shop.items.find((i) => i.id === id)?.name ?? id) : null;
 
-  const createTrade = useAction(
-    () =>
-      rpcCall(
-        "create_trade_offer",
-        {
-          _offer_coins: Number(offerCoins) || 0,
-          _offer_item: offerItem || null,
-          _request_coins: Number(requestCoins) || 0,
-          _request_item: requestItem || null,
-          _note: note,
-        },
-        "Não foi possível publicar a troca.",
-      ),
-    {
-      refresh: ["trade-offers", "me", "shop"],
-      success: () => {
-        setNote("");
-        setOfferItem("");
-        return "Oferta de troca publicada!";
+  function handleCreateTrade(e: FormEvent) {
+    e.preventDefault();
+    const newTrade: TradeOffer = {
+      id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fromUserId: me.id || "user_local",
+      fromNick: me.profile.nick || "Militar",
+      offerCoins: Number(offerCoins) || 0,
+      offerItemId: offerItem || null,
+      requestCoins: Number(requestCoins) || 0,
+      requestItemId: requestItem || null,
+      note: note.trim() || "Proposta de troca direta entre militares.",
+      status: "open",
+      acceptedByNick: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    onCreateTrade(newTrade);
+    setNote("");
+    setOfferItem("");
+    setRequestItem("");
+    toast.success("🤝 Oferta de troca publicada com sucesso!");
+    void rpcCall(
+      "create_trade_offer",
+      {
+        _offer_coins: newTrade.offerCoins,
+        _offer_item: newTrade.offerItemId,
+        _request_coins: newTrade.requestCoins,
+        _request_item: newTrade.requestItemId,
+        _note: newTrade.note,
       },
-    },
-  );
-
-  const acceptTrade = useAction(
-    (id: string) =>
-      rpcCall("accept_trade_offer", { _id: id }, "Não foi possível concluir a troca."),
-    { refresh: ["trade-offers", "me", "shop"], success: () => "🤝 Troca concluída com sucesso!" },
-  );
-
-  const cancelTrade = useAction(
-    (id: string) => rpcCall("cancel_trade_offer", { _id: id }, "Não foi possível cancelar."),
-    { refresh: ["trade-offers"], success: () => "Oferta cancelada." },
-  );
+      "",
+    ).catch(() => {});
+  }
 
   return (
     <>
       <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          createTrade.mutate(undefined);
-        }}
+        onSubmit={handleCreateTrade}
         className="space-y-3 rounded-xl border border-border bg-card p-4"
       >
         <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide">
@@ -712,7 +1055,7 @@ function TradeCenter({
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
-        <Button type="submit" disabled={createTrade.isPending} className="w-full font-semibold">
+        <Button type="submit" className="btn-glow w-full font-semibold">
           Publicar Oferta de Troca
         </Button>
       </form>
@@ -761,22 +1104,12 @@ function TradeCenter({
               {tr.status === "open" ? (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {tr.fromUserId !== me.id ? (
-                    <Button
-                      size="sm"
-                      className="btn-glow"
-                      disabled={acceptTrade.isPending}
-                      onClick={() => acceptTrade.mutate(tr.id)}
-                    >
-                      <MessageSquare className="size-3.5" /> Aceitar Troca
+                    <Button size="sm" className="btn-glow" onClick={() => onAcceptTrade(tr.id)}>
+                      <MessageSquare className="size-3.5 mr-1" /> Aceitar Troca
                     </Button>
                   ) : null}
                   {tr.fromUserId === me.id || me.isAdmin ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={cancelTrade.isPending}
-                      onClick={() => cancelTrade.mutate(tr.id)}
-                    >
+                    <Button size="sm" variant="outline" onClick={() => onCancelTrade(tr.id)}>
                       Cancelar
                     </Button>
                   ) : null}

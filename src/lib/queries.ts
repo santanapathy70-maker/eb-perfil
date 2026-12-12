@@ -46,6 +46,8 @@ import {
 import { readSavedAccounts } from "@/lib/auth-storage";
 import { reportHealError } from "@/lib/self-healing";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
+import { canAccessAdminPanel } from "@/lib/eb-autonomous-engine";
+import { safeReadJson, safeWriteJson } from "@/lib/safe-storage";
 
 export async function rpcCall<T = unknown>(
   fn: string,
@@ -151,6 +153,10 @@ async function fetchMe() {
   const attendanceToday =
     (todayAttRes.data?.length ?? 0) > 0 ||
     Boolean(extraParsed.missions?.attendedTrainingDates?.includes(todayKey));
+  const rawTeamRole =
+    typeof (profile.extra_data as Record<string, unknown> | null)?.["team_role"] === "string"
+      ? String((profile.extra_data as Record<string, unknown>)["team_role"])
+      : profile.group_role;
 
   return {
     id: user.id,
@@ -166,8 +172,15 @@ async function fetchMe() {
     globalConfig,
     customRanks,
     customDivisions,
-    // Aba Admin & Cofre: Creator, Sub-Creator, Zio Company, HeadAdmin e Admins adicionados.
-    isAdmin: isOwner || hasStaffRank || rolesRes.data.some((r) => r.role === "admin"),
+    // Aba Admin & Cofre: Creator, Sub-Creator, Zio Company, HeadAdmin e Admins adicionados (bloqueia "Admin Suporte").
+    isAdmin: canAccessAdminPanel({
+      isCreator,
+      isOwner,
+      hasStaffRank,
+      roles: roleList,
+      teamRole: rawTeamRole,
+      userId: user.id,
+    }),
     // Instrutores, oficiais (2º Tenente+) e staff registram promoções e divisões.
     canRegister: isInstructor || isOfficer(profile.rank) || isZioAccess,
     attendanceCount: attendanceRes.count ?? 0,
@@ -343,24 +356,12 @@ export const CREATOR_MASTER_DIRECTORY_MEMBER: DirectoryMember = {
 };
 
 export function readCachedDirectory(): DirectoryMember[] | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(DIRECTORY_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as DirectoryMember[]) : null;
-  } catch {
-    return null;
-  }
+  const parsed = safeReadJson<unknown>(DIRECTORY_CACHE_KEY, null);
+  return Array.isArray(parsed) ? (parsed as DirectoryMember[]) : null;
 }
 
 export function saveCachedDirectory(items: DirectoryMember[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(DIRECTORY_CACHE_KEY, JSON.stringify(items));
-  } catch {
-    // quota ignore
-  }
+  safeWriteJson(DIRECTORY_CACHE_KEY, items.slice(0, 200));
 }
 
 function isDuplicateCreatorAlias(row: DirectoryMember): boolean {
@@ -701,22 +702,11 @@ async function fetchDeletedShopIds(): Promise<string[]> {
 const SHOP_CACHE_KEY = "eb_cached_shop_v1";
 
 function readCachedShop(): Shop | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(SHOP_CACHE_KEY);
-    return raw ? (JSON.parse(raw) as Shop) : null;
-  } catch {
-    return null;
-  }
+  return safeReadJson<Shop | null>(SHOP_CACHE_KEY, null);
 }
 
 function saveCachedShop(data: Shop): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(SHOP_CACHE_KEY, JSON.stringify(data));
-  } catch {
-    // quota ignore
-  }
+  safeWriteJson(SHOP_CACHE_KEY, data);
 }
 
 async function fetchShop(): Promise<Shop> {
@@ -897,60 +887,27 @@ const COMMUNITY_EVENTS_CACHE_KEY = "eb_cached_community_events_v2";
 const TRADE_OFFERS_CACHE_KEY = "eb_cached_trade_offers_v2";
 
 function readCachedCommunityChat(): CommunityChatMessage[] | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(COMMUNITY_CHAT_CACHE_KEY);
-    return raw ? (JSON.parse(raw) as CommunityChatMessage[]) : null;
-  } catch {
-    return null;
-  }
+  return safeReadJson<CommunityChatMessage[] | null>(COMMUNITY_CHAT_CACHE_KEY, null);
 }
 
 function saveCachedCommunityChat(data: CommunityChatMessage[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(COMMUNITY_CHAT_CACHE_KEY, JSON.stringify(data));
-  } catch {
-    // quota
-  }
+  safeWriteJson(COMMUNITY_CHAT_CACHE_KEY, data.slice(-60));
 }
 
 function readCachedCommunityEvents(): CommunityEvent[] | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(COMMUNITY_EVENTS_CACHE_KEY);
-    return raw ? (JSON.parse(raw) as CommunityEvent[]) : null;
-  } catch {
-    return null;
-  }
+  return safeReadJson<CommunityEvent[] | null>(COMMUNITY_EVENTS_CACHE_KEY, null);
 }
 
 function saveCachedCommunityEvents(data: CommunityEvent[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(COMMUNITY_EVENTS_CACHE_KEY, JSON.stringify(data));
-  } catch {
-    // quota
-  }
+  safeWriteJson(COMMUNITY_EVENTS_CACHE_KEY, data.slice(0, 40));
 }
 
 function readCachedTradeOffers(): TradeOffer[] | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(TRADE_OFFERS_CACHE_KEY);
-    return raw ? (JSON.parse(raw) as TradeOffer[]) : null;
-  } catch {
-    return null;
-  }
+  return safeReadJson<TradeOffer[] | null>(TRADE_OFFERS_CACHE_KEY, null);
 }
 
 function saveCachedTradeOffers(data: TradeOffer[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(TRADE_OFFERS_CACHE_KEY, JSON.stringify(data));
-  } catch {
-    // quota
-  }
+  safeWriteJson(TRADE_OFFERS_CACHE_KEY, data.slice(0, 40));
 }
 
 export const communityChatQuery = queryOptions({

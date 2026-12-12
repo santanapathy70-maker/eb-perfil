@@ -1,10 +1,12 @@
 import { REAL_ROBLOX_AVATAR_SEED } from "./roblox-avatars-seed";
 import {
   evaluateRobloxAvatarQuality,
+  isAccountOlderThanMinDays,
   isBannedAvatarUrl,
   markStarterAvatarUrlBanned,
   type RobloxAvatarDetailsInput,
 } from "./roblox-avatar-filter";
+import { queuedFetchJson } from "./roblox-rate-queue";
 
 const PRIMARY_EB_GROUP_ID = 739314350;
 
@@ -69,26 +71,9 @@ function hashString(input: string): number {
 async function fetchJsonWithTimeout<T>(
   url: string,
   init?: RequestInit,
-  timeoutMs = 4000,
+  timeoutMs = 4500,
 ): Promise<T | null> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const res = await fetch(url, {
-      ...init,
-      headers: {
-        accept: "application/json",
-        "user-agent": "Mozilla/5.0 (compatible; EBPerfil/1.0)",
-        ...init?.headers,
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
+  return queuedFetchJson<T>(url, init, { timeoutMs, maxRetries: 1 });
 }
 
 async function fetchExcludedCreatorAndProtectedUrls(): Promise<Set<string>> {
@@ -225,7 +210,7 @@ export async function fetchRoProxyGroupUsersPaginated(
 
 async function fetchRoProxyThumbnailsMap(
   userIds: number[],
-  mode: "headshot" | "fullbody" = "headshot",
+  mode: "bust" | "headshot" | "fullbody" = "bust",
 ): Promise<Map<number, string>> {
   const result = new Map<number, string>();
   const uniqueIds = Array.from(new Set(userIds.filter((id) => id > 0)));
@@ -241,13 +226,17 @@ async function fetchRoProxyThumbnailsMap(
       batch.map(async (chunk) => {
         const idsCsv = chunk.join(",");
         const endpoint =
-          mode === "fullbody"
-            ? `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
-            : `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
+          mode === "bust"
+            ? `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
+            : mode === "fullbody"
+              ? `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
+              : `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
         const backupEndpoint =
-          mode === "fullbody"
-            ? `https://thumbnails.roblox.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
-            : `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
+          mode === "bust"
+            ? `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
+            : mode === "fullbody"
+              ? `https://thumbnails.roblox.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
+              : `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
 
         const json =
           (await fetchJsonWithTimeout<{
@@ -314,7 +303,19 @@ export async function verifyUsersAdvancedSkinsBatch(
       const idx = cursor++;
       const uid = queue[idx]!;
       const thumb = thumbMap.get(uid);
-      const details = await fetchRobloxAvatarDetails(uid);
+      const [details, userInfo] = await Promise.all([
+        fetchRobloxAvatarDetails(uid),
+        fetchJsonWithTimeout<{ created?: string | null }>(
+          `https://users.roproxy.com/v1/users/${uid}`,
+          undefined,
+          2600,
+        ),
+      ]);
+      if (userInfo?.created && !isAccountOlderThanMinDays(userInfo.created, 90)) {
+        rejectedIds.add(uid);
+        if (thumb) markStarterAvatarUrlBanned(thumb);
+        continue;
+      }
       if (details && Array.isArray(details.assets)) {
         avatarApiResponded = true;
         const quality = evaluateRobloxAvatarQuality(details);
@@ -376,10 +377,19 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
 
   const idList = Array.from(candidateMap.keys());
 
-  // 3. Busca fotos 3D Headshot via thumbnails.roproxy.com para TODAS as contas coletadas
-  const headshotMap = await fetchRoProxyThumbnailsMap(idList, "headshot");
+  // 3. Busca fotos 3D Busto 420x420 via thumbnails.roproxy.com/v1/users/avatar-bust para TODAS as contas coletadas
+  const headshotMap = await fetchRoProxyThumbnailsMap(idList, "bust");
 
-  // 4. Se algum usuário do grupo principal não retornou headshot, tenta corpo inteiro 352x352 via RoProxy
+  // 4a. Fallback para avatar-headshot quando avatar-bust não retornar imagem para algum usuário
+  const missingBustIds = idList.filter((uid) => !headshotMap.has(uid));
+  if (missingBustIds.length > 0) {
+    const hsFallbackMap = await fetchRoProxyThumbnailsMap(missingBustIds, "headshot");
+    for (const [uid, url] of hsFallbackMap.entries()) {
+      if (!headshotMap.has(uid)) headshotMap.set(uid, url);
+    }
+  }
+
+  // 4b. Se algum usuário do grupo principal ainda não retornou foto, tenta corpo inteiro 352x352 via RoProxy
   const missingPrimaryIds = primaryGroupUsers
     .map((u) => u.userId)
     .filter((uid) => !headshotMap.has(uid));
@@ -622,4 +632,72 @@ export async function handleImgProxyApi(request: Request): Promise<Response> {
   }
 
   return new Response("Image unavailable", { status: 404 });
+}
+
+export async function handleRobloxAvatar3dApi(request: Request): Promise<Response> {
+  try {
+    const reqUrl = new URL(request.url);
+    const rawId = reqUrl.searchParams.get("userId") ?? "";
+    const userId = Number(rawId);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      return new Response(JSON.stringify({ error: "userId inválido" }), {
+        status: 400,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    }
+
+    const [avatar3dRes, bodyMap, bustMap] = await Promise.all([
+      fetchJsonWithTimeout<{
+        imageUrl?: string | null;
+        targetId?: number;
+        state?: string;
+        obj?: string | null;
+        mtl?: string | null;
+      }>(`https://thumbnails.roproxy.com/v1/users/avatar-3d?userId=${userId}`, undefined, 4500),
+      fetchRoProxyThumbnailsMap([userId], "fullbody"),
+      fetchRoProxyThumbnailsMap([userId], "bust"),
+    ]);
+
+    const raw3dUrl =
+      typeof avatar3dRes?.imageUrl === "string" && !isBannedAvatarUrl(avatar3dRes.imageUrl)
+        ? avatar3dRes.imageUrl
+        : null;
+    const fullBodyUrl = bodyMap.get(userId) ?? null;
+    const bustUrl = bustMap.get(userId) ?? null;
+
+    return new Response(
+      JSON.stringify({
+        userId,
+        avatar3dUrl: raw3dUrl ?? fullBodyUrl ?? bustUrl,
+        avatar3dMeta: avatar3dRes?.obj
+          ? { obj: avatar3dRes.obj, mtl: avatar3dRes.mtl ?? null }
+          : null,
+        fullBodyUrl: fullBodyUrl ?? bustUrl,
+        bustUrl: bustUrl ?? fullBodyUrl,
+        source: raw3dUrl || fullBodyUrl || bustUrl ? "roproxy" : "fallback",
+      }),
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=1800",
+        },
+      },
+    );
+  } catch {
+    return new Response(
+      JSON.stringify({
+        userId: 0,
+        avatar3dUrl: null,
+        avatar3dMeta: null,
+        fullBodyUrl: null,
+        bustUrl: null,
+        source: "fallback",
+      }),
+      {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      },
+    );
+  }
 }

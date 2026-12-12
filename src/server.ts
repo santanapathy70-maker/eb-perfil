@@ -2,7 +2,11 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { handleImgProxyApi, handleRobloxAvatarsApi } from "./lib/roblox-avatars.server";
+import {
+  handleImgProxyApi,
+  handleRobloxAvatar3dApi,
+  handleRobloxAvatarsApi,
+} from "./lib/roblox-avatars.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -55,6 +59,9 @@ export default {
       const pathname = new URL(request.url).pathname;
       if (pathname === "/api/roblox-avatars") {
         return await handleRobloxAvatarsApi();
+      }
+      if (pathname === "/api/roblox-avatar-3d") {
+        return await handleRobloxAvatar3dApi(request);
       }
       if (pathname === "/api/img-proxy") {
         return await handleImgProxyApi(request);

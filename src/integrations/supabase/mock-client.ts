@@ -451,24 +451,7 @@ function createInitialStore(): MockStore {
       tipo: "aviso",
       dados: {},
     },
-    {
-      id: makeUuid(),
-      titulo: "Bem-vindo ao Chat da Comunidade EB Emperor",
-      mensagem: "Mantenham a disciplina militar e boas trocas entre combatentes!",
-      categoria: "chat",
-      autor_nick: "rip_zio850",
-      criado_em: iso(-3600_000),
-      tipo: "community_chat",
-      dados: {
-        userId: creatorId,
-        nick: "rip_zio850",
-        rank: "Creator",
-        equippedTag: "tag_creator",
-        equippedFrame: "frame_vip_dourada",
-        message: "Mantenham a disciplina militar e boas trocas entre combatentes!",
-        createdAt: iso(-3600_000),
-      },
-    },
+
     {
       id: makeUuid(),
       titulo: "Operação Escudo Dourado",
@@ -3798,6 +3781,16 @@ export function createMockSupabaseClient() {
             const p = getCurrentProfile(store);
             const ticketId = String(args["_ticket_id"] ?? "");
             const message = String(args["_message"] ?? "").trim();
+            const teamAttendantNick =
+              typeof args["_team_attendant_nick"] === "string" &&
+              args["_team_attendant_nick"].trim().startsWith("SupEB_")
+                ? args["_team_attendant_nick"].trim()
+                : null;
+            const teamAttendantId =
+              typeof args["_team_attendant_id"] === "string" &&
+              args["_team_attendant_id"].trim().startsWith("team_tickets_")
+                ? args["_team_attendant_id"].trim()
+                : null;
             if (message.length < 2) throw { code: "P0001", message: "Escreva uma resposta." };
             const row = store.avisos_eb.find((a) => a.id === ticketId && a.tipo === "ticket");
             if (!row) throw { code: "P0001", message: "Ticket não encontrado." };
@@ -3806,16 +3799,18 @@ export function createMockSupabaseClient() {
                 ? row.dados
                 : {}
             ) as Record<string, Json | undefined>;
-            const isStaff = isUserAdmin(store, p.id);
-            if (dados["userId"] !== p.id && !isStaff) {
+            const realAdmin = isUserAdmin(store, p.id);
+            if (dados["userId"] !== p.id && !realAdmin) {
               throw { code: "P0001", message: "Sem permissão para responder este ticket." };
             }
+            const isTeamAttendant = Boolean(teamAttendantNick && teamAttendantId);
+            const isStaff = isTeamAttendant || realAdmin;
             const replies = Array.isArray(dados["replies"]) ? [...dados["replies"]] : [];
             const now = new Date().toISOString();
             replies.push({
               id: makeUuid(),
-              authorId: p.id,
-              authorNick: p.nick,
+              authorId: isTeamAttendant ? teamAttendantId! : p.id,
+              authorNick: isTeamAttendant ? teamAttendantNick! : p.nick,
               isStaff,
               message,
               createdAt: now,

@@ -1320,6 +1320,84 @@ export function isRestrictedHighRarityItem(itemId: string | null | undefined): b
   return isCreatorExclusiveCosmetic(itemId);
 }
 
+export type SimulatedItemRarity =
+  "Comum" | "Raro" | "Épico" | "Lendário" | "Mítico" | "Supremo" | "Exclusivo";
+
+export const ALLOWED_SIMULATED_RARITIES: readonly SimulatedItemRarity[] = [
+  "Comum",
+  "Raro",
+  "Épico",
+  "Lendário",
+];
+
+export function getShopItemRarity(itemId: string | null | undefined): SimulatedItemRarity {
+  if (!itemId) return "Comum";
+  if (isCreatorExclusiveCosmetic(itemId)) return "Exclusivo";
+  if (itemId === SECRET_BANNER_ID || itemId.startsWith("lim_") || limitedItemInfo(itemId)) {
+    return "Supremo";
+  }
+
+  const banner = BANNERS[itemId];
+  if (banner) {
+    if (banner.creatorOnly || banner.secret) return "Exclusivo";
+    if (banner.limited || banner.tierLabel === "Supremo") return "Supremo";
+    if (banner.tierLabel === "Mítico") return "Mítico";
+    if (banner.tierLabel === "Lendário") return "Lendário";
+    if (banner.tierLabel === "Épico") return "Épico";
+    if (banner.tierLabel === "Raro") return "Raro";
+    return "Comum";
+  }
+
+  const frame = COIN_SHOP_FRAME_ITEMS.find((f) => f.id === itemId);
+  if (frame) {
+    if (frame.price >= 16_000) return "Supremo";
+    if (frame.price >= 12_000) return "Mítico";
+    if (frame.price >= 6_800) return "Lendário";
+    if (frame.price >= 1_400) return "Épico";
+    if (frame.price >= 750) return "Raro";
+    return "Comum";
+  }
+
+  const tag = TAGS[itemId];
+  if (tag) {
+    if (tag.creatorOnly) return "Exclusivo";
+    if (itemId === "tag_instrutor") return "Raro";
+    const p = tag.shopPrice ?? 0;
+    if (p >= 15_000 || p === 0) return "Supremo";
+    if (p >= 9_000) return "Mítico";
+    if (p >= 4_000) return "Lendário";
+    if (p >= 1_000) return "Épico";
+    if (p >= 500) return "Raro";
+    return "Comum";
+  }
+
+  const nickFx = NICK_EFFECTS.find((n) => n.id === itemId);
+  if (nickFx) {
+    if (nickFx.price >= 75_000) return "Mítico";
+    if (nickFx.price >= 25_000) return "Lendário";
+    return "Épico";
+  }
+
+  const st = getStudioItem(itemId);
+  if (st) {
+    if (st.destination === "inventory_creator") return "Exclusivo";
+    if (st.destination === "limited_shop") return "Supremo";
+    if (st.priceCoins >= 80_000) return "Mítico";
+    if (st.priceCoins >= 30_000) return "Lendário";
+    if (st.priceCoins >= 5_000) return "Épico";
+    if (st.priceCoins >= 1_000) return "Raro";
+    return "Comum";
+  }
+
+  return "Comum";
+}
+
+export function isAllowedSimulatedItemRarity(itemId: string | null | undefined): boolean {
+  if (!itemId) return true;
+  const rarity = getShopItemRarity(itemId);
+  return ALLOWED_SIMULATED_RARITIES.includes(rarity);
+}
+
 /** Mensagem escrita pelas regras do banco (em português) ou um aviso genérico. */
 export function actionError(error: { code?: string; message: string }, fallback: string) {
   return new Error(error.code === "P0001" ? error.message : fallback);

@@ -46,9 +46,15 @@ import {
   nickEffectInfo,
 } from "@/lib/shop";
 import { getStudioItem, type StudioItem } from "@/lib/studio";
+import {
+  readStoreDeliveries,
+  triggerInstantStoreDelivery,
+  useAutonomousSnapshot,
+} from "@/lib/eb-autonomous-engine";
 import { pushLiveNotification } from "@/lib/notifications";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
@@ -107,10 +113,18 @@ export const Route = createFileRoute("/_authenticated/loja")({
       context.queryClient.ensureQueryData(meQuery),
       context.queryClient.ensureQueryData(shopQuery),
     ]),
-  component: LojaPage,
+  component: LojaRouteShell,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
 });
+
+function LojaRouteShell() {
+  return (
+    <ErrorBoundary moduleName="Loja">
+      <LojaPage />
+    </ErrorBoundary>
+  );
+}
 
 const SECTION_TITLE = "font-display text-lg font-bold uppercase tracking-wide";
 const SELECT_CLASS =
@@ -121,6 +135,8 @@ function LojaPage() {
   const { data: shop } = useSuspenseQuery(shopQuery);
   const { tab = "moedas" } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const autoSnap = useAutonomousSnapshot();
+  const recentDeliveries = readStoreDeliveries().slice(0, 2);
 
   return (
     <>
@@ -133,6 +149,20 @@ function LojaPage() {
         >
           <Coins className="size-4" /> {formatCompactCoins(me.profile.coins)}
         </p>
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs">
+        <span className="font-semibold text-amber-200">
+          ⚡ Setor B · {autoSnap.onlineStoreStaff} Atendentes Suporte Loja Online · Entrega
+          Instantânea (0s)
+        </span>
+        {recentDeliveries[0] ? (
+          <span className="text-[0.7rem] text-muted-foreground">
+            Última entrega:{" "}
+            <strong className="text-foreground">{recentDeliveries[0].itemName}</strong> por{" "}
+            {recentDeliveries[0].attendantNick}
+          </span>
+        ) : null}
       </div>
 
       <Tabs
@@ -263,12 +293,16 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
     {
       refresh: ["me", "shop"],
       success: (itemId) => {
-        pushLiveNotification({
-          kind: "shop",
-          title: "🛍️ Compra na Loja de Moedas",
-          message: `Item "${itemId}" adquirido e desbloqueado no seu perfil!`,
-        });
-        return "Item comprado e desbloqueado no perfil!";
+        try {
+          triggerInstantStoreDelivery({
+            buyerNick: me.profile.nick,
+            itemName: itemId,
+            category: "coins",
+          });
+        } catch {
+          // Silencioso
+        }
+        return "Item comprado e entregue instantaneamente no perfil!";
       },
     },
   );
@@ -896,12 +930,16 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
     {
       refresh: ["me", "shop", "promotions", "members", "admin"],
       success: (id) => {
-        pushLiveNotification({
-          kind: "shop",
-          title: "🔥 Item Limitado Adquirido!",
-          message: `Edição limitada "${id}" adicionada ao seu inventário.`,
-        });
-        return "🔥 Item Limitado adquirido e equipado permanentemente!";
+        try {
+          triggerInstantStoreDelivery({
+            buyerNick: me.profile.nick,
+            itemName: id,
+            category: "limited",
+          });
+        } catch {
+          // Silencioso
+        }
+        return "🔥 Item Limitado adquirido e entregue instantaneamente!";
       },
     },
   );
@@ -1118,12 +1156,16 @@ function EventShop({ me, shop }: { me: Me; shop: Shop }) {
     {
       refresh: ["me", "shop", "promotions", "admin"],
       success: (id) => {
-        pushLiveNotification({
-          kind: "shop",
-          title: "🎪 Item de Evento Adquirido!",
-          message: `Você resgatou "${id}" na Loja de Eventos.`,
-        });
-        return "🎪 Item de Evento adquirido com sucesso!";
+        try {
+          triggerInstantStoreDelivery({
+            buyerNick: me.profile.nick,
+            itemName: id,
+            category: "event",
+          });
+        } catch {
+          // Silencioso
+        }
+        return "🎪 Item de Evento adquirido e entregue instantaneamente!";
       },
     },
   );
@@ -1217,15 +1259,45 @@ function ThemedStoresShop({ me, shop }: { me: Me; shop: Shop }) {
   const vipPct = shop.settings.vip_discount;
 
   const buyCoin = useAction(
-    (id: string) => rpcCall("buy_item", { _item: id }, "Não foi possível comprar este item."),
-    { refresh: ["me", "shop"], success: () => "Item temático adquirido e equipado!" },
+    async (id: string) => {
+      await rpcCall("buy_item", { _item: id }, "Não foi possível comprar este item.");
+      return id;
+    },
+    {
+      refresh: ["me", "shop"],
+      success: (id) => {
+        try {
+          triggerInstantStoreDelivery({
+            buyerNick: me.profile.nick,
+            itemName: id,
+            category: "coins",
+          });
+        } catch {
+          // Silencioso
+        }
+        return "Item temático adquirido e entregue instantaneamente!";
+      },
+    },
   );
   const buyLimited = useAction(
-    (id: string) =>
-      rpcCall("buy_limited_item", { _id: id }, "Não foi possível adquirir o item limitado."),
+    async (id: string) => {
+      await rpcCall("buy_limited_item", { _id: id }, "Não foi possível adquirir o item limitado.");
+      return id;
+    },
     {
       refresh: ["me", "shop", "promotions", "members", "admin"],
-      success: () => "🔥 Item limitado adquirido!",
+      success: (id) => {
+        try {
+          triggerInstantStoreDelivery({
+            buyerNick: me.profile.nick,
+            itemName: id,
+            category: "limited",
+          });
+        } catch {
+          // Silencioso
+        }
+        return "🔥 Item limitado entregue instantaneamente!";
+      },
     },
   );
   const equip = useAction(
@@ -1728,8 +1800,23 @@ function PixDialog({
           : { _product: item.id, _proof_path: path },
       );
       if (error) throw actionError(error, "Não foi possível enviar o pedido.");
+      return item.name;
     },
-    { refresh: ["shop"], success: () => "Comprovante enviado! Aguarde a aprovação de um admin." },
+    {
+      refresh: ["shop"],
+      success: (itemName) => {
+        try {
+          triggerInstantStoreDelivery({
+            buyerNick: me.profile.nick,
+            itemName,
+            category: "vip",
+          });
+        } catch {
+          // Silencioso
+        }
+        return "Comprovante registrado e protocolo VIP encaminhado pelo Suporte Loja!";
+      },
+    },
   );
 
   function close() {

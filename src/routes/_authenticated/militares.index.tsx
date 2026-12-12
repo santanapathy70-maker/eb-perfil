@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { ChevronRight, RefreshCw, Search, ShieldAlert, Users } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Search,
+  Shield,
+  ShieldAlert,
+  Users,
+} from "lucide-react";
 
 import {
   buildHybridDirectory,
@@ -33,12 +41,17 @@ import { parseExtraData } from "@/lib/app-types";
 import {
   createUniqueBotAvatarDataUrl,
   getSimulatedArmySnapshot,
+  getTeamAccountsSnapshot,
   hydrateLiveRobloxAvatars,
+  type MemberOnlineStatus,
   type SimulatedMemberRecord,
 } from "@/lib/simulated-army";
+import { useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
+import { ErrorBoundary } from "@/components/error-boundary";
 import {
+  ClickableRobloxNick,
   CreatorVerifiedBadge,
   DiscordBadge,
   MemberAvatar,
@@ -51,6 +64,10 @@ import { GROUP_ID, GROUP_NAME, PageHeader } from "@/components/brand";
 import { EmptyState, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+const PAGE_SIZE = 35;
+
+type DirectoryFilterTab = "todos" | "militares" | "equipe";
 
 export const Route = createFileRoute("/_authenticated/militares/")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -87,16 +104,51 @@ export const Route = createFileRoute("/_authenticated/militares/")({
   notFoundComponent: RouteNotFound,
 });
 
+function StatusPill({ status }: { status: MemberOnlineStatus }) {
+  if (status === "playing") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+        <span className="size-1.5 rounded-full bg-sky-400" />
+        Jogando Agora
+      </span>
+    );
+  }
+  if (status === "resting") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-zinc-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-400">
+        <span className="size-1.5 rounded-full bg-zinc-500" />
+        Offline (Descansando)
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+      <span className="size-1.5 rounded-full bg-emerald-400" />
+      Online
+    </span>
+  );
+}
+
 function MilitaresPage() {
+  return (
+    <ErrorBoundary moduleName="Militares">
+      <MilitaresPageInner />
+    </ErrorBoundary>
+  );
+}
+
+function MilitaresPageInner() {
   const { data: realMembersData, refetch, isFetching, isError } = useQuery(directoryQuery);
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
   const { q } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const autoSnap = useAutonomousSnapshot();
 
   const [groupSyncMembers, setGroupSyncMembers] = useState<DirectoryMember[]>([]);
   const [livePoolNonce, setLivePoolNonce] = useState(0);
-  const [visibleCount, setVisibleCount] = useState<number>(80);
+  const [filterTab, setFilterTab] = useState<DirectoryFilterTab>("todos");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let active = true;
@@ -145,80 +197,122 @@ function MilitaresPage() {
   const viewerIsCreator = isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank);
   const banAccountAction = useAction(
     (userId: string) => rpcCall("ban_app_account", { _user_id: userId }, "Erro ao banir conta."),
-    { refresh: ["directory"], success: () => "🛡️ Conta banida do aplicativo!" },
+    { refresh: ["directory"], success: () => "Conta banida do aplicativo!" },
   );
 
   const realMembers = realMembersData ?? buildHybridDirectory([]);
   const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
-  const simulatedMembers = useMemo(() => {
+
+  const { simulatedMembers, teamMembers } = useMemo(() => {
     void livePoolNonce;
+    void autoSnap.tick;
     const excludeNicks = [
       ...realMembers.map((m) => m.nick),
       ...groupSyncMembers.map((m) => m.nick),
     ];
-    return getSimulatedArmySnapshot({
-      enabled: simEnabled,
-      activeEventTheme: mapEvent.themeKey,
-      excludeNicks,
-    });
-  }, [simEnabled, mapEvent.themeKey, realMembers, groupSyncMembers, livePoolNonce]);
+    return {
+      simulatedMembers: getSimulatedArmySnapshot({
+        enabled: simEnabled,
+        activeEventTheme: mapEvent.themeKey,
+        excludeNicks,
+      }),
+      teamMembers: getTeamAccountsSnapshot({
+        enabled: simEnabled,
+        activeEventTheme: mapEvent.themeKey,
+      }),
+    };
+  }, [simEnabled, mapEvent.themeKey, realMembers, groupSyncMembers, livePoolNonce, autoSnap.tick]);
 
   type CombinedDirectoryEntry =
-    | (DirectoryMember & { isSimulated: false; avatarDataUrl: string | null })
+    | (DirectoryMember & {
+        isSimulated: false;
+        avatarDataUrl: string | null;
+        isTeamAccount?: false;
+        teamRole?: null;
+        statusState?: MemberOnlineStatus;
+      })
     | SimulatedMemberRecord;
 
   const combinedMembers = useMemo(() => {
     const byId = new Map<string, CombinedDirectoryEntry>();
     const byRoblox = new Map<number, CombinedDirectoryEntry>();
 
-    for (const m of realMembers) {
-      const entry: CombinedDirectoryEntry = {
-        ...m,
-        isSimulated: false as const,
-        avatarDataUrl: null as string | null,
-      };
-      byId.set(m.id, entry);
-      if (m.roblox_id) byRoblox.set(m.roblox_id, entry);
-    }
-
-    for (const gm of groupSyncMembers) {
-      if (gm.roblox_id && !byRoblox.has(gm.roblox_id) && !byId.has(gm.id)) {
-        const extraRec =
-          gm.extra_data && typeof gm.extra_data === "object" && !Array.isArray(gm.extra_data)
-            ? (gm.extra_data as Record<string, unknown>)
-            : {};
-        const roproxyUrl =
-          typeof extraRec["roproxy_avatar_url"] === "string"
-            ? extraRec["roproxy_avatar_url"]
-            : null;
+    if (filterTab !== "equipe") {
+      for (const m of realMembers) {
         const entry: CombinedDirectoryEntry = {
-          ...gm,
+          ...m,
           isSimulated: false as const,
-          avatarDataUrl: roproxyUrl,
+          avatarDataUrl: null as string | null,
+          isTeamAccount: false,
+          teamRole: null,
+          statusState: "online",
         };
-        byId.set(gm.id, entry);
-        if (gm.roblox_id) byRoblox.set(gm.roblox_id, entry);
+        byId.set(m.id, entry);
+        if (m.roblox_id) byRoblox.set(m.roblox_id, entry);
+      }
+
+      for (const gm of groupSyncMembers) {
+        if (gm.roblox_id && !byRoblox.has(gm.roblox_id) && !byId.has(gm.id)) {
+          const extraRec =
+            gm.extra_data && typeof gm.extra_data === "object" && !Array.isArray(gm.extra_data)
+              ? (gm.extra_data as Record<string, unknown>)
+              : {};
+          const roproxyUrl =
+            typeof extraRec["roproxy_avatar_url"] === "string"
+              ? extraRec["roproxy_avatar_url"]
+              : null;
+          const entry: CombinedDirectoryEntry = {
+            ...gm,
+            isSimulated: false as const,
+            avatarDataUrl: roproxyUrl,
+            isTeamAccount: false,
+            teamRole: null,
+            statusState: "online",
+          };
+          byId.set(gm.id, entry);
+          if (gm.roblox_id) byRoblox.set(gm.roblox_id, entry);
+        }
       }
     }
 
-    for (const sm of simulatedMembers) {
-      if (!byId.has(sm.id)) {
-        byId.set(sm.id, sm);
+    if (filterTab === "todos" || filterTab === "equipe") {
+      for (const tm of teamMembers) {
+        if (!byId.has(tm.id)) {
+          byId.set(tm.id, tm);
+        }
+      }
+    }
+
+    if (filterTab === "todos" || filterTab === "militares") {
+      for (const sm of simulatedMembers) {
+        if (!byId.has(sm.id)) {
+          byId.set(sm.id, sm);
+        }
       }
     }
 
     return Array.from(byId.values());
-  }, [realMembers, groupSyncMembers, simulatedMembers]);
+  }, [realMembers, groupSyncMembers, simulatedMembers, teamMembers, filterTab]);
 
-  const found = combinedMembers.filter((m) => matchesMember(m, q));
+  const found = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    if (!query) return combinedMembers;
+    return combinedMembers.filter(
+      (m) => matchesMember(m, q) || Boolean(m.teamRole && m.teamRole.toLowerCase().includes(query)),
+    );
+  }, [combinedMembers, q]);
+
+  const totalPages = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
 
   useEffect(() => {
-    setVisibleCount(80);
-  }, [q, combinedMembers.length]);
+    setPage(1);
+  }, [q, filterTab]);
 
   const shown = useMemo(() => {
     void livePoolNonce;
-    const rawSlice = found.slice(0, visibleCount);
+    const start = (safePage - 1) * PAGE_SIZE;
+    const rawSlice = found.slice(start, start + PAGE_SIZE);
     const usedUrls = new Set<string>();
     return rawSlice.map((member, index) => {
       const isCreator = isCreatorIdentity(member.roblox_id, member.nick, member.rank);
@@ -237,13 +331,13 @@ function MilitaresPage() {
       if (member.roblox_id && (!candidate || isBannedAvatarUrl(candidate)) && !member.isSimulated) {
         return { ...member, avatarDataUrl: null };
       }
-      const uniqueFallback = createUniqueBotAvatarDataUrl(index * 3 + 1, usedUrls);
+      const uniqueFallback = createUniqueBotAvatarDataUrl(start + index * 3 + 1, usedUrls);
       return {
         ...member,
         avatarDataUrl: uniqueFallback,
       };
     });
-  }, [found, visibleCount, livePoolNonce]);
+  }, [found, safePage, livePoolNonce]);
 
   return (
     <>
@@ -265,8 +359,8 @@ function MilitaresPage() {
       {isError ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
           <span>
-            Rede externa instável. Exibindo contingência híbrida local (Creator, contas salvas e 200
-            online).
+            Rede externa instável. Exibindo contingência híbrida local (Creator, contas salvas e
+            6.030 contas ativas).
           </span>
           <Button
             type="button"
@@ -280,28 +374,66 @@ function MilitaresPage() {
         </div>
       ) : null}
 
+      {/* Filtros: Todos | Militares | Equipe EB */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {(
+          [
+            {
+              id: "todos",
+              label: `Todos (${(simulatedMembers.length + teamMembers.length + realMembers.length).toLocaleString("pt-BR")})`,
+            },
+            {
+              id: "militares",
+              label: `Militares (${(simulatedMembers.length + realMembers.length).toLocaleString("pt-BR")})`,
+            },
+            { id: "equipe", label: `Equipe EB (${teamMembers.length})` },
+          ] as const
+        ).map((tab) => (
+          <Button
+            key={tab.id}
+            type="button"
+            size="sm"
+            variant={filterTab === tab.id ? "default" : "outline"}
+            onClick={() => setFilterTab(tab.id)}
+            className="text-xs font-bold"
+          >
+            {tab.id === "equipe" ? <Shield className="mr-1 size-3.5" /> : null}
+            {tab.label}
+          </Button>
+        ))}
+      </div>
+
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="search"
           className="pl-9"
-          placeholder="Buscar por Nick, @Discord, patente ou cargo..."
+          placeholder="Buscar por Nick, @Discord, patente ou cargo da equipe..."
           aria-label="Buscar militar por nick do Roblox, @ do Discord ou patente"
           value={q}
           onChange={(e) => void navigate({ to: ".", search: { q: e.target.value }, replace: true })}
         />
       </div>
+
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Users className="size-3.5 text-primary" />
-          {found.length} {found.length === 1 ? "militar" : "militares"} · {GROUP_NAME} · ID{" "}
-          {GROUP_ID}
+          {found.length.toLocaleString("pt-BR")} {found.length === 1 ? "militar" : "militares"} ·{" "}
+          {GROUP_NAME} · ID {GROUP_ID}
         </span>
         {simEnabled ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
-            <span className="size-2 rounded-full bg-emerald-400" />
-            {simulatedMembers.length + realMembers.length} Online 24/7
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+              <span className="size-2 rounded-full bg-emerald-400" />
+              {autoSnap.onlineMilitary.toLocaleString("pt-BR")} Online agora
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+              {autoSnap.playingMilitary.toLocaleString("pt-BR")} no Mapa
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-zinc-500/35 bg-zinc-500/10 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
+              {autoSnap.restingMilitary.toLocaleString("pt-BR")} Descansando
+            </span>
+          </div>
         ) : null}
       </div>
 
@@ -312,7 +444,11 @@ function MilitaresPage() {
       ) : (
         <ul className="mt-4 grid gap-2.5 md:grid-cols-2">
           {shown.map((m, idx) => {
-            const rankLabel = visibleRankLabel(m.rank, me.profile.roblox_id, m.id === me.id);
+            const rankLabel = visibleRankLabel(
+              m.rank || "Recruta",
+              me.profile.roblox_id,
+              m.id === me.id,
+            );
             const extra = parseExtraData(m.extra_data);
             const statusKey =
               extra.training_status ?? syncTrainingStatusForRank(m.rank, m.group_role);
@@ -346,6 +482,7 @@ function MilitaresPage() {
               !memberIsCreator
                 ? null
                 : extra.equipped_nick_effect;
+            const statusState: MemberOnlineStatus = m.isSimulated ? m.statusState : "online";
 
             return (
               <li
@@ -371,7 +508,7 @@ function MilitaresPage() {
                       robloxId={m.roblox_id}
                       avatarDataUrl={m.avatarDataUrl}
                       frame={safeFrame}
-                      uniqueSeed={idx + 1}
+                      uniqueSeed={(safePage - 1) * PAGE_SIZE + idx + 1}
                       className="size-14"
                     />
                     <div className="min-w-0">
@@ -388,15 +525,15 @@ function MilitaresPage() {
                           />
                         </p>
                         <TagBadge tag={safeTag} />
-                        {m.isSimulated ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                            <span className="size-1.5 rounded-full bg-emerald-400" />
-                            Online
+                        {m.isSimulated ? <StatusPill status={statusState} /> : null}
+                        {m.isTeamAccount && m.teamRole ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                            {m.teamRole}
                           </span>
                         ) : null}
                       </div>
                       <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                        <span className="break-all">@{m.nick}</span>
+                        <ClickableRobloxNick nick={m.nick} robloxId={m.roblox_id} stopPropagation />
                         {isCreatorIdentity(m.roblox_id, m.nick, m.rank) ? (
                           <CreatorVerifiedBadge compact />
                         ) : null}
@@ -450,22 +587,42 @@ function MilitaresPage() {
           })}
         </ul>
       )}
-      {found.length > visibleCount ? (
-        <div className="mt-4 text-center">
+
+      {/* Paginação leve (máximo 35 cards por página) */}
+      {found.length > PAGE_SIZE ? (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setVisibleCount((c) => c + 100)}
-            className="font-bold"
+            disabled={safePage <= 1}
+            onClick={() => {
+              setPage((p) => Math.max(1, p - 1));
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            className="gap-1 font-bold"
           >
-            Carregar Mais Militares ({shown.length} de {found.length})
+            <ChevronLeft className="size-4" /> Anterior
+          </Button>
+          <span className="font-semibold text-muted-foreground">
+            Página <strong className="text-foreground">{safePage}</strong> de{" "}
+            <strong className="text-foreground">{totalPages}</strong> · Exibindo {shown.length} de{" "}
+            {found.length.toLocaleString("pt-BR")} militares
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={safePage >= totalPages}
+            onClick={() => {
+              setPage((p) => Math.min(totalPages, p + 1));
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            className="gap-1 font-bold"
+          >
+            Próxima <ChevronRight className="size-4" />
           </Button>
         </div>
-      ) : found.length > 50 ? (
-        <p className="mt-3 text-center text-xs text-muted-foreground">
-          Todos os {found.length} militares carregados com sucesso.
-        </p>
       ) : null}
     </>
   );

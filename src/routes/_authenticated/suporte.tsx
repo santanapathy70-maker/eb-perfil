@@ -1,13 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { ExternalLink, LifeBuoy, Send } from "lucide-react";
+import { ExternalLink, Headphones, LifeBuoy, Send } from "lucide-react";
 
 import { meQuery, rpcCall, supportTicketsQuery } from "@/lib/queries";
 import type { TicketCategory, TicketStatus } from "@/lib/app-types";
+import {
+  generateTeamTicketReply,
+  getTicketMemory,
+  pickActiveSectorMembers,
+  useAutonomousSnapshot,
+} from "@/lib/eb-autonomous-engine";
 import { formatDateTime } from "@/lib/format";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,10 +38,18 @@ export const Route = createFileRoute("/_authenticated/suporte")({
       context.queryClient.ensureQueryData(meQuery),
       context.queryClient.ensureQueryData(supportTicketsQuery),
     ]),
-  component: SuportePage,
+  component: SuporteRouteShell,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
 });
+
+function SuporteRouteShell() {
+  return (
+    <ErrorBoundary moduleName="Suporte">
+      <SuportePage />
+    </ErrorBoundary>
+  );
+}
 
 const CATEGORIES: TicketCategory[] = [
   "Dúvidas",
@@ -53,8 +68,10 @@ const SELECT_CLASS =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
 
 function SuportePage() {
+  const queryClient = useQueryClient();
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: tickets } = useSuspenseQuery(supportTicketsQuery);
+  const autoSnap = useAutonomousSnapshot();
 
   const [category, setCategory] = useState<TicketCategory>("Dúvidas");
   const [subject, setSubject] = useState("");
@@ -62,36 +79,98 @@ function SuportePage() {
   const [proofUrl, setProofUrl] = useState("");
   const [replyText, setReplyText] = useState<Record<string, string>>({});
 
+  const activeSupportStaff = pickActiveSectorMembers("tickets");
+
   const createTicket = useAction(
-    () =>
-      rpcCall(
+    async () => {
+      const capturedCategory = category;
+      const capturedSubject = subject.trim();
+      const capturedMessage = message.trim();
+
+      const ticketId = await rpcCall<string>(
         "create_support_ticket",
         {
-          _category: category,
-          _subject: subject,
-          _message: message,
+          _category: capturedCategory,
+          _subject: capturedSubject,
+          _message: capturedMessage,
           _proof_url: proofUrl,
         },
         "Não foi possível abrir o ticket.",
-      ),
+      );
+
+      // Resposta imediata do Setor A (Suporte EB) com Memória Compartilhada
+      try {
+        const auto = generateTeamTicketReply({
+          ticketId: String(ticketId),
+          userNick: me.profile.nick,
+          category: capturedCategory,
+          subject: capturedSubject,
+          userMessage: capturedMessage,
+          existingReplies: [],
+        });
+        await rpcCall(
+          "reply_support_ticket",
+          {
+            _ticket_id: String(ticketId),
+            _message: auto.replyMessage,
+            _team_attendant_id: auto.attendant.id,
+            _team_attendant_nick: auto.attendant.nick,
+          },
+          "",
+        );
+      } catch {
+        // Silencioso: ticket já foi salvo mesmo se resposta automática falhar
+      }
+
+      return ticketId;
+    },
     {
       refresh: ["support-tickets", "admin"],
       success: () => {
         setSubject("");
         setMessage("");
         setProofUrl("");
-        return "🎫 Chamado aberto com sucesso! Nossa equipe responderá em breve.";
+        return "🎫 Chamado aberto! O Suporte EB já registrou a triagem inicial.";
       },
     },
   );
 
   const reply = useAction(
-    ({ ticketId, text }: { ticketId: string; text: string }) =>
-      rpcCall(
+    async ({ ticketId, text }: { ticketId: string; text: string }) => {
+      await rpcCall(
         "reply_support_ticket",
         { _ticket_id: ticketId, _message: text },
         "Não foi possível enviar a resposta.",
-      ),
+      );
+
+      // Troca de turno silenciosa com memória compartilhada (sem repetir saudação ou pergunta)
+      const targetTicket = tickets.find((t) => t.id === ticketId);
+      if (targetTicket && !me.isAdmin) {
+        try {
+          const auto = generateTeamTicketReply({
+            ticketId,
+            userNick: me.profile.nick,
+            category: targetTicket.category,
+            subject: targetTicket.subject,
+            userMessage: text,
+            existingReplies: targetTicket.replies,
+          });
+          await rpcCall(
+            "reply_support_ticket",
+            {
+              _ticket_id: ticketId,
+              _message: auto.replyMessage,
+              _team_attendant_id: auto.attendant.id,
+              _team_attendant_nick: auto.attendant.nick,
+            },
+            "",
+          );
+          await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
+        } catch {
+          // Silencioso
+        }
+      }
+    },
     {
       refresh: ["support-tickets", "admin"],
       success: () => "Resposta enviada ao chamado!",
@@ -111,6 +190,26 @@ function SuportePage() {
         title="🎫 Suporte & Tickets"
         subtitle="Abra chamados de atendimento, envio de comprovantes ou denúncias de Admin Abuser."
       />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-2.5 text-xs">
+        <div className="flex items-center gap-2 font-semibold text-cyan-200">
+          <Headphones className="size-4 text-cyan-400" />
+          <span>
+            Setor A · {autoSnap.onlineTicketsStaff} Atendentes Suporte EB Online (Memória
+            Compartilhada Contínua)
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {activeSupportStaff.slice(0, 3).map((staff) => (
+            <span
+              key={staff.id}
+              className="rounded-md border border-cyan-400/40 bg-background/70 px-2 py-0.5 text-[0.68rem] font-bold text-cyan-200"
+            >
+              🟢 {staff.nick}
+            </span>
+          ))}
+        </div>
+      </div>
 
       <form
         onSubmit={submitTicket}
@@ -190,6 +289,7 @@ function SuportePage() {
         <ul className="space-y-4">
           {visibleTickets.map((t) => {
             const draft = replyText[t.id] ?? "";
+            const memory = getTicketMemory(t.id);
             return (
               <li key={t.id} className="rounded-xl border border-border bg-card p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -204,6 +304,11 @@ function SuportePage() {
                 <p className="text-xs text-muted-foreground">
                   Aberto por @{t.userNick} em {formatDateTime(t.createdAt)}
                 </p>
+                {memory ? (
+                  <p className="mt-1 text-[0.7rem] font-semibold text-cyan-300">
+                    🔄 Histórico sincronizado · Último atendente: {memory.lastAttendantNick}
+                  </p>
+                ) : null}
                 <p className="mt-2 text-sm whitespace-pre-wrap">{t.message}</p>
                 {t.proofUrl ? (
                   <a

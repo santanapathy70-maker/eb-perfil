@@ -3,6 +3,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { rankForGroupRole, syncTrainingStatusForRank } from "./ranks";
 import { isBannedAvatarUrl, markStarterAvatarUrlBanned } from "./roblox-avatar-filter";
 import { verifyUsersAdvancedSkinsBatch } from "./roblox-avatars.server";
+import { queuedFetchJson } from "./roblox-rate-queue";
 
 export const ROBLOX_GROUP_ID = 739314350;
 const CHALLENGE_TTL_MS = 15 * 60_000;
@@ -155,15 +156,17 @@ export async function getRobloxProfile(robloxId: number) {
 
 export async function getRobloxAvatar(robloxId: number): Promise<string | null> {
   const candidates = [
+    `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
+    `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
     `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
     `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
     `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${robloxId}&size=352x352&format=Png&isCircular=false`,
   ];
   for (const url of candidates) {
     try {
-      const json = (await robloxJson(url)) as {
+      const json = (await queuedFetchJson<{
         data?: { state?: string; imageUrl?: string | null }[];
-      };
+      }>(url, undefined, { timeoutMs: 3500 })) ?? { data: [] };
       const img = json.data?.[0]?.imageUrl;
       if (typeof img === "string" && img.startsWith("https://") && !isBannedAvatarUrl(img)) {
         return img;
@@ -278,7 +281,7 @@ export async function getRobloxGroupMembersSnapshot(
     const members = Array.from(byId.values());
     if (members.length === 0) return [];
 
-    // Busca thumbnails 3D via thumbnails.roproxy.com em chunks de 50 (lotes paralelos de 4)
+    // Busca thumbnails 3D Busto 420x420 (com fallback Headshot) via thumbnails.roproxy.com em chunks de 50 (lotes paralelos de 4)
     const thumbMap = new Map<number, string>();
     const urlFrequency = new Map<string, number>();
     const chunks: RobloxGroupMemberItem[][] = [];
@@ -293,11 +296,15 @@ export async function getRobloxGroupMembersSnapshot(
           const idsCsv = chunk.map((m) => m.robloxId).join(",");
           if (!idsCsv) return;
           try {
-            const thumbJson = (await robloxJson(
-              `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
-            )) as { data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }> };
+            const bustJson = await queuedFetchJson<{
+              data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
+            }>(
+              `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`,
+              undefined,
+              { timeoutMs: 4500 },
+            );
 
-            for (const t of thumbJson?.data ?? []) {
+            for (const t of bustJson?.data ?? []) {
               if (
                 t.state === "Completed" &&
                 typeof t.targetId === "number" &&
@@ -306,6 +313,32 @@ export async function getRobloxGroupMembersSnapshot(
               ) {
                 thumbMap.set(t.targetId, t.imageUrl);
                 urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
+              }
+            }
+
+            const missingCsv = chunk
+              .filter((m) => !thumbMap.has(m.robloxId))
+              .map((m) => m.robloxId)
+              .join(",");
+            if (missingCsv) {
+              const hsJson = await queuedFetchJson<{
+                data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
+              }>(
+                `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${missingCsv}&size=150x150&format=Png&isCircular=false`,
+                undefined,
+                { timeoutMs: 4500 },
+              );
+              for (const t of hsJson?.data ?? []) {
+                if (
+                  t.state === "Completed" &&
+                  typeof t.targetId === "number" &&
+                  typeof t.imageUrl === "string" &&
+                  !thumbMap.has(t.targetId) &&
+                  !isBannedAvatarUrl(t.imageUrl)
+                ) {
+                  thumbMap.set(t.targetId, t.imageUrl);
+                  urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
+                }
               }
             }
           } catch {

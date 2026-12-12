@@ -363,7 +363,7 @@ export function MemberAvatar({
         <img
           src={imgSrc}
           alt="Avatar 3D Roblox"
-          className="size-full object-cover opacity-100"
+          className="size-full object-cover object-top opacity-100"
           referrerPolicy="no-referrer"
           loading="lazy"
           onLoad={(e) => {
@@ -893,5 +893,54 @@ export function DiscordBadge({ rank, className }: { rank?: string | null; classN
       <BadgeCheck className="size-3.5" />
       {rank ? `Discord · ${rank}` : "Discord Vinculado"}
     </span>
+  );
+}
+
+/** Nick clicável para perfil oficial do Roblox quando há robloxId válido; caso contrário texto seguro. */
+export function ClickableRobloxNick({
+  nick,
+  robloxId,
+  prefix = "@",
+  stopPropagation = false,
+  className,
+}: {
+  nick: string;
+  robloxId?: number | null;
+  prefix?: string;
+  stopPropagation?: boolean;
+  className?: string;
+}) {
+  const safeNick = (nick || "").trim() || "Militar_EB";
+  const hasValidRobloxId =
+    typeof robloxId === "number" && Number.isSafeInteger(robloxId) && robloxId > 0;
+  if (!hasValidRobloxId) {
+    return (
+      <span className={cn("inline-flex items-center gap-0.5 break-all", className)}>
+        {prefix}
+        {safeNick}
+      </span>
+    );
+  }
+  return (
+    <a
+      href={`https://www.roblox.com/users/${robloxId}/profile`}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`Abrir perfil de @${safeNick} no Roblox`}
+      onClick={
+        stopPropagation
+          ? (e) => {
+              e.stopPropagation();
+            }
+          : undefined
+      }
+      className={cn(
+        "inline-flex items-center gap-0.5 break-all underline-offset-2 hover:text-primary hover:underline",
+        className,
+      )}
+    >
+      {prefix}
+      {safeNick}
+    </a>
   );
 }

@@ -39,7 +39,18 @@ import {
   PIX_KEY,
 } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
+import {
+  clampProposalCoins,
+  clampProposalDiscountPct,
+  createTeamProposal,
+  readPatrolLogs,
+  readTeamProposals,
+  reviewTeamProposal,
+  runAdminSuportePatrol,
+  useAutonomousSnapshot,
+} from "@/lib/eb-autonomous-engine";
 import { PageHeader } from "@/components/brand";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,10 +74,18 @@ export const Route = createFileRoute("/_authenticated/admin")({
     ],
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(meQuery),
-  component: AdminPage,
+  component: AdminRouteShell,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
 });
+
+function AdminRouteShell() {
+  return (
+    <ErrorBoundary moduleName="Painel Admin">
+      <AdminPage />
+    </ErrorBoundary>
+  );
+}
 
 const CARD = "rounded-xl border border-border bg-card p-5";
 const SECTION_TITLE = "font-display text-lg font-bold uppercase tracking-wide";
@@ -77,6 +96,7 @@ function AdminPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data, isPending, isError } = useQuery({ ...adminQuery, enabled: me.isAdmin });
   const { data: studioData } = useQuery({ ...studioQuery, enabled: me.isCreator });
+  const autoSnap = useAutonomousSnapshot();
   const pendingStudioApprovals =
     studioData?.approvals.filter((a) => a.status === "pending").length ?? 0;
 
@@ -84,7 +104,10 @@ function AdminPage() {
     return (
       <>
         <PageHeader title="Admin & Banco" />
-        <EmptyState>Esta área é exclusiva do Creator, HeadAdmin e Admins autorizados.</EmptyState>
+        <EmptyState>
+          Esta área é exclusiva do Creator e Admins reais autorizados. Contas de setor como Admin
+          Suporte atuam somente na patrulha de moderação e não possuem acesso ao Painel Admin.
+        </EmptyState>
       </>
     );
   }
@@ -138,6 +161,14 @@ function AdminPage() {
             <TabsTrigger value="membros">👥 Membros</TabsTrigger>
             <TabsTrigger value="assinantes">👑 Assinantes da Loja</TabsTrigger>
             <TabsTrigger value="auditoria">🛡️ Auditoria</TabsTrigger>
+            <TabsTrigger value="equipe_eb" className="gap-1.5">
+              ⚡ Equipe EB
+              {autoSnap.pendingProposalsCount > 0 ? (
+                <span className="icon-pulse inline-flex size-4 items-center justify-center rounded-full bg-amber-500 text-[0.65rem] font-bold text-black">
+                  {autoSnap.pendingProposalsCount}
+                </span>
+              ) : null}
+            </TabsTrigger>
             <TabsTrigger value="ia_admin">🤖 IA Admin</TabsTrigger>
             <TabsTrigger value="config">⚙️ Config</TabsTrigger>
             <TabsTrigger value="mecanico" className="gap-1.5">
@@ -167,6 +198,10 @@ function AdminPage() {
 
           <TabsContent value="auditoria" className="mt-4">
             <AuditLogViewer data={data} />
+          </TabsContent>
+
+          <TabsContent value="equipe_eb" className="mt-4 space-y-4">
+            <TeamOperationsPanel me={me} data={data} />
           </TabsContent>
 
           <TabsContent value="ia_admin" className="mt-4">
@@ -1839,5 +1874,289 @@ function SubscribersPanel({ me, data }: { me: Me; data: AdminData }) {
         )}
       </section>
     </>
+  );
+}
+
+function TeamOperationsPanel({ me, data }: { me: Me; data: AdminData }) {
+  const autoSnap = useAutonomousSnapshot();
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [proposalKind, setProposalKind] = useState<"promo_code" | "store_discount">("promo_code");
+  const [proposalCode, setProposalCode] = useState("EB-APOIO350");
+  const [proposalCoins, setProposalCoins] = useState("350");
+  const [proposalDiscountPct, setProposalDiscountPct] = useState("15");
+  const [proposalReason, setProposalReason] = useState("");
+
+  void refreshNonce;
+  const proposals = readTeamProposals();
+  const patrols = readPatrolLogs();
+
+  const decideProposal = useAction(
+    async ({ proposalId, decision }: { proposalId: string; decision: "approved" | "rejected" }) => {
+      const reviewed = reviewTeamProposal({
+        proposalId,
+        decision,
+        reviewerNick: me.profile.nick,
+        reviewerRobloxId: me.profile.roblox_id,
+        canApprove: Boolean(me.isCreator || me.isAdmin),
+      });
+
+      if (decision === "approved") {
+        if (reviewed.kind === "promo_code" && reviewed.code) {
+          const { error } = await supabase.from("promo_codes").insert({
+            code: reviewed.code,
+            reward_kind: "coins",
+            coins: clampProposalCoins(reviewed.coinsAmount ?? 350),
+            max_uses: reviewed.maxUses ?? 100,
+            created_by: me.id,
+          });
+          if (error && error.code !== "23505") {
+            throw new Error("Aprovada na fila, mas não foi possível gravar o código no cofre.");
+          }
+        } else if (reviewed.kind === "store_discount") {
+          const safePct = clampProposalDiscountPct(reviewed.discountPct ?? 15);
+          const { error } = await supabase.rpc("set_discounts", {
+            _coin:
+              reviewed.discountTarget === "vip_discount" ? data.settings.coin_discount : safePct,
+            _vip:
+              reviewed.discountTarget === "coin_discount" ? data.settings.vip_discount : safePct,
+          });
+          if (error) {
+            throw actionError(error, "Não foi possível aplicar o desconto aprovado.");
+          }
+        }
+      }
+
+      setRefreshNonce((n) => n + 1);
+      return decision;
+    },
+    {
+      refresh: ["admin", "shop"],
+      success: (decision) =>
+        decision === "approved"
+          ? "✅ Proposta aprovada e ativada com anúncio oficial no chat!"
+          : "❌ Proposta recusada.",
+    },
+  );
+
+  function handleCreateProposal(e: FormEvent) {
+    e.preventDefault();
+    try {
+      createTeamProposal({
+        kind: proposalKind,
+        code: proposalKind === "promo_code" ? proposalCode : undefined,
+        coinsAmount:
+          proposalKind === "promo_code"
+            ? clampProposalCoins(Number(proposalCoins) || 350)
+            : undefined,
+        discountPct:
+          proposalKind === "store_discount"
+            ? clampProposalDiscountPct(Number(proposalDiscountPct) || 15)
+            : undefined,
+        discountTarget: proposalKind === "store_discount" ? "coin_discount" : undefined,
+        rationale: proposalReason,
+      });
+      setProposalReason("");
+      setRefreshNonce((n) => n + 1);
+      toast.success("Proposta enviada para a fila pendente (aguardando aprovação do comando).");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Não foi possível registrar a proposta.");
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <section className={CARD}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className={SECTION_TITLE}>⚡ Equipe Autônoma EB (30 Integrantes)</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Setor A (Suporte EB: {autoSnap.onlineTicketsStaff}/10), Setor B (Suporte Loja:{" "}
+              {autoSnap.onlineStoreStaff}/10) e Setor C (Admin Suporte: {autoSnap.onlineGuardStaff}
+              /10 — sem acesso ao /admin).
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const res = runAdminSuportePatrol({ sampleSize: 500, forceLog: true });
+              setRefreshNonce((n) => n + 1);
+              toast.success(res.summary);
+            }}
+          >
+            <ShieldAlert className="size-3.5 mr-1.5" /> Executar Varredura Setor C
+          </Button>
+        </div>
+      </section>
+
+      <section className={CARD}>
+        <h3 className={SECTION_TITLE}>📋 Nova Proposta da Equipe (Aprovação Obrigatória)</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Trava rígida: códigos entre <strong>300 e 400 coins</strong> e descontos entre{" "}
+          <strong>10% e 25%</strong>. Nada é ativado antes da sua aprovação explícita.
+        </p>
+
+        <form onSubmit={handleCreateProposal} className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <Label htmlFor="prop-kind">Tipo de Proposta</Label>
+            <select
+              id="prop-kind"
+              className={SELECT_CLASS}
+              value={proposalKind}
+              onChange={(e) =>
+                setProposalKind(
+                  e.target.value === "store_discount" ? "store_discount" : "promo_code",
+                )
+              }
+            >
+              <option value="promo_code" className="bg-card">
+                Código Promocional (300–400 coins)
+              </option>
+              <option value="store_discount" className="bg-card">
+                Desconto na Loja (10%–25%)
+              </option>
+            </select>
+          </div>
+
+          {proposalKind === "promo_code" ? (
+            <>
+              <div className="space-y-1">
+                <Label htmlFor="prop-code">Código Sugerido</Label>
+                <Input
+                  id="prop-code"
+                  value={proposalCode}
+                  onChange={(e) => setProposalCode(e.target.value.toUpperCase())}
+                  maxLength={20}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="prop-coins">Coins (300 a 400)</Label>
+                <Input
+                  id="prop-coins"
+                  inputMode="numeric"
+                  value={proposalCoins}
+                  onChange={(e) => setProposalCoins(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="prop-pct">Desconto % (10% a 25%)</Label>
+              <Input
+                id="prop-pct"
+                inputMode="numeric"
+                value={proposalDiscountPct}
+                onChange={(e) =>
+                  setProposalDiscountPct(e.target.value.replace(/\D/g, "").slice(0, 2))
+                }
+              />
+            </div>
+          )}
+
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="prop-reason">Justificativa da Equipe</Label>
+            <Input
+              id="prop-reason"
+              placeholder="Motivo operacional da sugestão..."
+              value={proposalReason}
+              onChange={(e) => setProposalReason(e.target.value)}
+            />
+          </div>
+
+          <div className="flex items-end">
+            <Button type="submit" variant="outline" className="w-full font-semibold">
+              Registrar Pendente
+            </Button>
+          </div>
+        </form>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className={SECTION_TITLE}>Fila de Propostas da Equipe ({proposals.length})</h3>
+        {proposals.length === 0 ? (
+          <EmptyState>Nenhuma proposta registrada pela equipe ainda.</EmptyState>
+        ) : (
+          <ul className="space-y-2.5">
+            {proposals.map((prop) => (
+              <li
+                key={prop.id}
+                className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-card p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-display text-lg font-bold uppercase tracking-wide">
+                      {prop.title}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Sugerido por <strong>{prop.proposedByNick}</strong> ({prop.proposedByRole}) ·{" "}
+                      {formatDateTime(prop.createdAt)}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-md border px-2 py-0.5 text-[0.7rem] font-bold uppercase ${
+                      prop.status === "approved"
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                        : prop.status === "rejected"
+                          ? "border-destructive/40 bg-destructive/15 text-destructive"
+                          : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                    }`}
+                  >
+                    {prop.status === "pending"
+                      ? "Aguardando Aprovação"
+                      : prop.status === "approved"
+                        ? `Aprovada por @${prop.reviewedByNick ?? "Comando"}`
+                        : `Recusada por @${prop.reviewedByNick ?? "Comando"}`}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">{prop.rationale}</p>
+                {prop.status === "pending" ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Button
+                      size="sm"
+                      disabled={decideProposal.isPending}
+                      onClick={() =>
+                        decideProposal.mutate({ proposalId: prop.id, decision: "approved" })
+                      }
+                    >
+                      ✅ Aprovar e Ativar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={decideProposal.isPending}
+                      onClick={() =>
+                        decideProposal.mutate({ proposalId: prop.id, decision: "rejected" })
+                      }
+                    >
+                      Recusar
+                    </Button>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h3 className={SECTION_TITLE}>🛡️ Patrulha Setor C (Admin Suporte · Auto-Reparo)</h3>
+        {patrols.length === 0 ? (
+          <EmptyState>Nenhuma varredura registrada ainda neste navegador.</EmptyState>
+        ) : (
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card px-4">
+            {patrols.slice(0, 10).map((log) => (
+              <li key={log.id} className="py-3 text-xs">
+                <p className="font-semibold text-foreground">{log.summary}</p>
+                <p className="mt-0.5 text-muted-foreground">
+                  Guardião: {log.guardianNick} ({log.guardianRole}) ·{" "}
+                  {formatDateTime(log.createdAt)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }

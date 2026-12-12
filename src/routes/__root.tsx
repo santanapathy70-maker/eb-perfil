@@ -16,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { syncGlobalStoreNow } from "@/integrations/supabase/mock-client";
 import { Toaster } from "@/components/ui/sonner";
 import { SplashScreen } from "@/components/splash-screen";
+import { ErrorBoundary } from "@/components/error-boundary";
 
 function NotFoundComponent() {
   return (
@@ -172,8 +173,10 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <SplashScreen />
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <ErrorBoundary moduleName="EB Perfil Global">
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+      </ErrorBoundary>
       <Toaster theme="dark" position="top-center" />
     </QueryClientProvider>
   );

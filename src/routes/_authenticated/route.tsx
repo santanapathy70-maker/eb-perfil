@@ -36,6 +36,7 @@ import { parseExtraData, type CustomSystemDefinition } from "@/lib/app-types";
 import { clearVerifiedSession } from "@/lib/auth-storage";
 import { formatCompactCoins } from "@/lib/format";
 import { customSystemsQuery, globalAnnouncementsQuery, meQuery } from "@/lib/queries";
+import { startEbAutonomousEngine, useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
 import { actionError } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { BrandMark } from "@/components/brand";
@@ -337,13 +338,18 @@ function AppLayout() {
   );
   const [quickCodeOpen, setQuickCodeOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const autoSnap = useAutonomousSnapshot();
 
   useEffect(() => {
     void supabase.rpc("touch_presence");
     const timer = window.setInterval(() => {
       void supabase.rpc("touch_presence");
     }, 30_000);
-    return () => window.clearInterval(timer);
+    const stopEngine = startEbAutonomousEngine(20_000);
+    return () => {
+      window.clearInterval(timer);
+      stopEngine();
+    };
   }, []);
 
   const extra = parseExtraData(me.profile.extra_data);
@@ -433,7 +439,7 @@ function AppLayout() {
                 {me.globalConfig?.simulatedOnlineEnabled !== false ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
                     <span className="size-1.5 rounded-full bg-emerald-400" />
-                    200+ Online
+                    {autoSnap.onlineMilitary.toLocaleString("pt-BR")} Online
                   </span>
                 ) : null}
               </SheetDescription>
@@ -583,7 +589,7 @@ function AppLayout() {
             {me.globalConfig?.simulatedOnlineEnabled !== false ? (
               <p className="mt-1.5 inline-flex items-center gap-1.5 text-[0.68rem] font-bold text-emerald-300">
                 <span className="size-2 rounded-full bg-emerald-400" />
-                200+ Militares Online 24/7
+                {autoSnap.onlineMilitary.toLocaleString("pt-BR")} Militares Online
               </p>
             ) : null}
           </div>

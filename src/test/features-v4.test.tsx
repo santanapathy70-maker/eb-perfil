@@ -83,11 +83,12 @@ describe("v4: Eventos do Mapa Roblox, 200 Contas Online, Galeria GIF/Shorts, Sel
     });
     expect(members).toHaveLength(SIMULATED_ARMY_COUNT);
 
-    // 200 avatares reais do Roblox 100% únicos
+    // Avatares reais do Roblox únicos por página e pool >= 200 entre as 6.000 contas
     const uniqueAvatars = new Set(members.map((m) => m.avatarDataUrl));
-    expect(uniqueAvatars.size).toBe(200);
+    expect(uniqueAvatars.size).toBeGreaterThanOrEqual(200);
+    expect(new Set(members.slice(0, 50).map((m) => m.avatarDataUrl)).size).toBe(50);
 
-    // Patentes estritamente entre 3º Sargento e Major
+    // Patentes estritamente entre Recruta e Major
     const allowedRankSet = new Set(SIMULATED_ALLOWED_RANKS);
     let marechalCount = 0;
     const forbiddenDivisions = new Set([
