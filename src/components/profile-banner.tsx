@@ -211,6 +211,7 @@ export function ProfileBanner({
   previewLabel,
   slotTitle,
   compact = false,
+  lite = false,
   className,
 }: {
   bannerId: string | null | undefined;
@@ -218,6 +219,7 @@ export function ProfileBanner({
   previewLabel?: string;
   slotTitle?: string | null;
   compact?: boolean;
+  lite?: boolean;
   className?: string;
 }) {
   function parseVideoEmbedUrl(
@@ -267,16 +269,19 @@ export function ProfileBanner({
   const meta = resolvedMeta;
   const st = meta.studioItem ?? null;
   const isSupreme = meta.id === SUPREME_CREATOR_BANNER_ID;
-  const showParticles = Boolean(meta.particles || isSupreme || meta.limited || meta.secret || st);
+  const showParticles = Boolean(
+    !lite && (meta.particles || isSupreme || meta.limited || meta.secret || st),
+  );
   const safeImageUrl = st ? sanitizeStudioImageUrl(st.imageUrl) : null;
   const safeVideoUrl = st ? sanitizeStudioVideoUrl(st.videoUrl) : null;
   const mediaEmbed = parseVideoEmbedUrl(safeVideoUrl ?? safeImageUrl);
   const hasVisualMedia = Boolean(safeVideoUrl || safeImageUrl);
   const borderColor = st ? resolveStudioColor(st.borderColor, st.borderCustomHex) : null;
-  const swingActive = st ? hasSwingOscillate(st) : false;
-  const sandevistanActive = st ? hasSandevistanLayer(st) : false;
+  const swingActive = !lite && st ? hasSwingOscillate(st) : false;
+  const sandevistanActive = !lite && st ? hasSandevistanLayer(st) : false;
   const studioVars = st ? buildStudioVisualVars(st) : undefined;
   const hasOverlayFx = Boolean(
+    !lite &&
     st &&
     ((st.internalEffect && st.internalEffect !== "none") ||
       sandevistanActive ||
@@ -297,9 +302,12 @@ export function ProfileBanner({
           : undefined
       }
       className={cn(
-        "profile-banner-base rounded-xl border border-primary/40 shadow-inner",
-        st?.effectConfig?.effectDirection === "outward" && "overflow-visible studio-fx-outward",
-        meta.className,
+        "rounded-xl border border-primary/40 shadow-inner",
+        lite ? "relative overflow-hidden !animate-none !shadow-none" : "profile-banner-base",
+        !lite &&
+          st?.effectConfig?.effectDirection === "outward" &&
+          "overflow-visible studio-fx-outward",
+        !lite ? meta.className : "",
         compact ? "h-20 min-h-20 px-3 py-2" : "h-28 min-h-28 px-4 py-3 sm:h-32 sm:min-h-32",
         className,
       )}
@@ -314,6 +322,8 @@ export function ProfileBanner({
             <img
               src={safeImageUrl}
               alt=""
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).style.display = "none";
@@ -355,6 +365,8 @@ export function ProfileBanner({
                 <img
                   src={mediaEmbed.src}
                   alt=""
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).style.display = "none";
@@ -471,7 +483,8 @@ export function ProfileBanner({
             className={cn(
               "truncate font-display font-bold uppercase tracking-wider text-foreground drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]",
               compact ? "text-sm" : "text-lg sm:text-xl",
-              isSupreme || meta.secret || meta.limited || meta.id === "banner_alto_comando"
+              !lite &&
+                (isSupreme || meta.secret || meta.limited || meta.id === "banner_alto_comando")
                 ? "rank-shimmer"
                 : "",
             )}

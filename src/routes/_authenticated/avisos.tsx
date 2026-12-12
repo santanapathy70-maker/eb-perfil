@@ -399,6 +399,8 @@ function UpdatesPage() {
                   <img
                     src={photo}
                     alt={`Imagem do update ${a.titulo}`}
+                    loading="lazy"
+                    decoding="async"
                     className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
                   />
                 ) : null}
@@ -509,6 +511,8 @@ function NewUpdateForm({ authorNick, onDone }: { authorNick: string; onDone: () 
           <img
             src={foto}
             alt="Prévia da foto do update"
+            loading="lazy"
+            decoding="async"
             className="mt-2 max-h-48 w-full rounded-lg border border-border object-cover"
           />
         ) : null}

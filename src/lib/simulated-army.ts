@@ -85,95 +85,96 @@ const FORBIDDEN_BOT_TERMS = [
   "general",
   "coronel",
   "tenente-coronel",
+  "atendente",
 ];
 
 const FIRST_NAMES = [
-  "Sgt",
-  "Sub",
-  "Ten",
-  "Cap",
-  "Maj",
-  "Br",
-  "Tatico",
-  "Selva",
-  "Lobo",
-  "Falcao",
-  "Aguia",
-  "Tigre",
-  "Cobra",
-  "Pantera",
-  "Jaguar",
-  "Guerra",
-  "Forte",
-  "Bravo",
-  "Viper",
-  "Alpha",
-  "Delta",
-  "Omega",
-  "Kilo",
-  "Raptor",
-  "Titan",
-  "Sombra",
-  "Guardiao",
-  "Sentinela",
-  "Comando",
-  "Fenix",
+  "Lucas",
+  "Gabriel",
+  "Matheus",
+  "Rafael",
+  "Pedro",
+  "Bruno",
+  "Thiago",
+  "Felipe",
+  "Guilherme",
+  "Henrique",
+  "Vinícius",
+  "Leonardo",
+  "Eduardo",
+  "Caio",
+  "Rodrigo",
+  "Gustavo",
+  "Daniel",
+  "Marcelo",
+  "Diego",
+  "André",
+  "Fernando",
+  "Murilo",
+  "Vitor",
+  "Igor",
+  "Arthur",
+  "Bernardo",
+  "Samuel",
+  "Kauã",
+  "Enzo",
+  "Davi",
+  "Heitor",
+  "Théo",
+  "Luan",
+  "Renan",
+  "Yuri",
+  "Danilo",
+  "Fábio",
+  "Leandro",
+  "Alexandre",
+  "César",
 ] as const;
 
 const SURNAMES = [
-  "Silva",
-  "Santos",
-  "Oliveira",
-  "Souza",
-  "Pereira",
-  "Lima",
-  "Ferreira",
-  "Almeida",
-  "Costa",
-  "Rodrigues",
-  "Martins",
-  "Rocha",
-  "Ribeiro",
-  "Carvalho",
-  "Gomes",
-  "Mendes",
-  "Barros",
-  "Teixeira",
-  "Nunes",
+  "Andrade",
   "Monteiro",
-  "Moreira",
+  "Vasconcelos",
+  "Nogueira",
+  "Albuquerque",
+  "Cavalcanti",
+  "Bittencourt",
+  "Azevedo",
+  "Farias",
+  "Macedo",
+  "Barreto",
+  "Queiroz",
+  "Peixoto",
+  "Siqueira",
+  "Tavares",
+  "Almeida",
+  "Ribeiro",
   "Cardoso",
+  "Mendes",
+  "Teixeira",
+  "Campos",
+  "Ferreira",
+  "Barros",
+  "Vieira",
+  "Oliveira",
+  "Santos",
+  "Martins",
+  "Costa",
+  "Rocha",
+  "Nunes",
+  "Lima",
+  "Gomes",
+  "Pereira",
+  "Araujo",
+  "Silva",
   "Moura",
   "Freitas",
-  "Dias",
   "Barbosa",
-  "Vieira",
-  "Campos",
-  "Araujo",
-  "Cavalcanti",
-] as const;
-
-const WAR_TITLES = [
-  "Sentinel",
-  "Vanguard",
-  "Aço",
-  "Brava",
-  "Raio",
-  "Condor",
-  "Muralha",
-  "Fênix",
-  "Escudo",
-  "Trovão",
-  "Bandeira",
-  "Honra",
-  "SombraEB",
-  "Fronteira",
-  "Bastion",
-  "Legion",
-  "Patrulha",
-  "Horizonte",
-  "Guardião",
-  "Alvorada",
+  "Dias",
+  "Moreira",
+  "Rodrigues",
+  "Carvalho",
+  "Souza",
 ] as const;
 
 export type SimulatedDailyActionType =
@@ -628,11 +629,12 @@ export function selfHealAccount(
   } catch {
     const safeIdx = Math.max(0, Number(account?.simIndex) || 0);
     const fallbackUrl = createUniqueBotAvatarDataUrl(safeIdx, undefined, pool);
+    const fallbackIdentity = makeBrazilianIdentity(safeIdx);
     return {
       ...account,
-      nick: `MilitarEB${safeIdx + 100}`,
-      war_name: `Vanguard ${safeIdx + 1}`,
-      display_name: `Vanguard ${safeIdx + 1}`,
+      nick: fallbackIdentity.nick,
+      war_name: fallbackIdentity.fullName,
+      display_name: fallbackIdentity.fullName,
       rank: "3º Sargento",
       group_role: "3º Sargento",
       division: SIMULATED_ALLOWED_DIVISIONS[0] ?? "INF",
@@ -653,11 +655,38 @@ export function selfHealAccount(
   }
 }
 
-function makeBotNick(index: number): string {
-  const prefix = FIRST_NAMES[index % FIRST_NAMES.length]!;
-  const surname = SURNAMES[(index * 7 + Math.floor(index / 30) * 3) % SURNAMES.length]!;
-  const suffixNum = 10 + (index % 899);
-  return sanitizeBotNick(`${prefix}${surname}${suffixNum}`, index);
+function stripAccentsForHandle(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]/g, "");
+}
+
+const FIRST_NAMES_ASCII = FIRST_NAMES.map(stripAccentsForHandle);
+const SURNAMES_ASCII = SURNAMES.map(stripAccentsForHandle);
+
+function makeBrazilianIdentity(index: number): { fullName: string; nick: string } {
+  const firstIdx = index % FIRST_NAMES.length;
+  const surnameIdx = (index + Math.floor(index / FIRST_NAMES.length) * 7) % SURNAMES.length;
+  const first = FIRST_NAMES[firstIdx]!;
+  const surname = SURNAMES[surnameIdx]!;
+  const fullName = `${first} ${surname}`;
+  const firstAscii = FIRST_NAMES_ASCII[firstIdx]!;
+  const surnameAscii = SURNAMES_ASCII[surnameIdx]!;
+  const round = Math.floor(index / (FIRST_NAMES.length * SURNAMES.length));
+  const needsNum = index >= FIRST_NAMES.length;
+  const suffixNum = needsNum ? String(10 + ((index + round * 37) % 989)) : "";
+  const style = index % 3;
+  const rawNick =
+    style === 0
+      ? `${firstAscii}_${surnameAscii}EB${suffixNum}`
+      : style === 1
+        ? `${firstAscii[0] ?? "E"}_${surnameAscii}BR${suffixNum}`
+        : `${firstAscii}${surnameAscii[0] ?? "B"}_Oficial${suffixNum}`;
+  return {
+    fullName,
+    nick: sanitizeBotNick(rawNick.slice(0, 26), index),
+  };
 }
 
 const TEAM_PROFILES_SEED: ReadonlyArray<{
@@ -671,80 +700,80 @@ const TEAM_PROFILES_SEED: ReadonlyArray<{
   // Setor A — 10 Contas de Atendimento em Tickets (Suporte EB)
   {
     id: "team_tickets_01",
-    nick: "SupEB_Almeida",
-    warName: "Atendente Almeida",
+    nick: "Lucas_AndradeEB",
+    warName: "Lucas Andrade",
     sector: "tickets",
     role: "Suporte EB",
     rank: "2º Sargento",
   },
   {
     id: "team_tickets_02",
-    nick: "SupEB_Ribeiro",
-    warName: "Atendente Ribeiro",
+    nick: "G_MonteiroBR",
+    warName: "Gabriel Monteiro",
     sector: "tickets",
     role: "Suporte EB",
     rank: "1º Sargento",
   },
   {
     id: "team_tickets_03",
-    nick: "SupEB_Cardoso",
-    warName: "Atendente Cardoso",
+    nick: "MatheusV_Oficial",
+    warName: "Matheus Vasconcelos",
     sector: "tickets",
     role: "Suporte EB",
     rank: "Subtenente",
   },
   {
     id: "team_tickets_04",
-    nick: "SupEB_Mendes",
-    warName: "Atendente Mendes",
+    nick: "Rafael_NogueiraEB",
+    warName: "Rafael Nogueira",
     sector: "tickets",
     role: "Suporte EB",
     rank: "3º Sargento",
   },
   {
     id: "team_tickets_05",
-    nick: "SupEB_Teixeira",
-    warName: "Atendente Teixeira",
+    nick: "P_AlbuquerqueBR",
+    warName: "Pedro Albuquerque",
     sector: "tickets",
     role: "Suporte EB",
     rank: "2º Tenente",
   },
   {
     id: "team_tickets_06",
-    nick: "SupEB_Campos",
-    warName: "Atendente Campos",
+    nick: "BrunoC_Oficial",
+    warName: "Bruno Cavalcanti",
     sector: "tickets",
     role: "Suporte EB",
     rank: "1º Sargento",
   },
   {
     id: "team_tickets_07",
-    nick: "SupEB_Ferreira",
-    warName: "Atendente Ferreira",
+    nick: "Thiago_BittencourtEB",
+    warName: "Thiago Bittencourt",
     sector: "tickets",
     role: "Suporte EB",
     rank: "2º Sargento",
   },
   {
     id: "team_tickets_08",
-    nick: "SupEB_Barros",
-    warName: "Atendente Barros",
+    nick: "F_AzevedoBR",
+    warName: "Felipe Azevedo",
     sector: "tickets",
     role: "Suporte EB",
     rank: "Aspirante a Oficial",
   },
   {
     id: "team_tickets_09",
-    nick: "SupEB_Vieira",
-    warName: "Atendente Vieira",
+    nick: "GuilhermeF_Oficial",
+    warName: "Guilherme Farias",
     sector: "tickets",
     role: "Suporte EB",
     rank: "1º Tenente",
   },
   {
     id: "team_tickets_10",
-    nick: "SupEB_Monteiro",
-    warName: "Atendente Monteiro",
+    nick: "Henrique_MacedoEB",
+    warName: "Henrique Macedo",
     sector: "tickets",
     role: "Suporte EB",
     rank: "Subtenente",
@@ -753,80 +782,80 @@ const TEAM_PROFILES_SEED: ReadonlyArray<{
   // Setor B — 10 Contas de Entrega da Loja (Suporte Loja)
   {
     id: "team_loja_01",
-    nick: "LojaEB_Oliveira",
-    warName: "Logística Oliveira",
+    nick: "Vinicius_BarretoEB",
+    warName: "Vinícius Barreto",
     sector: "loja",
     role: "Suporte Loja",
     rank: "3º Sargento",
   },
   {
     id: "team_loja_02",
-    nick: "LojaEB_Santos",
-    warName: "Logística Santos",
+    nick: "L_QueirozBR",
+    warName: "Leonardo Queiroz",
     sector: "loja",
     role: "Suporte Loja",
     rank: "2º Sargento",
   },
   {
     id: "team_loja_03",
-    nick: "LojaEB_Martins",
-    warName: "Logística Martins",
+    nick: "EduardoP_Oficial",
+    warName: "Eduardo Peixoto",
     sector: "loja",
     role: "Suporte Loja",
     rank: "1º Sargento",
   },
   {
     id: "team_loja_04",
-    nick: "LojaEB_Costa",
-    warName: "Logística Costa",
+    nick: "Caio_SiqueiraEB",
+    warName: "Caio Siqueira",
     sector: "loja",
     role: "Suporte Loja",
     rank: "Cabo",
   },
   {
     id: "team_loja_05",
-    nick: "LojaEB_Rocha",
-    warName: "Logística Rocha",
+    nick: "R_TavaresBR",
+    warName: "Rodrigo Tavares",
     sector: "loja",
     role: "Suporte Loja",
     rank: "Subtenente",
   },
   {
     id: "team_loja_06",
-    nick: "LojaEB_Nunes",
-    warName: "Logística Nunes",
+    nick: "GustavoA_Oficial",
+    warName: "Gustavo Almeida",
     sector: "loja",
     role: "Suporte Loja",
     rank: "2º Tenente",
   },
   {
     id: "team_loja_07",
-    nick: "LojaEB_Lima",
-    warName: "Logística Lima",
+    nick: "Daniel_RibeiroEB",
+    warName: "Daniel Ribeiro",
     sector: "loja",
     role: "Suporte Loja",
     rank: "3º Sargento",
   },
   {
     id: "team_loja_08",
-    nick: "LojaEB_Gomes",
-    warName: "Logística Gomes",
+    nick: "M_CardosoBR",
+    warName: "Marcelo Cardoso",
     sector: "loja",
     role: "Suporte Loja",
     rank: "2º Sargento",
   },
   {
     id: "team_loja_09",
-    nick: "LojaEB_Pereira",
-    warName: "Logística Pereira",
+    nick: "DiegoM_Oficial",
+    warName: "Diego Mendes",
     sector: "loja",
     role: "Suporte Loja",
     rank: "1º Sargento",
   },
   {
     id: "team_loja_10",
-    nick: "LojaEB_Araujo",
-    warName: "Logística Araujo",
+    nick: "Andre_TeixeiraEB",
+    warName: "André Teixeira",
     sector: "loja",
     role: "Suporte Loja",
     rank: "Capitão",
@@ -835,80 +864,80 @@ const TEAM_PROFILES_SEED: ReadonlyArray<{
   // Setor C — 10 Contas de Patrulha e Guardiões (Admin Suporte — nunca acessa /admin)
   {
     id: "team_guard_01",
-    nick: "GuardaEB_Silva",
-    warName: "Guardião Silva",
+    nick: "Fernando_CamposEB",
+    warName: "Fernando Campos",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "Capitão",
   },
   {
     id: "team_guard_02",
-    nick: "GuardaEB_Moura",
-    warName: "Guardião Moura",
+    nick: "M_FerreiraBR",
+    warName: "Murilo Ferreira",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "Major",
   },
   {
     id: "team_guard_03",
-    nick: "GuardaEB_Freitas",
-    warName: "Guardião Freitas",
+    nick: "VitorB_Oficial",
+    warName: "Vitor Barros",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "1º Tenente",
   },
   {
     id: "team_guard_04",
-    nick: "GuardaEB_Barbosa",
-    warName: "Guardião Barbosa",
+    nick: "Igor_VieiraEB",
+    warName: "Igor Vieira",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "2º Tenente",
   },
   {
     id: "team_guard_05",
-    nick: "GuardaEB_Dias",
-    warName: "Guardião Dias",
+    nick: "A_OliveiraBR",
+    warName: "Arthur Oliveira",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "Subtenente",
   },
   {
     id: "team_guard_06",
-    nick: "GuardaEB_Moreira",
-    warName: "Guardião Moreira",
+    nick: "BernardoR_Oficial",
+    warName: "Bernardo Rocha",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "Capitão",
   },
   {
     id: "team_guard_07",
-    nick: "GuardaEB_Rodrigues",
-    warName: "Guardião Rodrigues",
+    nick: "Samuel_NunesEB",
+    warName: "Samuel Nunes",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "Major",
   },
   {
     id: "team_guard_08",
-    nick: "GuardaEB_Carvalho",
-    warName: "Guardião Carvalho",
+    nick: "R_AraujoBR",
+    warName: "Renan Araujo",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "1º Tenente",
   },
   {
     id: "team_guard_09",
-    nick: "GuardaEB_Cavalcanti",
-    warName: "Guardião Cavalcanti",
+    nick: "DaniloF_Oficial",
+    warName: "Danilo Freitas",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "2º Tenente",
   },
   {
     id: "team_guard_10",
-    nick: "GuardaEB_Souza",
-    warName: "Guardião Souza",
+    nick: "Cesar_BarbosaEB",
+    warName: "César Barbosa",
     sector: "patrol",
     role: "Admin Suporte",
     rank: "1º Sargento",
@@ -1049,7 +1078,8 @@ function buildArmyAndTeamSnapshot(options?: {
 
   for (let i = 0; i < SIMULATED_ARMY_COUNT; i++) {
     const realAcc = i < approvedAccounts.length ? approvedAccounts[i] : null;
-    let nick = realAcc ? sanitizeBotNick(realAcc.username, i) : makeBotNick(i);
+    const identity = makeBrazilianIdentity(i + TEAM_PROFILES_SEED.length);
+    let nick = realAcc ? sanitizeBotNick(realAcc.username, i) : identity.nick;
     if (usedNicks.has(nick.toLowerCase())) {
       nick = `${nick}_${i + 1}`;
     }
@@ -1057,7 +1087,7 @@ function buildArmyAndTeamSnapshot(options?: {
 
     const warTitle = realAcc?.displayName
       ? sanitizeBotNick(realAcc.displayName, i)
-      : `${WAR_TITLES[(i * 3) % WAR_TITLES.length]!} ${(i % 9) + 1}`;
+      : identity.fullName;
     const rank = pickRankForBot(i);
     const division =
       SIMULATED_ALLOWED_DIVISIONS[(i * 5 + 2) % SIMULATED_ALLOWED_DIVISIONS.length] ?? "INF";

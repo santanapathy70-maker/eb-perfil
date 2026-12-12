@@ -326,6 +326,8 @@ function TreinosTafPage() {
                       <img
                         src={photo}
                         alt={`Imagem TAF ${a.titulo}`}
+                        loading="lazy"
+                        decoding="async"
                         className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
                       />
                     ) : null}
@@ -564,6 +566,8 @@ function NewTafNoticeForm({ authorNick }: { authorNick: string }) {
         <img
           src={foto}
           alt="Prévia TAF"
+          loading="lazy"
+          decoding="async"
           className="max-h-44 w-full rounded-lg border border-border object-cover"
         />
       ) : null}

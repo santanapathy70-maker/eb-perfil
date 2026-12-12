@@ -156,10 +156,10 @@ export async function getRobloxProfile(robloxId: number) {
 
 export async function getRobloxAvatar(robloxId: number): Promise<string | null> {
   const candidates = [
-    `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
-    `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
     `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
     `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
+    `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
+    `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
     `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${robloxId}&size=352x352&format=Png&isCircular=false`,
   ];
   for (const url of candidates) {
@@ -281,7 +281,7 @@ export async function getRobloxGroupMembersSnapshot(
     const members = Array.from(byId.values());
     if (members.length === 0) return [];
 
-    // Busca thumbnails 3D Busto 420x420 (com fallback Headshot) via thumbnails.roproxy.com em chunks de 50 (lotes paralelos de 4)
+    // Busca thumbnails Headshot 150x150 (com fallback Busto) via thumbnails.roproxy.com em chunks de 50 (lotes paralelos de 4)
     const thumbMap = new Map<number, string>();
     const urlFrequency = new Map<string, number>();
     const chunks: RobloxGroupMemberItem[][] = [];
@@ -296,15 +296,15 @@ export async function getRobloxGroupMembersSnapshot(
           const idsCsv = chunk.map((m) => m.robloxId).join(",");
           if (!idsCsv) return;
           try {
-            const bustJson = await queuedFetchJson<{
+            const hsJson = await queuedFetchJson<{
               data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
             }>(
-              `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`,
+              `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
               undefined,
               { timeoutMs: 4500 },
             );
 
-            for (const t of bustJson?.data ?? []) {
+            for (const t of hsJson?.data ?? []) {
               if (
                 t.state === "Completed" &&
                 typeof t.targetId === "number" &&
@@ -321,14 +321,14 @@ export async function getRobloxGroupMembersSnapshot(
               .map((m) => m.robloxId)
               .join(",");
             if (missingCsv) {
-              const hsJson = await queuedFetchJson<{
+              const bustJson = await queuedFetchJson<{
                 data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
               }>(
-                `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${missingCsv}&size=150x150&format=Png&isCircular=false`,
+                `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${missingCsv}&size=420x420&format=Png&isCircular=false`,
                 undefined,
                 { timeoutMs: 4500 },
               );
-              for (const t of hsJson?.data ?? []) {
+              for (const t of bustJson?.data ?? []) {
                 if (
                   t.state === "Completed" &&
                   typeof t.targetId === "number" &&

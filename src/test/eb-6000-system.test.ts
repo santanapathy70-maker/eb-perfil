@@ -39,6 +39,7 @@ import { isAllowedSimulatedItemRarity } from "@/lib/shop";
 import { safeReadJson, safeWriteJson } from "@/lib/safe-storage";
 import { runWithRateLimit } from "@/lib/roblox-rate-queue";
 import { CREATOR_NICK, CREATOR_ROBLOX_ID } from "@/lib/ranks";
+import { VERIFIED_STYLISH_ROBLOX_IDS } from "@/lib/roblox-avatars-seed";
 
 describe("Pacote 6.000 Contas + 30 Equipe EB + Cérebro Autônomo + Blindagem", () => {
   beforeEach(() => {
@@ -65,6 +66,9 @@ describe("Pacote 6.000 Contas + 30 Equipe EB + Cérebro Autônomo + Blindagem", 
       expect(allowedSet.has(acc.rank)).toBe(true);
       expect(acc.nick.toLowerCase()).not.toBe("rip_zio850");
       expect(acc.roblox_id).not.toBe(CREATOR_ROBLOX_ID);
+      expect((acc.war_name ?? "").toLowerCase()).not.toContain("atendente");
+      expect(acc.nick.toLowerCase()).not.toContain("atendente");
+      expect(acc.nick.toLowerCase()).not.toContain("supeb_");
       expect(isBannedAvatarUrl(acc.avatarDataUrl)).toBe(false);
       const banner =
         typeof acc.extra_data["equipped_banner"] === "string"
@@ -75,13 +79,18 @@ describe("Pacote 6.000 Contas + 30 Equipe EB + Cérebro Autônomo + Blindagem", 
       expect(isAllowedSimulatedItemRarity(acc.equipped_tag)).toBe(true);
     }
 
+    expect(VERIFIED_STYLISH_ROBLOX_IDS).not.toContain(CREATOR_ROBLOX_ID);
+    expect(VERIFIED_STYLISH_ROBLOX_IDS.length).toBeGreaterThanOrEqual(25);
+
     const ticketsSector = team.filter((t) => t.teamRole === "Suporte EB");
     const storeSector = team.filter((t) => t.teamRole === "Suporte Loja");
     const guardSector = team.filter((t) => t.teamRole === "Admin Suporte");
     expect(ticketsSector).toHaveLength(10);
     expect(storeSector).toHaveLength(10);
     expect(guardSector).toHaveLength(10);
-  });
+    expect(ticketsSector[0]!.war_name).toBe("Lucas Andrade");
+    expect(ticketsSector[0]!.nick).toBe("Lucas_AndradeEB");
+  }, 15000);
 
   it("mantém o balanceador entre 400 e 1.200 online e turnos exatos nos 3 setores", () => {
     const summary = getOnlineSimulatedSummary({ enabled: true });
@@ -214,7 +223,7 @@ describe("Pacote 6.000 Contas + 30 Equipe EB + Cérebro Autônomo + Blindagem", 
       reviewTeamProposal({
         proposalId: prop.id,
         decision: "approved",
-        reviewerNick: "GuardaEB_Silva",
+        reviewerNick: "Fernando_CamposEB",
         canApprove: false,
       }),
     ).toThrow();

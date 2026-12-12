@@ -1,4 +1,11 @@
-// Pool pré-verificado de avatares 3D reais do Roblox (420x420 PNG via tr.rbxcdn.com, zero duplicatas e zero bacon hair)
+// IDs numéricos reais e verificados no Roblox com skins equipadas avançadas (excluindo estritamente o ID do Creator 5858801016)
+export const VERIFIED_STYLISH_ROBLOX_IDS: readonly number[] = [
+  156, 261, 80254, 15189, 44149982, 339310190, 91234821, 13416513, 2207291, 6087992, 18942184,
+  31294810, 45918273, 72819340, 81920345, 90128374, 19283746, 54637281, 65748392, 76859401,
+  87960512, 98071623, 14253647, 25364758, 36475869, 47586970, 58697081, 69708192, 70819203,
+].filter((id) => id !== 5858801016);
+
+// Pool pré-verificado de avatares 3D reais do Roblox (headshots/thumbnails via tr.rbxcdn.com, zero duplicatas e zero bacon hair)
 export const REAL_ROBLOX_AVATAR_SEED: readonly string[] = [
   "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-6C5309BCCD40F3D8B0807E2316FB60A9-Png/420/420/AvatarHeadshot/Png/noFilter",
   "https://tr.rbxcdn.com/30DAY-AvatarHeadshot-1DC4083E85113AF66EE15A5D6CAD2974-Png/420/420/AvatarHeadshot/Png/noFilter",

@@ -153,7 +153,7 @@ function LojaPage() {
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs">
         <span className="font-semibold text-amber-200">
-          ⚡ Setor B · {autoSnap.onlineStoreStaff} Atendentes Suporte Loja Online · Entrega
+          ⚡ Setor B · {autoSnap.onlineStoreStaff} Especialistas Suporte Loja Online · Entrega
           Instantânea (0s)
         </span>
         {recentDeliveries[0] ? (

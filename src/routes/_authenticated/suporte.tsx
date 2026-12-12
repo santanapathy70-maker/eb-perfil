@@ -195,7 +195,7 @@ function SuportePage() {
         <div className="flex items-center gap-2 font-semibold text-cyan-200">
           <Headphones className="size-4 text-cyan-400" />
           <span>
-            Setor A · {autoSnap.onlineTicketsStaff} Atendentes Suporte EB Online (Memória
+            Setor A · {autoSnap.onlineTicketsStaff} Especialistas Suporte EB Online (Memória
             Compartilhada Contínua)
           </span>
         </div>

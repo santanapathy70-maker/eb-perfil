@@ -3781,15 +3781,16 @@ export function createMockSupabaseClient() {
             const p = getCurrentProfile(store);
             const ticketId = String(args["_ticket_id"] ?? "");
             const message = String(args["_message"] ?? "").trim();
-            const teamAttendantNick =
-              typeof args["_team_attendant_nick"] === "string" &&
-              args["_team_attendant_nick"].trim().startsWith("SupEB_")
-                ? args["_team_attendant_nick"].trim()
-                : null;
             const teamAttendantId =
               typeof args["_team_attendant_id"] === "string" &&
               args["_team_attendant_id"].trim().startsWith("team_tickets_")
                 ? args["_team_attendant_id"].trim()
+                : null;
+            const teamAttendantNick =
+              teamAttendantId &&
+              typeof args["_team_attendant_nick"] === "string" &&
+              args["_team_attendant_nick"].trim().length >= 3
+                ? args["_team_attendant_nick"].trim()
                 : null;
             if (message.length < 2) throw { code: "P0001", message: "Escreva uma resposta." };
             const row = store.avisos_eb.find((a) => a.id === ticketId && a.tipo === "ticket");

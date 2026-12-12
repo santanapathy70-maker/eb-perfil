@@ -670,6 +670,8 @@ function FichaPageInner() {
                     <img
                       src={viewer3d.imageUrl}
                       alt={`Avatar 3D de ${member.nick}`}
+                      loading="lazy"
+                      decoding="async"
                       className="h-60 w-60 object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.65)]"
                       referrerPolicy="no-referrer"
                     />

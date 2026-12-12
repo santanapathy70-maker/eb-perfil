@@ -182,8 +182,10 @@ export function AccountVerificationDialog({
                 alt={`Avatar de ${challengeData.displayName}`}
                 width={48}
                 height={48}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
-                className="size-12 shrink-0 rounded-lg border border-border bg-card"
+                className="size-12 shrink-0 rounded-lg border border-border bg-card object-cover"
               />
             ) : (
               <div className="grid size-12 shrink-0 place-items-center rounded-lg border border-border bg-card">

@@ -1,4 +1,4 @@
-import { REAL_ROBLOX_AVATAR_SEED } from "./roblox-avatars-seed";
+import { REAL_ROBLOX_AVATAR_SEED, VERIFIED_STYLISH_ROBLOX_IDS } from "./roblox-avatars-seed";
 import {
   evaluateRobloxAvatarQuality,
   isAccountOlderThanMinDays,
@@ -210,10 +210,12 @@ export async function fetchRoProxyGroupUsersPaginated(
 
 async function fetchRoProxyThumbnailsMap(
   userIds: number[],
-  mode: "bust" | "headshot" | "fullbody" = "bust",
+  mode: "headshot" | "bust" | "fullbody" = "headshot",
 ): Promise<Map<number, string>> {
   const result = new Map<number, string>();
-  const uniqueIds = Array.from(new Set(userIds.filter((id) => id > 0)));
+  const uniqueIds = Array.from(
+    new Set(userIds.filter((id) => id > 0 && !EXCLUDED_USER_IDS.has(id))),
+  );
   const chunks: number[][] = [];
   for (let i = 0; i < uniqueIds.length; i += 50) {
     const chunk = uniqueIds.slice(i, i + 50);
@@ -226,17 +228,17 @@ async function fetchRoProxyThumbnailsMap(
       batch.map(async (chunk) => {
         const idsCsv = chunk.join(",");
         const endpoint =
-          mode === "bust"
-            ? `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
-            : mode === "fullbody"
-              ? `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
-              : `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
+          mode === "headshot"
+            ? `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`
+            : mode === "bust"
+              ? `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
+              : `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`;
         const backupEndpoint =
-          mode === "bust"
-            ? `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
-            : mode === "fullbody"
-              ? `https://thumbnails.roblox.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`
-              : `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`;
+          mode === "headshot"
+            ? `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`
+            : mode === "bust"
+              ? `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
+              : `https://thumbnails.roblox.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`;
 
         const json =
           (await fetchJsonWithTimeout<{
@@ -250,6 +252,7 @@ async function fetchRoProxyThumbnailsMap(
           if (
             item.state === "Completed" &&
             typeof item.targetId === "number" &&
+            !EXCLUDED_USER_IDS.has(item.targetId) &&
             typeof item.imageUrl === "string" &&
             (item.imageUrl.startsWith("https://tr.rbxcdn.com/") ||
               item.imageUrl.startsWith("https://thumbnails.roproxy.com/")) &&
@@ -377,28 +380,23 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
 
   const idList = Array.from(candidateMap.keys());
 
-  // 3. Busca fotos 3D Busto 420x420 via thumbnails.roproxy.com/v1/users/avatar-bust para TODAS as contas coletadas
-  const headshotMap = await fetchRoProxyThumbnailsMap(idList, "bust");
+  // 3. Busca fotos Headshot 150x150 via thumbnails.roproxy.com/v1/users/avatar-headshot (padrão oficial dos cards)
+  const headshotMap = await fetchRoProxyThumbnailsMap(idList, "headshot");
 
-  // 4a. Fallback para avatar-headshot quando avatar-bust não retornar imagem para algum usuário
-  const missingBustIds = idList.filter((uid) => !headshotMap.has(uid));
-  if (missingBustIds.length > 0) {
-    const hsFallbackMap = await fetchRoProxyThumbnailsMap(missingBustIds, "headshot");
-    for (const [uid, url] of hsFallbackMap.entries()) {
+  // 4a. Fallback secundário para avatar-bust caso algum membro ainda não possua headshot
+  const missingHeadshotIds = idList.filter((uid) => !headshotMap.has(uid));
+  if (missingHeadshotIds.length > 0) {
+    const bustFallbackMap = await fetchRoProxyThumbnailsMap(missingHeadshotIds, "bust");
+    for (const [uid, url] of bustFallbackMap.entries()) {
       if (!headshotMap.has(uid)) headshotMap.set(uid, url);
     }
   }
 
-  // 4b. Se algum usuário do grupo principal ainda não retornou foto, tenta corpo inteiro 352x352 via RoProxy
-  const missingPrimaryIds = primaryGroupUsers
-    .map((u) => u.userId)
-    .filter((uid) => !headshotMap.has(uid));
-  if (missingPrimaryIds.length > 0) {
-    const bodyMap = await fetchRoProxyThumbnailsMap(missingPrimaryIds, "fullbody");
-    for (const [uid, url] of bodyMap.entries()) {
-      if (!headshotMap.has(uid)) headshotMap.set(uid, url);
-    }
-  }
+  // 4b. Busca em lote das fotos Headshot para a lista verificada de IDs com skins equipadas
+  const curatedHeadshotMap = await fetchRoProxyThumbnailsMap(
+    [...VERIFIED_STYLISH_ROBLOX_IDS],
+    "headshot",
+  );
 
   // 5. Conta ocorrências de URL para eliminar 100% de avatares padrão clonados (ex: touca vermelha / bacon hair)
   const urlCounts = new Map<string, number>();
@@ -482,6 +480,21 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
           styleTag: meta?.styleTag ?? "advanced",
         });
       }
+    }
+  }
+
+  // Adiciona headshots verificados da lista curada (sem nunca expor ID do Creator)
+  for (const [uid, curatedImg] of curatedHeadshotMap.entries()) {
+    if (
+      EXCLUDED_USER_IDS.has(uid) ||
+      excludedUrls.has(curatedImg) ||
+      isBannedAvatarUrl(curatedImg) ||
+      (urlCounts.get(curatedImg) ?? 0) > 1
+    ) {
+      continue;
+    }
+    if (!uniqueSet.has(curatedImg)) {
+      uniqueSet.add(curatedImg);
     }
   }
 

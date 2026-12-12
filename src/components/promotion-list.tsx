@@ -109,6 +109,8 @@ export function PromotionList({ promotions }: { promotions: Promotion[] }) {
             <img
               src={proof.url}
               alt={`Print que comprova o registro de ${proof.nick}`}
+              loading="lazy"
+              decoding="async"
               className="max-h-[70dvh] w-full rounded-lg object-contain"
             />
           ) : null}

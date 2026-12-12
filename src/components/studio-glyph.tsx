@@ -80,6 +80,8 @@ export function StudioMediaBackdrop({
         <img
           src={safeImage}
           alt=""
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={(e) => {
             (e.currentTarget as HTMLImageElement).style.display = "none";
@@ -112,6 +114,8 @@ export function StudioMediaBackdrop({
           <img
             src={mediaEmbed.src}
             alt=""
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).style.display = "none";

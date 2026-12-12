@@ -65,7 +65,7 @@ import { EmptyState, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-const PAGE_SIZE = 35;
+const PAGE_SIZE = 15;
 
 type DirectoryFilterTab = "todos" | "militares" | "equipe";
 
@@ -485,11 +485,7 @@ function MilitaresPageInner() {
             const statusState: MemberOnlineStatus = m.isSimulated ? m.statusState : "online";
 
             return (
-              <li
-                key={m.id}
-                style={{ "--stagger": Math.min(idx, 10) } as Record<string, number>}
-                className="relative group animate-cascade"
-              >
+              <li key={m.id} className="relative group">
                 <Link
                   to="/militares/$id"
                   params={{ id: m.id }}
@@ -500,6 +496,7 @@ function MilitaresPageInner() {
                       bannerId={extra.equipped_banner}
                       slotTitle={activeSlotObj?.title ?? null}
                       compact
+                      lite
                       className="mb-2.5"
                     />
                   ) : null}
@@ -509,6 +506,7 @@ function MilitaresPageInner() {
                       avatarDataUrl={m.avatarDataUrl}
                       frame={safeFrame}
                       uniqueSeed={(safePage - 1) * PAGE_SIZE + idx + 1}
+                      lite
                       className="size-14"
                     />
                     <div className="min-w-0">
@@ -524,7 +522,7 @@ function MilitaresPageInner() {
                             }
                           />
                         </p>
-                        <TagBadge tag={safeTag} />
+                        <TagBadge tag={safeTag} lite />
                         {m.isSimulated ? <StatusPill status={statusState} /> : null}
                         {m.isTeamAccount && m.teamRole ? (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
@@ -543,7 +541,10 @@ function MilitaresPageInner() {
                           <StudioRankChip rank={m.rank} />
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-xs font-semibold text-primary">
-                            🎖️ <span className={highRank ? "rank-shimmer" : ""}>{rankLabel}</span>
+                            🎖️{" "}
+                            <span className={highRank ? "font-bold text-amber-300" : ""}>
+                              {rankLabel}
+                            </span>
                           </span>
                         )}
                         <DivisionBadge code={m.division} />
@@ -588,7 +589,7 @@ function MilitaresPageInner() {
         </ul>
       )}
 
-      {/* Paginação leve (máximo 35 cards por página) */}
+      {/* Paginação sob demanda leve (apenas 15 cards da página atual renderizados) */}
       {found.length > PAGE_SIZE ? (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs">
           <Button
@@ -611,7 +612,7 @@ function MilitaresPageInner() {
           </span>
           <Button
             type="button"
-            variant="outline"
+            variant="default"
             size="sm"
             disabled={safePage >= totalPages}
             onClick={() => {
@@ -620,7 +621,7 @@ function MilitaresPageInner() {
             }}
             className="gap-1 font-bold"
           >
-            Próxima <ChevronRight className="size-4" />
+            Carregar mais 15 <ChevronRight className="size-4" />
           </Button>
         </div>
       ) : null}

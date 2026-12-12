@@ -288,8 +288,10 @@ function ConnectPage() {
                   alt={`Avatar de ${profile.displayName} no Roblox`}
                   width={72}
                   height={72}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
-                  className="size-18 shrink-0 rounded-lg border border-border bg-background"
+                  className="size-18 shrink-0 rounded-lg border border-border bg-background object-cover"
                 />
               ) : (
                 <div className="grid size-18 shrink-0 place-items-center rounded-lg border border-border bg-background">
@@ -372,6 +374,8 @@ function ConnectPage() {
                         alt={acc.displayName}
                         width={42}
                         height={42}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={(e) => {
                           (e.currentTarget as HTMLImageElement).style.display = "none";

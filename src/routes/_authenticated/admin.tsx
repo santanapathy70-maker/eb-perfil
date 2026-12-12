@@ -434,6 +434,8 @@ function Bank({ data }: { data: AdminData }) {
             <img
               src={proof.url}
               alt={`Comprovante do Pix enviado por ${proof.nick}`}
+              loading="lazy"
+              decoding="async"
               className="max-h-[70dvh] w-full rounded-lg object-contain"
             />
           ) : null}
