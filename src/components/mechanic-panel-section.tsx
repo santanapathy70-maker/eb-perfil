@@ -43,8 +43,25 @@ export function MechanicPanelSection() {
 
   useEffect(() => {
     refreshData();
-    const interval = setInterval(refreshData, 3000);
-    return () => clearInterval(interval);
+    const onVis = () => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        refreshData();
+      }
+    };
+    const interval = window.setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        refreshData();
+      }
+    }, 15_000);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVis);
+    }
+    return () => {
+      window.clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVis);
+      }
+    };
   }, []);
 
   const handleRepairAll = async () => {

@@ -47,6 +47,7 @@ import {
   type SimulatedMemberRecord,
 } from "@/lib/simulated-army";
 import { useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
+import { useDebouncedValue } from "@/lib/performance";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -149,6 +150,18 @@ function MilitaresPageInner() {
   const [livePoolNonce, setLivePoolNonce] = useState(0);
   const [filterTab, setFilterTab] = useState<DirectoryFilterTab>("todos");
   const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState(q);
+  const debouncedQuery = useDebouncedValue(searchInput, 200);
+
+  useEffect(() => {
+    setSearchInput(q);
+  }, [q]);
+
+  useEffect(() => {
+    if (debouncedQuery !== q) {
+      void navigate({ to: ".", search: { q: debouncedQuery }, replace: true });
+    }
+  }, [debouncedQuery, q, navigate]);
 
   useEffect(() => {
     let active = true;
@@ -295,19 +308,21 @@ function MilitaresPageInner() {
   }, [realMembers, groupSyncMembers, simulatedMembers, teamMembers, filterTab]);
 
   const found = useMemo(() => {
-    const query = q.trim().toLowerCase();
+    const query = debouncedQuery.trim().toLowerCase();
     if (!query) return combinedMembers;
     return combinedMembers.filter(
-      (m) => matchesMember(m, q) || Boolean(m.teamRole && m.teamRole.toLowerCase().includes(query)),
+      (m) =>
+        matchesMember(m, debouncedQuery) ||
+        Boolean(m.teamRole && m.teamRole.toLowerCase().includes(query)),
     );
-  }, [combinedMembers, q]);
+  }, [combinedMembers, debouncedQuery]);
 
   const totalPages = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
 
   useEffect(() => {
     setPage(1);
-  }, [q, filterTab]);
+  }, [debouncedQuery, filterTab]);
 
   const shown = useMemo(() => {
     void livePoolNonce;
@@ -410,8 +425,8 @@ function MilitaresPageInner() {
           className="pl-9"
           placeholder="Buscar por Nick, @Discord, patente ou cargo da equipe..."
           aria-label="Buscar militar por nick do Roblox, @ do Discord ou patente"
-          value={q}
-          onChange={(e) => void navigate({ to: ".", search: { q: e.target.value }, replace: true })}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
         />
       </div>
 

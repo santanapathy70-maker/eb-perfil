@@ -48,6 +48,7 @@ import { reportHealError } from "@/lib/self-healing";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { canAccessAdminPanel } from "@/lib/eb-autonomous-engine";
 import { safeReadJson, safeWriteJson } from "@/lib/safe-storage";
+import { isDocumentVisible, ttlCacheInvalidate, withTtlCache } from "@/lib/performance";
 
 export async function rpcCall<T = unknown>(
   fn: string,
@@ -62,6 +63,18 @@ export async function rpcCall<T = unknown>(
   };
   const { data, error } = await client.rpc(fn, args);
   if (error) throw actionError(error, fallbackError);
+  ttlCacheInvalidate([
+    "me",
+    "shop",
+    "directory",
+    "admin",
+    "creator",
+    "avisos",
+    "community",
+    "trade",
+    "tickets",
+    "audit",
+  ]);
   return data;
 }
 
@@ -188,7 +201,11 @@ async function fetchMe() {
   };
 }
 export type Me = Awaited<ReturnType<typeof fetchMe>>;
-export const meQuery = queryOptions({ queryKey: ["me"], queryFn: fetchMe });
+export const meQuery = queryOptions({
+  queryKey: ["me"],
+  queryFn: () => withTtlCache("me", 8_000, fetchMe),
+  staleTime: 10_000,
+});
 
 async function fetchTrainings() {
   const since = new Date(Date.now() - 2 * 3_600_000).toISOString();
@@ -203,10 +220,15 @@ async function fetchTrainings() {
   return data;
 }
 export type Training = Awaited<ReturnType<typeof fetchTrainings>>[number];
-export const trainingsQuery = queryOptions({ queryKey: ["trainings"], queryFn: fetchTrainings });
+export const trainingsQuery = queryOptions({
+  queryKey: ["trainings"],
+  queryFn: fetchTrainings,
+  staleTime: 20_000,
+});
 
 export const tafSchedulesQuery = queryOptions({
   queryKey: ["taf-schedules"],
+  staleTime: 30_000,
   queryFn: async (): Promise<TafScheduleEntry[]> => {
     const { data, error } = await supabase
       .from("avisos_eb")
@@ -231,6 +253,7 @@ export const tafSchedulesQuery = queryOptions({
 
 export const tafEvaluationsQuery = queryOptions({
   queryKey: ["taf-evaluations"],
+  staleTime: 25_000,
   queryFn: async (): Promise<TafEvaluation[]> => {
     const { data, error } = await supabase
       .from("avisos_eb")
@@ -264,12 +287,16 @@ async function fetchPromotions() {
     .from("promotions")
     .select(PROMOTION_FIELDS)
     .order("created_at", { ascending: false })
-    .limit(200);
+    .limit(120);
   if (error) throw error;
   return data;
 }
 export type Promotion = Awaited<ReturnType<typeof fetchPromotions>>[number];
-export const promotionsQuery = queryOptions({ queryKey: ["promotions"], queryFn: fetchPromotions });
+export const promotionsQuery = queryOptions({
+  queryKey: ["promotions"],
+  queryFn: () => withTtlCache("promotions", 15_000, fetchPromotions),
+  staleTime: 20_000,
+});
 
 export const myPromotionsQuery = (userId: string) =>
   queryOptions({
@@ -540,8 +567,8 @@ async function fetchDirectory(): Promise<DirectoryMember[]> {
 
 export const directoryQuery = queryOptions({
   queryKey: ["members", "directory"],
-  queryFn: fetchDirectory,
-  refetchInterval: 60_000,
+  queryFn: () => withTtlCache("directory", 20_000, fetchDirectory),
+  refetchInterval: () => (isDocumentVisible() ? 60_000 : false),
   staleTime: 30_000,
 });
 
@@ -551,11 +578,15 @@ async function fetchAvisos() {
     .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
     .eq("tipo", "aviso")
     .order("criado_em", { ascending: false })
-    .limit(200);
+    .limit(120);
   if (error) throw error;
   return data;
 }
-export const avisosQuery = queryOptions({ queryKey: ["avisos"], queryFn: fetchAvisos });
+export const avisosQuery = queryOptions({
+  queryKey: ["avisos"],
+  queryFn: () => withTtlCache("avisos", 15_000, fetchAvisos),
+  staleTime: 20_000,
+});
 
 export const globalAnnouncementsQuery = queryOptions({
   queryKey: ["global-announcements"],
@@ -581,7 +612,8 @@ export const globalAnnouncementsQuery = queryOptions({
       };
     });
   },
-  refetchInterval: 5_000,
+  refetchInterval: () => (isDocumentVisible() ? 25_000 : false),
+  staleTime: 15_000,
 });
 
 export const avatarQuery = (robloxId: number | null) =>
@@ -665,7 +697,8 @@ async function fetchStudioData() {
 }
 export const studioQuery = queryOptions({
   queryKey: ["studio"],
-  queryFn: fetchStudioData,
+  queryFn: () => withTtlCache("studio", 15_000, fetchStudioData),
+  staleTime: 20_000,
 });
 
 export const customSystemsQuery = queryOptions({
@@ -681,7 +714,8 @@ export const customSystemsQuery = queryOptions({
       .map((r) => r.dados as unknown as CustomSystemDefinition)
       .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.slug === "string"));
   },
-  refetchInterval: 10_000,
+  refetchInterval: () => (isDocumentVisible() ? 30_000 : false),
+  staleTime: 20_000,
 });
 
 async function fetchDeletedShopIds(): Promise<string[]> {
@@ -809,7 +843,11 @@ export type Shop = {
   deletedShopIds: string[];
 };
 export type VipProduct = Shop["products"][number];
-export const shopQuery = queryOptions({ queryKey: ["shop"], queryFn: fetchShop });
+export const shopQuery = queryOptions({
+  queryKey: ["shop"],
+  queryFn: () => withTtlCache("shop", 15_000, fetchShop),
+  staleTime: 20_000,
+});
 
 export const mapEventQuery = queryOptions({
   queryKey: ["map-event"],
@@ -870,13 +908,14 @@ function parseTickets(
 
 export const supportTicketsQuery = queryOptions({
   queryKey: ["support-tickets"],
+  staleTime: 15_000,
   queryFn: async (): Promise<SupportTicket[]> => {
     const { data, error } = await supabase
       .from("avisos_eb")
       .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
       .eq("tipo", "ticket")
       .order("criado_em", { ascending: false })
-      .limit(100);
+      .limit(80);
     if (error) throw error;
     return parseTickets(data);
   },
@@ -919,7 +958,7 @@ export const communityChatQuery = queryOptions({
         .select("id, mensagem, autor_nick, criado_em, dados")
         .eq("tipo", "community_chat")
         .order("criado_em", { ascending: false })
-        .limit(80);
+        .limit(60);
       if (!error && Array.isArray(data)) {
         const msgs = data
           .map((row) => {
@@ -952,11 +991,13 @@ export const communityChatQuery = queryOptions({
     }
     return readCachedCommunityChat() ?? [];
   },
-  refetchInterval: 10_000,
+  refetchInterval: () => (isDocumentVisible() ? 20_000 : false),
+  staleTime: 10_000,
 });
 
 export const communityEventsQuery = queryOptions({
   queryKey: ["community-events"],
+  staleTime: 25_000,
   queryFn: async (): Promise<CommunityEvent[]> => {
     try {
       const { data, error } = await supabase
@@ -964,7 +1005,7 @@ export const communityEventsQuery = queryOptions({
         .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
         .eq("tipo", "community_event")
         .order("criado_em", { ascending: false })
-        .limit(50);
+        .limit(40);
       if (!error && Array.isArray(data)) {
         const events = data.map((row) => {
           const d = (row.dados ?? {}) as Record<string, unknown>;
@@ -991,6 +1032,7 @@ export const communityEventsQuery = queryOptions({
 
 export const tradeOffersQuery = queryOptions({
   queryKey: ["trade-offers"],
+  staleTime: 20_000,
   queryFn: async (): Promise<TradeOffer[]> => {
     try {
       const { data, error } = await supabase
@@ -998,7 +1040,7 @@ export const tradeOffersQuery = queryOptions({
         .select("id, autor_nick, criado_em, dados")
         .eq("tipo", "trade_offer")
         .order("criado_em", { ascending: false })
-        .limit(60);
+        .limit(40);
       if (!error && Array.isArray(data)) {
         const trades = data.map((row) => {
           const d = (row.dados ?? {}) as Record<string, unknown>;
@@ -1122,7 +1164,11 @@ async function fetchAdmin() {
   };
 }
 export type AdminData = Awaited<ReturnType<typeof fetchAdmin>>;
-export const adminQuery = queryOptions({ queryKey: ["admin"], queryFn: fetchAdmin });
+export const adminQuery = queryOptions({
+  queryKey: ["admin"],
+  queryFn: () => withTtlCache("admin", 10_000, fetchAdmin),
+  staleTime: 15_000,
+});
 
 async function fetchCreatorCommand() {
   const [
@@ -1154,7 +1200,7 @@ async function fetchCreatorCommand() {
   const customRanks: CustomRankRecord[] = (customRankRes.data ?? [])
     .map((r) => r.dados as unknown as CustomRankRecord)
     .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.name === "string"))
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.level - b.level);
+    .sort((a, b) => a.sortOrder - a.sortOrder || a.level - b.level);
   registerDynamicRanks(customRanks);
 
   const customDivisions: CustomDivisionRecord[] = (customDivRes.data ?? [])
@@ -1189,5 +1235,6 @@ async function fetchCreatorCommand() {
 export type CreatorCommandData = Awaited<ReturnType<typeof fetchCreatorCommand>>;
 export const creatorCommandQuery = queryOptions({
   queryKey: ["creator-command"],
-  queryFn: fetchCreatorCommand,
+  queryFn: () => withTtlCache("creator-command", 10_000, fetchCreatorCommand),
+  staleTime: 15_000,
 });

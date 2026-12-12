@@ -31,8 +31,10 @@ import {
   hydrateLiveRobloxAvatars,
   type SimulatedMemberRecord,
 } from "@/lib/simulated-army";
+import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/performance";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
+import { LoadMoreBar } from "@/components/load-more-bar";
 import {
   CreatorVerifiedBadge,
   MemberAvatar,
@@ -206,6 +208,7 @@ function RankingPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
   const [tab, setTab] = useState<RankingCategory>("patentes");
+  const [visibleRestCount, setVisibleRestCount] = useState(DEFAULT_LIST_PAGE_SIZE);
   const [livePoolNonce, setLivePoolNonce] = useState(0);
 
   useEffect(() => {
@@ -350,7 +353,8 @@ function RankingPage() {
   }, [entries, tab]);
 
   const top3 = sorted.slice(0, 3);
-  const restList = sorted.slice(3, 45);
+  const restTotal = Math.max(0, sorted.length - 3);
+  const restList = sorted.slice(3, 3 + visibleRestCount);
 
   const formatMetric = (entry: RankedEntry): string => {
     if (tab === "patentes") {
@@ -369,7 +373,13 @@ function RankingPage() {
         subtitle="Classificação em tempo real dos militares por Patente, Emperor Coins e Atividade em Missões."
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as RankingCategory)}>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => {
+          setTab(v as RankingCategory);
+          setVisibleRestCount(DEFAULT_LIST_PAGE_SIZE);
+        }}
+      >
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="patentes" className="gap-1.5 text-xs font-bold">
             <Award className="size-3.5 text-amber-400" /> Top Patentes
@@ -478,6 +488,13 @@ function RankingPage() {
                 );
               })}
             </ul>
+            <LoadMoreBar
+              shownCount={restList.length}
+              totalCount={restTotal}
+              step={DEFAULT_LIST_PAGE_SIZE}
+              onLoadMore={() => setVisibleRestCount((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+              itemLabel="militares no ranking"
+            />
           </section>
         </TabsContent>
       </Tabs>

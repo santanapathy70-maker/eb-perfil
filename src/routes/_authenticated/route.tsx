@@ -1,4 +1,11 @@
-import { createFileRoute, Link, Outlet, redirect, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  redirect,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -37,6 +44,7 @@ import { clearVerifiedSession } from "@/lib/auth-storage";
 import { formatCompactCoins } from "@/lib/format";
 import { customSystemsQuery, globalAnnouncementsQuery, meQuery } from "@/lib/queries";
 import { startEbAutonomousEngine, useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
+import { isDocumentVisible } from "@/lib/performance";
 import { actionError } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { BrandMark } from "@/components/brand";
@@ -123,6 +131,41 @@ function addDismissed(key: string, id: string): string[] {
 }
 
 const redeemResult = z.object({ kind: z.enum(["coins", "cdp"]), coins: z.number() });
+
+function LiveOnlineDrawerBadge() {
+  const autoSnap = useAutonomousSnapshot();
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+      <span className="size-1.5 rounded-full bg-emerald-400" />
+      {autoSnap.onlineMilitary.toLocaleString("pt-BR")} Online
+    </span>
+  );
+}
+
+function LiveOnlineSidebarText() {
+  const autoSnap = useAutonomousSnapshot();
+  return (
+    <p className="mt-1.5 inline-flex items-center gap-1.5 text-[0.68rem] font-bold text-emerald-300">
+      <span className="size-2 rounded-full bg-emerald-400" />
+      {autoSnap.onlineMilitary.toLocaleString("pt-BR")} Militares Online
+    </p>
+  );
+}
+
+function RouteTransitionBar() {
+  const isNavigating = useRouterState({
+    select: (s) => s.status === "pending" || s.isTransitioning,
+  });
+  if (!isNavigating) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/20 pointer-events-none"
+    >
+      <div className="h-full w-1/2 animate-pulse bg-primary" />
+    </div>
+  );
+}
 
 function SideShortcutLinks({
   isAdmin,
@@ -338,14 +381,17 @@ function AppLayout() {
   );
   const [quickCodeOpen, setQuickCodeOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const autoSnap = useAutonomousSnapshot();
 
   useEffect(() => {
-    void supabase.rpc("touch_presence");
-    const timer = window.setInterval(() => {
+    if (isDocumentVisible()) {
       void supabase.rpc("touch_presence");
-    }, 30_000);
-    const stopEngine = startEbAutonomousEngine(20_000);
+    }
+    const timer = window.setInterval(() => {
+      if (isDocumentVisible()) {
+        void supabase.rpc("touch_presence");
+      }
+    }, 45_000);
+    const stopEngine = startEbAutonomousEngine(25_000);
     return () => {
       window.clearInterval(timer);
       stopEngine();
@@ -402,6 +448,7 @@ function AppLayout() {
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-lg md:max-w-5xl lg:max-w-6xl">
+      <RouteTransitionBar />
       {maintenanceActive ? (
         <div
           role="alert"
@@ -413,7 +460,7 @@ function AppLayout() {
         </div>
       ) : null}
       {/* Barra mobile superior com acesso à Barra Lateral de Atalhos (Drawer) + atalhos de 1 clique */}
-      <header className="sticky top-0 z-30 flex items-center gap-1.5 border-b border-border/80 bg-background/95 px-2.5 py-1.5 backdrop-blur-md md:hidden">
+      <header className="sticky top-0 z-30 flex items-center gap-1.5 border-b border-border/80 bg-background/98 px-2.5 py-1.5 md:hidden">
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
           <SheetTrigger asChild>
             <button
@@ -437,10 +484,7 @@ function AppLayout() {
                 ) : null}
                 <span>· {formatCompactCoins(me.profile.coins)} coins</span>
                 {me.globalConfig?.simulatedOnlineEnabled !== false ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                    <span className="size-1.5 rounded-full bg-emerald-400" />
-                    {autoSnap.onlineMilitary.toLocaleString("pt-BR")} Online
-                  </span>
+                  <LiveOnlineDrawerBadge />
                 ) : null}
               </SheetDescription>
             </SheetHeader>
@@ -586,12 +630,7 @@ function AppLayout() {
               <Coins className="size-4" />
               {formatCompactCoins(me.profile.coins)}
             </p>
-            {me.globalConfig?.simulatedOnlineEnabled !== false ? (
-              <p className="mt-1.5 inline-flex items-center gap-1.5 text-[0.68rem] font-bold text-emerald-300">
-                <span className="size-2 rounded-full bg-emerald-400" />
-                {autoSnap.onlineMilitary.toLocaleString("pt-BR")} Militares Online
-              </p>
-            ) : null}
+            {me.globalConfig?.simulatedOnlineEnabled !== false ? <LiveOnlineSidebarText /> : null}
           </div>
         </aside>
 
@@ -654,7 +693,7 @@ function AppLayout() {
             </div>
           ) : null}
 
-          <main className="px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] animate-fade-in md:px-0 md:pt-0">
+          <main className="px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-0 md:pt-0">
             <ErrorBoundary moduleName="Painel Principal / Abas">
               <Outlet />
             </ErrorBoundary>
@@ -666,7 +705,7 @@ function AppLayout() {
 
       <nav
         aria-label="Navegação principal"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/98 pb-[env(safe-area-inset-bottom)]"
       >
         <ul className="mx-auto flex max-w-lg overflow-x-auto [scrollbar-width:none] px-2 pr-6 whitespace-nowrap md:max-w-5xl lg:max-w-6xl">
           {tabs.map(({ to, label, icon: Icon }) => (

@@ -448,7 +448,7 @@ export function ProfileBanner({
                 ? { borderColor: borderColor.hex, color: borderColor.brightHex }
                 : undefined
             }
-            className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-primary/50 bg-background/75 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-primary backdrop-blur-xs"
+            className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-primary/50 bg-background/90 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-primary"
           >
             {st?.internalIcon && st.internalIcon !== "none" ? (
               <StudioIconGlyph

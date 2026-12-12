@@ -7,6 +7,8 @@ import type { Promotion } from "@/lib/queries";
 import { formatDate } from "@/lib/format";
 import { DivisionBadge } from "@/components/division-badge";
 import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
+import { LoadMoreBar } from "@/components/load-more-bar";
+import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/performance";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +24,8 @@ const STORE_PROOF = "loja";
 export function PromotionList({ promotions }: { promotions: Promotion[] }) {
   const [proof, setProof] = useState<{ url: string; nick: string } | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(DEFAULT_LIST_PAGE_SIZE);
+  const shownPromotions = promotions.slice(0, visibleCount);
 
   async function openProof(p: Promotion) {
     setLoadingId(p.id);
@@ -39,7 +43,7 @@ export function PromotionList({ promotions }: { promotions: Promotion[] }) {
   return (
     <>
       <ul className="space-y-3">
-        {promotions.map((p) => (
+        {shownPromotions.map((p) => (
           <li key={p.id} className="rounded-xl border border-border bg-card p-4">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
               <p className="flex items-center gap-1.5 truncate font-display text-xl font-bold tracking-wide">
@@ -96,6 +100,12 @@ export function PromotionList({ promotions }: { promotions: Promotion[] }) {
           </li>
         ))}
       </ul>
+      <LoadMoreBar
+        shownCount={shownPromotions.length}
+        totalCount={promotions.length}
+        itemLabel="registros"
+        onLoadMore={() => setVisibleCount((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+      />
 
       <Dialog open={proof !== null} onOpenChange={(o) => !o && setProof(null)}>
         <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl sm:max-w-lg">

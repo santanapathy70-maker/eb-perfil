@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useRef, useState, useEffect, type FormEvent } from "react";
 import {
   CalendarDays,
   Coins,
@@ -43,6 +43,8 @@ import {
 } from "@/lib/flash-events";
 import { isCreatorExclusiveCosmetic } from "@/lib/shop";
 import { PageHeader } from "@/components/brand";
+import { LoadMoreBar } from "@/components/load-more-bar";
+import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/performance";
 import { ErrorBoundary } from "@/components/error-boundary";
 import {
   ClickableRobloxNick,
@@ -504,13 +506,20 @@ function CommunityChat({
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(DEFAULT_LIST_PAGE_SIZE);
+  const lastSendAtRef = useRef(0);
   const flashEvent = useActiveFlashEvent();
   const [, setClaimedTick] = useState(0);
+
+  const visibleMessages = messages.slice(-visibleCount);
+  const hiddenOlderCount = Math.max(0, messages.length - visibleMessages.length);
 
   function handleSendMessage(e: FormEvent) {
     e.preventDefault();
     const cleanMsg = text.trim();
-    if (!cleanMsg || sending) return;
+    const now = Date.now();
+    if (!cleanMsg || sending || now - lastSendAtRef.current < 300) return;
+    lastSendAtRef.current = now;
 
     setSending(true);
     const extraParsed = parseExtraData(currentExtraData);
@@ -611,10 +620,24 @@ function CommunityChat({
 
       <section className="rounded-xl border border-border bg-card">
         <div className="max-h-[55dvh] min-h-[280px] space-y-3 overflow-y-auto p-4">
-          {messages.length === 0 ? (
+          {hiddenOlderCount > 0 ? (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setVisibleCount((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+                className="h-8 text-xs font-semibold"
+              >
+                Carregar mais {Math.min(DEFAULT_LIST_PAGE_SIZE, hiddenOlderCount)} mensagens antigas
+                ({hiddenOlderCount} restantes)
+              </Button>
+            </div>
+          ) : null}
+          {visibleMessages.length === 0 ? (
             <EmptyState>Nenhuma mensagem ainda. Seja o primeiro a falar!</EmptyState>
           ) : (
-            messages.map((m) => {
+            visibleMessages.map((m) => {
               const senderIsCreator =
                 m.isCreatorSender ||
                 m.userId === "creator_5858801016" ||
@@ -765,6 +788,8 @@ function CommunityEvents({
   const [category, setCategory] = useState("Operação Tática");
   const [startsAt, setStartsAt] = useState("");
   const [description, setDescription] = useState("");
+  const [visibleEventsCount, setVisibleEventsCount] = useState(DEFAULT_LIST_PAGE_SIZE);
+  const visibleEvents = events.slice(0, visibleEventsCount);
 
   const canPublish = Boolean(me.canRegister || me.isAdmin || me.isCreator);
 
@@ -866,54 +891,62 @@ function CommunityEvents({
         </form>
       ) : null}
 
-      {events.length === 0 ? (
+      {visibleEvents.length === 0 ? (
         <EmptyState>Nenhum evento agendado no calendário.</EmptyState>
       ) : (
-        <ul className="space-y-3">
-          {events.map((ev) => (
-            <li key={ev.id} className="relative rounded-xl border border-border bg-card p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="rounded-md bg-primary/15 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
-                  {ev.category}
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                    Por @{ev.authorNick}
-                    {isCreatorIdentity(null, ev.authorNick) ? (
-                      <CreatorVerifiedBadge compact />
-                    ) : null}
+        <>
+          <ul className="space-y-3">
+            {visibleEvents.map((ev) => (
+              <li key={ev.id} className="relative rounded-xl border border-border bg-card p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="rounded-md bg-primary/15 px-2 py-0.5 text-[0.7rem] font-semibold text-primary">
+                    {ev.category}
                   </span>
-                  {me.isAdmin || me.isCreator ? (
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-7 text-muted-foreground hover:text-destructive"
-                      title="Excluir Evento"
-                      onClick={() => onDeleteEvent(ev.id)}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  ) : null}
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      Por @{ev.authorNick}
+                      {isCreatorIdentity(null, ev.authorNick) ? (
+                        <CreatorVerifiedBadge compact />
+                      ) : null}
+                    </span>
+                    {me.isAdmin || me.isCreator ? (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-7 text-muted-foreground hover:text-destructive"
+                        title="Excluir Evento"
+                        onClick={() => onDeleteEvent(ev.id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-              <h3 className="mt-2 font-display text-xl font-bold uppercase tracking-wide">
-                {ev.title}
-              </h3>
-              <p className="mt-1 text-sm text-muted-foreground">{ev.description}</p>
-              <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1">
-                  <CalendarDays className="size-3.5 text-primary" />
-                  {formatDateTime(ev.startsAt)}
-                </span>
-                <span className="flex items-center gap-1">
-                  <MapPin className="size-3.5 text-primary" />
-                  {ev.location}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
+                <h3 className="mt-2 font-display text-xl font-bold uppercase tracking-wide">
+                  {ev.title}
+                </h3>
+                <p className="mt-1 text-sm text-muted-foreground">{ev.description}</p>
+                <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1">
+                    <CalendarDays className="size-3.5 text-primary" />
+                    {formatDateTime(ev.startsAt)}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <MapPin className="size-3.5 text-primary" />
+                    {ev.location}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <LoadMoreBar
+            shownCount={visibleEvents.length}
+            totalCount={events.length}
+            itemLabel="eventos"
+            onLoadMore={() => setVisibleEventsCount((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+          />
+        </>
       )}
     </>
   );
@@ -942,6 +975,8 @@ function TradeCenter({
   const [requestCoins, setRequestCoins] = useState("200");
   const [requestItem, setRequestItem] = useState("");
   const [note, setNote] = useState("");
+  const [visibleTradesCount, setVisibleTradesCount] = useState(DEFAULT_LIST_PAGE_SIZE);
+  const visibleTrades = trades.slice(0, visibleTradesCount);
 
   const itemName = (id: string | null) =>
     id ? (shop.items.find((i) => i.id === id)?.name ?? id) : null;
@@ -1060,64 +1095,75 @@ function TradeCenter({
         </Button>
       </form>
 
-      {trades.length === 0 ? (
+      {visibleTrades.length === 0 ? (
         <EmptyState>Nenhuma oferta de troca aberta no momento.</EmptyState>
       ) : (
-        <ul className="space-y-3">
-          {trades.map((tr) => (
-            <li key={tr.id} className="rounded-xl border border-border bg-card p-4 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-semibold">
-                  @{tr.fromNick}
-                  {isCreatorIdentity(null, tr.fromNick) ? <CreatorVerifiedBadge compact /> : null}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {tr.status === "open"
-                    ? "🟢 Aberta"
-                    : tr.status === "accepted"
-                      ? `✅ Aceita por @${tr.acceptedByNick ?? ""}`
-                      : "❌ Cancelada"}
-                </span>
-              </div>
-              <div className="mt-2 grid gap-2 rounded-lg border border-border/60 bg-background/60 p-3 text-xs sm:grid-cols-2">
-                <div>
-                  <p className="text-muted-foreground">Oferece:</p>
-                  <p className="font-semibold text-primary">
-                    {[tr.offerCoins > 0 ? `${tr.offerCoins} Coins` : null, itemName(tr.offerItemId)]
-                      .filter(Boolean)
-                      .join(" + ") || "—"}
-                  </p>
+        <>
+          <ul className="space-y-3">
+            {visibleTrades.map((tr) => (
+              <li key={tr.id} className="rounded-xl border border-border bg-card p-4 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    @{tr.fromNick}
+                    {isCreatorIdentity(null, tr.fromNick) ? <CreatorVerifiedBadge compact /> : null}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {tr.status === "open"
+                      ? "🟢 Aberta"
+                      : tr.status === "accepted"
+                        ? `✅ Aceita por @${tr.acceptedByNick ?? ""}`
+                        : "❌ Cancelada"}
+                  </span>
                 </div>
-                <div>
-                  <p className="text-muted-foreground">Em troca de:</p>
-                  <p className="font-semibold">
-                    {[
-                      tr.requestCoins > 0 ? `${tr.requestCoins} Coins` : null,
-                      itemName(tr.requestItemId),
-                    ]
-                      .filter(Boolean)
-                      .join(" + ") || "Presente"}
-                  </p>
+                <div className="mt-2 grid gap-2 rounded-lg border border-border/60 bg-background/60 p-3 text-xs sm:grid-cols-2">
+                  <div>
+                    <p className="text-muted-foreground">Oferece:</p>
+                    <p className="font-semibold text-primary">
+                      {[
+                        tr.offerCoins > 0 ? `${tr.offerCoins} Coins` : null,
+                        itemName(tr.offerItemId),
+                      ]
+                        .filter(Boolean)
+                        .join(" + ") || "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">Em troca de:</p>
+                    <p className="font-semibold">
+                      {[
+                        tr.requestCoins > 0 ? `${tr.requestCoins} Coins` : null,
+                        itemName(tr.requestItemId),
+                      ]
+                        .filter(Boolean)
+                        .join(" + ") || "Presente"}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              {tr.note ? <p className="mt-2 text-xs text-muted-foreground">{tr.note}</p> : null}
-              {tr.status === "open" ? (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {tr.fromUserId !== me.id ? (
-                    <Button size="sm" className="btn-glow" onClick={() => onAcceptTrade(tr.id)}>
-                      <MessageSquare className="size-3.5 mr-1" /> Aceitar Troca
-                    </Button>
-                  ) : null}
-                  {tr.fromUserId === me.id || me.isAdmin ? (
-                    <Button size="sm" variant="outline" onClick={() => onCancelTrade(tr.id)}>
-                      Cancelar
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+                {tr.note ? <p className="mt-2 text-xs text-muted-foreground">{tr.note}</p> : null}
+                {tr.status === "open" ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {tr.fromUserId !== me.id ? (
+                      <Button size="sm" className="btn-glow" onClick={() => onAcceptTrade(tr.id)}>
+                        <MessageSquare className="size-3.5 mr-1" /> Aceitar Troca
+                      </Button>
+                    ) : null}
+                    {tr.fromUserId === me.id || me.isAdmin ? (
+                      <Button size="sm" variant="outline" onClick={() => onCancelTrade(tr.id)}>
+                        Cancelar
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <LoadMoreBar
+            shownCount={visibleTrades.length}
+            totalCount={trades.length}
+            itemLabel="ofertas"
+            onLoadMore={() => setVisibleTradesCount((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+          />
+        </>
       )}
     </>
   );

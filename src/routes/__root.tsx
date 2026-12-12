@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
 import { syncGlobalStoreNow } from "@/integrations/supabase/mock-client";
+import { isDocumentVisible, ttlCacheInvalidate } from "@/lib/performance";
 import { Toaster } from "@/components/ui/sonner";
 import { SplashScreen } from "@/components/splash-screen";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -138,20 +139,35 @@ function RootComponent() {
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      ttlCacheInvalidate();
       void router.invalidate();
       if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
     });
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
+
+    const onLoadSw = () => {
+      if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("/sw.js").catch(() => {});
-      });
+      }
+    };
+    if ("serviceWorker" in navigator) {
+      if (document.readyState === "complete") {
+        onLoadSw();
+      } else {
+        window.addEventListener("load", onLoadSw, { once: true });
+      }
     }
 
     let active = true;
+    let lastSyncAt = 0;
     const runSync = async () => {
+      if (!active || !isDocumentVisible()) return;
+      const now = Date.now();
+      if (now - lastSyncAt < 8_000) return;
+      lastSyncAt = now;
       try {
         const res = await syncGlobalStoreNow();
         if (active && res.updated) {
+          ttlCacheInvalidate();
           void queryClient.invalidateQueries();
         }
       } catch {
@@ -161,10 +177,18 @@ function RootComponent() {
     void runSync();
     const intervalId = window.setInterval(() => {
       void runSync();
-    }, 5000);
+    }, 20_000);
+    const onVisibility = () => {
+      if (isDocumentVisible()) {
+        void runSync();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       active = false;
+      window.removeEventListener("load", onLoadSw);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(intervalId);
       data.subscription.unsubscribe();
     };

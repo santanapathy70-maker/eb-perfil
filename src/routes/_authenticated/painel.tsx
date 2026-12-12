@@ -85,6 +85,7 @@ import {
 } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
 import { ConfettiBurst } from "@/components/confetti";
+import { useVisibilityAwareNow } from "@/components/countdown-clock";
 import {
   AccountVerificationDialog,
   SwitchAccountDialog,
@@ -162,27 +163,49 @@ const HOW_TO = [
   "Use a aba IA EB para tirar dúvidas de treinamento e a aba Suporte para abrir chamados.",
 ];
 
+function DailyClaimButton({
+  lastDailyClaim,
+  dailyTotal,
+  isPending,
+  onClaim,
+}: {
+  lastDailyClaim: string | null;
+  dailyTotal: number;
+  isPending: boolean;
+  onClaim: () => void;
+}) {
+  const now = useVisibilityAwareNow(1000);
+  const daily = dailyClaim(lastDailyClaim, now);
+
+  return (
+    <Button
+      className="btn-glow h-auto min-h-12 whitespace-normal py-2.5 font-semibold"
+      disabled={!daily.available || isPending}
+      onClick={onClaim}
+    >
+      <Gift className={daily.available ? "icon-pulse" : ""} />
+      {daily.available
+        ? `Resgatar ${dailyTotal} Coins (16h)`
+        : `Próximo resgate em ${daily.formattedLeft}`}
+    </Button>
+  );
+}
+
 function PainelPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: trainings } = useSuspenseQuery(trainingsQuery);
   const toggle = useToggleAttendance(me.id);
-  const [now, setNow] = useState(() => new Date());
+  const [mountNow] = useState(() => new Date());
   const [confettiKey, setConfettiKey] = useState(0);
-
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
 
   const cdp = cdpProgress(
     me.profile.rank,
     new Date(me.profile.rank_since),
-    now,
+    mountNow,
     me.profile.cdp_cleared,
   );
   const upcoming = trainings.slice(0, 8);
-  const daily = dailyClaim(me.profile.last_daily_claim, now);
-  const vipActive = isVipActive(me.profile.extra_data, now);
+  const vipActive = isVipActive(me.profile.extra_data, mountNow);
   const dailyTotal = DAILY_COINS + (vipActive ? VIP_DAILY_BONUS : 0);
 
   const extra = parseExtraData(me.profile.extra_data);
@@ -595,16 +618,12 @@ function PainelPage() {
         style={{ "--stagger": 1 } as Record<string, number>}
         className="animate-cascade mt-4 grid gap-3 sm:grid-cols-2"
       >
-        <Button
-          className="btn-glow h-auto min-h-12 whitespace-normal py-2.5 font-semibold"
-          disabled={!daily.available || claim.isPending}
-          onClick={() => claim.mutate(undefined)}
-        >
-          <Gift className={daily.available ? "icon-pulse" : ""} />
-          {daily.available
-            ? `Resgatar ${dailyTotal} Coins (16h)`
-            : `Próximo resgate em ${daily.formattedLeft}`}
-        </Button>
+        <DailyClaimButton
+          lastDailyClaim={me.profile.last_daily_claim}
+          dailyTotal={dailyTotal}
+          isPending={claim.isPending}
+          onClaim={() => claim.mutate(undefined)}
+        />
         <Button
           variant="secondary"
           className="btn-glow h-auto min-h-12 whitespace-normal py-2.5 font-semibold"

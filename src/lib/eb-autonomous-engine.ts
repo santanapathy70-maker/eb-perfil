@@ -142,8 +142,23 @@ function computeSnapshot(): AutonomousEngineSnapshot {
   };
 }
 
-function emitSnapshot() {
-  cachedSnapshot = computeSnapshot();
+function emitSnapshot(force = false) {
+  const next = computeSnapshot();
+  const changed =
+    force ||
+    next.onlineMilitary !== cachedSnapshot.onlineMilitary ||
+    next.playingMilitary !== cachedSnapshot.playingMilitary ||
+    next.restingMilitary !== cachedSnapshot.restingMilitary ||
+    next.onlineTicketsStaff !== cachedSnapshot.onlineTicketsStaff ||
+    next.onlineStoreStaff !== cachedSnapshot.onlineStoreStaff ||
+    next.onlineGuardStaff !== cachedSnapshot.onlineGuardStaff ||
+    next.pendingProposalsCount !== cachedSnapshot.pendingProposalsCount ||
+    next.patrolLogsCount !== cachedSnapshot.patrolLogsCount ||
+    next.storeDeliveriesCount !== cachedSnapshot.storeDeliveriesCount;
+
+  cachedSnapshot = next;
+  if (!changed) return;
+
   for (const l of listeners) {
     try {
       l();
@@ -725,8 +740,11 @@ function flushReturnedMentionReplies() {
 // ====================================================================
 // CONTROLADOR CENTRAL ÚNICO (SETINTERVAL COM LIMPEZA)
 // ====================================================================
-export function runAutonomousCycleTick(): void {
+export function runAutonomousCycleTick(force = false): void {
   try {
+    if (!force && typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return;
+    }
     engineTick++;
     flushReturnedMentionReplies();
 
@@ -747,7 +765,7 @@ export function runAutonomousCycleTick(): void {
       });
     }
 
-    emitSnapshot();
+    emitSnapshot(engineTick === 1);
   } catch {
     // Recuperação silenciosa em ciclos autônomos
   }
@@ -758,8 +776,8 @@ export function startEbAutonomousEngine(intervalMs = 20_000): () => void {
   if (centralInterval) {
     return stopEbAutonomousEngine;
   }
-  runAutonomousCycleTick();
-  centralInterval = setInterval(runAutonomousCycleTick, intervalMs);
+  runAutonomousCycleTick(true);
+  centralInterval = setInterval(() => runAutonomousCycleTick(false), intervalMs);
   return stopEbAutonomousEngine;
 }
 

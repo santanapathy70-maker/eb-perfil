@@ -606,19 +606,19 @@
   }
 }
 
-/* Entrada em cascata para cartões e listas */
+/* Entrada em cascata leve para cartões e listas */
 .animate-cascade {
-  animation: cascade-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(var(--stagger, 0) * 55ms);
+  animation: cascade-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: min(calc(var(--stagger, 0) * 30ms), 180ms);
 }
 @keyframes cascade-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.985);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -2108,6 +2108,53 @@
   .nick-palette-gradient,
   .nick-palette-pulse,
   .nick-creator-wave-text {
+    animation: none;
+  }
+}
+
+/* Otimizações ultra leves para 60 FPS no celular */
+.perf-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
+@media (max-width: 768px) {
+  .animate-fade-in,
+  .animate-cascade {
+    animation: none;
+  }
+
+  .sandevistan-ghost-1,
+  .sandevistan-ghost-2,
+  .sandevistan-ghost-3,
+  .sandevistan-ghost-4 {
+    filter: none;
+    box-shadow: none;
+  }
+
+  .studio-fx-outward,
+  .nick-effect-dourado,
+  .nick-effect-fogo,
+  .nick-effect-rgb,
+  .nick-effect-roxo-cosmico,
+  .nick-creator-wave-text,
+  .studio-nick-gold,
+  .studio-nick-prismatic,
+  .avatar-frame-creator-prismatico-ring-outer {
+    filter: none;
+  }
+
+  .tag-glow,
+  .studio-tag-anim,
+  .studio-badge-anim,
+  .avatar-frame-creator-prismatico {
+    box-shadow: none;
+  }
+
+  .profile-banner-base::after,
+  .badge-shimmer::after,
+  .banner-particle-dot,
+  .supreme-rays {
     animation: none;
   }
 }

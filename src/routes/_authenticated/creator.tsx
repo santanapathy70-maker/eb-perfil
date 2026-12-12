@@ -97,7 +97,9 @@ import {
   type StudioItemKind,
   type StudioNickTextStyle,
 } from "@/lib/studio";
+import { DEFAULT_LIST_PAGE_SIZE, useDebouncedValue } from "@/lib/performance";
 import { useAction } from "@/hooks/use-action";
+import { LoadMoreBar } from "@/components/load-more-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -204,6 +206,8 @@ function CreatorPanelPage() {
 
   // State: Slot Inspector & Mass Edit
   const [slotInspectNick, setSlotInspectNick] = useState("");
+  const debouncedSlotInspectNick = useDebouncedValue(slotInspectNick, 200);
+  const [studioItemsLimit, setStudioItemsLimit] = useState(DEFAULT_LIST_PAGE_SIZE);
   const [massFilterType, setMassFilterType] = useState<"all" | "division" | "rank">("all");
   const [massFilterValue, setMassFilterValue] = useState("");
   const [massSlotNum, setMassSlotNum] = useState(1);
@@ -1924,7 +1928,7 @@ function CreatorPanelPage() {
                 {studioItems.length + activeLimitedBuiltins.length})
               </p>
               <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                {studioItems.map((st) => (
+                {studioItems.slice(0, studioItemsLimit).map((st) => (
                   <div
                     key={st.id}
                     className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3 text-xs"
@@ -1948,6 +1952,13 @@ function CreatorPanelPage() {
                     </Button>
                   </div>
                 ))}
+                <LoadMoreBar
+                  shownCount={Math.min(studioItemsLimit, studioItems.length)}
+                  totalCount={studioItems.length}
+                  step={DEFAULT_LIST_PAGE_SIZE}
+                  onLoadMore={() => setStudioItemsLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+                  itemLabel="itens do estúdio"
+                />
                 {activeLimitedBuiltins.map((lim) => (
                   <div
                     key={lim.id}
@@ -1992,11 +2003,13 @@ function CreatorPanelPage() {
                   onChange={(e) => setSlotInspectNick(e.target.value)}
                 />
               </div>
-              {slotInspectNick && (
+              {debouncedSlotInspectNick.trim() && (
                 <div className="space-y-2 pt-2">
                   {profiles
                     .filter((p: Record<string, unknown>) =>
-                      (p.nick as string).toLowerCase().includes(slotInspectNick.toLowerCase()),
+                      (p.nick as string)
+                        .toLowerCase()
+                        .includes(debouncedSlotInspectNick.trim().toLowerCase()),
                     )
                     .slice(0, 3)
                     .map((p: Record<string, unknown>) => (

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ArrowRight,
   CalendarCheck2,
@@ -24,6 +24,7 @@ import { meQuery, rpcCall } from "@/lib/queries";
 import { pushLiveNotification } from "@/lib/notifications";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
+import { LiveCountdownText } from "@/components/countdown-clock";
 import { RouteError, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -192,16 +193,8 @@ function MissionCard({
 
 function MissoesPage() {
   const { data: me } = useSuspenseQuery(meQuery);
-  const [now, setNow] = useState(() => new Date());
+  const [todayKey] = useState(() => getUtcDateKey());
   const [claimingId, setClaimingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const todayKey = getUtcDateKey(now);
-  const resetInfo = getNextDailyResetInfo(now);
 
   const missions = evaluateMissions({
     roblox_id: me.profile.roblox_id,
@@ -300,7 +293,7 @@ function MissoesPage() {
             <Clock className="size-3.5 text-primary" /> Renovação Diária (24h)
           </p>
           <p className="mt-0.5 font-display text-xl font-bold tabular-nums text-primary">
-            {resetInfo.formatted}
+            <LiveCountdownText render={(now) => getNextDailyResetInfo(now).formatted} />
           </p>
         </div>
       </section>
@@ -347,7 +340,8 @@ function MissoesPage() {
             <Flame className="size-5 text-primary" /> Missões Diárias (24h)
           </h2>
           <span className="text-xs tabular-nums text-muted-foreground">
-            Ciclo {todayKey} · Renova em {resetInfo.formatted}
+            Ciclo {todayKey} · Renova em{" "}
+            <LiveCountdownText render={(now) => getNextDailyResetInfo(now).formatted} />
           </span>
         </div>
         <ul className="grid gap-3 md:grid-cols-2">

@@ -45,6 +45,8 @@ import {
 import { syncRobloxMapEvent } from "@/lib/roblox.functions";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
+import { LoadMoreBar } from "@/components/load-more-bar";
+import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/performance";
 import { ConfettiBurst } from "@/components/confetti";
 import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
@@ -95,6 +97,7 @@ function UpdatesPage() {
 
   const [creating, setCreating] = useState(false);
   const [burst, setBurst] = useState(false);
+  const [visibleUpdatesCount, setVisibleUpdatesCount] = useState(DEFAULT_LIST_PAGE_SIZE);
   const autoSyncStarted = useRef(false);
   const canPost = canPostAvisos({ isAdmin: me.isAdmin, robloxId: me.profile.roblox_id });
   const theme = MAP_EVENT_THEMES[mapEvent.themeKey] ?? MAP_EVENT_THEMES.nova_temporada;
@@ -199,6 +202,7 @@ function UpdatesPage() {
 
   // Updates ficam 100% separados da aba Treinos & TAF.
   const updates = avisos.filter((a) => a.categoria === "updates");
+  const shownUpdates = updates.slice(0, visibleUpdatesCount);
 
   return (
     <>
@@ -300,7 +304,7 @@ function UpdatesPage() {
             {eventMissions.map((m) => (
               <div
                 key={m.id}
-                className="flex flex-col justify-between gap-2.5 rounded-xl border border-white/15 bg-background/85 p-3.5 backdrop-blur-sm"
+                className="flex flex-col justify-between gap-2.5 rounded-xl border border-white/15 bg-background/95 p-3.5"
               >
                 <div className="space-y-1">
                   <div className="flex items-start justify-between gap-2">
@@ -366,55 +370,66 @@ function UpdatesPage() {
         <NewUpdateForm authorNick={me.profile.nick} onDone={() => setCreating(false)} />
       ) : null}
 
-      {updates.length === 0 ? (
+      {shownUpdates.length === 0 ? (
         <div className="mt-4">
           <EmptyState>Nenhum update publicado ainda.</EmptyState>
         </div>
       ) : (
-        <ul className="mt-4 space-y-3 animate-cascade">
-          {updates.map((a) => {
-            const photo = avisoPhoto(a.dados);
-            return (
-              <li key={a.id} className="rounded-xl border border-border bg-card p-4">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                  <h2 className="font-display text-xl font-bold leading-tight tracking-wide break-words">
-                    {a.titulo}
-                  </h2>
-                  {canPost ? (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="-mt-1 -mr-2"
-                      aria-label={`Excluir o update ${a.titulo}`}
-                      disabled={remove.isPending}
-                      onClick={() => {
-                        if (window.confirm(`Excluir o update "${a.titulo}"?`)) remove.mutate(a.id);
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
+        <>
+          <ul className="mt-4 space-y-3">
+            {shownUpdates.map((a) => {
+              const photo = avisoPhoto(a.dados);
+              return (
+                <li key={a.id} className="rounded-xl border border-border bg-card p-4">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                    <h2 className="font-display text-xl font-bold leading-tight tracking-wide break-words">
+                      {a.titulo}
+                    </h2>
+                    {canPost ? (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="-mt-1 -mr-2"
+                        aria-label={`Excluir o update ${a.titulo}`}
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          if (window.confirm(`Excluir o update "${a.titulo}"?`))
+                            remove.mutate(a.id);
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    ) : null}
+                  </div>
+                  {photo ? (
+                    <img
+                      src={photo}
+                      alt={`Imagem do update ${a.titulo}`}
+                      loading="lazy"
+                      decoding="async"
+                      className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
+                    />
                   ) : null}
-                </div>
-                {photo ? (
-                  <img
-                    src={photo}
-                    alt={`Imagem do update ${a.titulo}`}
-                    loading="lazy"
-                    decoding="async"
-                    className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
-                  />
-                ) : null}
-                <p className="mt-2.5 text-sm whitespace-pre-wrap break-words">{a.mensagem}</p>
-                <p className="mt-3 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                  <span>
-                    {formatDateTime(a.criado_em)} · por @{a.autor_nick}
-                  </span>
-                  {isCreatorIdentity(null, a.autor_nick) ? <CreatorVerifiedBadge compact /> : null}
-                </p>
-              </li>
-            );
-          })}
-        </ul>
+                  <p className="mt-2.5 text-sm whitespace-pre-wrap break-words">{a.mensagem}</p>
+                  <p className="mt-3 flex items-center gap-1 truncate text-xs text-muted-foreground">
+                    <span>
+                      {formatDateTime(a.criado_em)} · por @{a.autor_nick}
+                    </span>
+                    {isCreatorIdentity(null, a.autor_nick) ? (
+                      <CreatorVerifiedBadge compact />
+                    ) : null}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+          <LoadMoreBar
+            shownCount={shownUpdates.length}
+            totalCount={updates.length}
+            itemLabel="updates"
+            onLoadMore={() => setVisibleUpdatesCount((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+          />
+        </>
       )}
     </>
   );
