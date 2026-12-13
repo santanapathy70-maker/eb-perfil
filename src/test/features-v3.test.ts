@@ -157,7 +157,9 @@ describe("v3: Estoque Ilimitado BigInt, Sandevistan, Contas Verificadas, ExclusÃ
       .from("avisos_eb")
       .select("titulo")
       .eq("tipo", "deleted_shop_item");
-    const ids = (deletedRows.data ?? []).map((r) => (r as { titulo: string }).titulo);
+    const ids = ((deletedRows.data ?? []) as Array<Record<string, unknown>>).map((r) =>
+      String(r["titulo"] ?? ""),
+    );
     expect(ids).toContain("lim_banner_soberano_item");
   });
 

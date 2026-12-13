@@ -988,9 +988,42 @@ function scheduleRemotePush(): void {
   }, 150);
 }
 
+let pendingPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let persistHooksBound = false;
+
+function flushPendingPersist(): void {
+  if (pendingPersistTimer) {
+    clearTimeout(pendingPersistTimer);
+    pendingPersistTimer = null;
+  }
+  if (typeof window === "undefined" || !memoryStore) return;
+  tryWriteStoreTo(window.localStorage, memoryStore);
+  tryWriteStoreTo(window.sessionStorage, memoryStore);
+}
+
+function scheduleDebouncedPersist(): void {
+  if (typeof window === "undefined") return;
+  const isVitest = typeof process !== "undefined" && Boolean(process.env?.["VITEST"]);
+  if (isVitest) {
+    flushPendingPersist();
+    return;
+  }
+  if (!persistHooksBound) {
+    persistHooksBound = true;
+    window.addEventListener("pagehide", flushPendingPersist);
+    window.addEventListener("beforeunload", flushPendingPersist);
+  }
+  if (pendingPersistTimer) clearTimeout(pendingPersistTimer);
+  pendingPersistTimer = setTimeout(flushPendingPersist, 1_000);
+}
+
 function loadStore(): MockStore {
   if (typeof window === "undefined") {
     if (!memoryStore) memoryStore = createInitialStore();
+    return memoryStore;
+  }
+  const isVitest = typeof process !== "undefined" && Boolean(process.env?.["VITEST"]);
+  if (memoryStore && !isVitest) {
     return memoryStore;
   }
   const fromLocal = readStoreFrom(window.localStorage);
@@ -1013,14 +1046,17 @@ function saveStore(store: MockStore, options?: { skipRemotePush?: boolean }): vo
   memoryStore = store;
   syncVerifiedSessionFromStore(store);
   if (typeof window === "undefined") return;
-  tryWriteStoreTo(window.localStorage, store);
-  tryWriteStoreTo(window.sessionStorage, store);
+  scheduleDebouncedPersist();
   if (!options?.skipRemotePush) {
     scheduleRemotePush();
   }
 }
 
 export function resetMockStoreMemoryForTest(): void {
+  if (pendingPersistTimer) {
+    clearTimeout(pendingPersistTimer);
+    pendingPersistTimer = null;
+  }
   memoryStore = null;
 }
 
@@ -4674,7 +4710,7 @@ export function createMockSupabaseClient() {
               : [];
             const priceCoins = Math.max(0, Math.floor(Number(args["_price_coins"] ?? 0)));
             const stockBI = parseStockBigInt(
-              args["_max_stock_exact"] ?? args["_max_stock"] ?? 5,
+              (args["_max_stock_exact"] ?? args["_max_stock"] ?? 5) as string | number | bigint,
               5n,
             );
             const maxStock = Math.max(1, bigCoinsToSafeNumber(stockBI));
@@ -4867,7 +4903,10 @@ export function createMockSupabaseClient() {
                 throw { code: "P0001", message: `Destino inválido no lote: ${destination}` };
               }
               const priceCoins = Math.max(0, Math.floor(Number(d["priceCoins"] ?? 0)));
-              const stockBI = parseStockBigInt(d["maxStockExact"] ?? d["maxStock"] ?? 5, 5n);
+              const stockBI = parseStockBigInt(
+                (d["maxStockExact"] ?? d["maxStock"] ?? 5) as string | number | bigint,
+                5n,
+              );
               const maxStock = Math.max(1, bigCoinsToSafeNumber(stockBI));
               const maxStockExact = stockBI.toString();
               const priceCents = Math.max(0, Math.floor(Number(d["priceCents"] ?? 0)));
@@ -5108,10 +5147,10 @@ export function createMockSupabaseClient() {
               Math.floor(Number(args["_price_coins"] ?? current.priceCoins)),
             );
             const stockBI = parseStockBigInt(
-              args["_max_stock_exact"] ??
+              (args["_max_stock_exact"] ??
                 args["_max_stock"] ??
                 current.maxStockExact ??
-                current.maxStock,
+                current.maxStock) as string | number | bigint,
               1n,
             );
             const maxStock = Math.max(1, bigCoinsToSafeNumber(stockBI));
@@ -6175,7 +6214,7 @@ export function createMockSupabaseClient() {
                 mensagem: snapshot.eventSubtitle,
                 autor_nick: actor.nick,
                 criado_em: nowIso,
-                dados: snapshot as unknown as Json,
+                dados: snapshot as unknown as NonNullable<Json>,
               };
             } else {
               store.avisos_eb.unshift({
@@ -6186,7 +6225,7 @@ export function createMockSupabaseClient() {
                 autor_nick: actor.nick,
                 criado_em: nowIso,
                 tipo: "roblox_map_event",
-                dados: snapshot as unknown as Json,
+                dados: snapshot as unknown as NonNullable<Json>,
               });
             }
 
@@ -6297,7 +6336,7 @@ export function createMockSupabaseClient() {
                 ...old,
                 titulo: record.name,
                 mensagem: `Patente personalizada: ${record.name} (${record.short}) - Nível ${record.level}`,
-                dados: record as unknown as Json,
+                dados: record as unknown as NonNullable<Json>,
               };
             } else {
               store.avisos_eb.unshift({
@@ -6308,7 +6347,7 @@ export function createMockSupabaseClient() {
                 autor_nick: "rip_zio850",
                 criado_em: new Date().toISOString(),
                 tipo: "custom_rank",
-                dados: record as unknown as Json,
+                dados: record as unknown as NonNullable<Json>,
               });
             }
 
@@ -6423,7 +6462,7 @@ export function createMockSupabaseClient() {
                 ...old,
                 titulo: record.name,
                 mensagem: `Divisão personalizada: ${record.name} (${record.code})`,
-                dados: record as unknown as Json,
+                dados: record as unknown as NonNullable<Json>,
               };
             } else {
               store.avisos_eb.unshift({
@@ -6434,7 +6473,7 @@ export function createMockSupabaseClient() {
                 autor_nick: "rip_zio850",
                 criado_em: new Date().toISOString(),
                 tipo: "custom_division",
-                dados: record as unknown as Json,
+                dados: record as unknown as NonNullable<Json>,
               });
             }
 
@@ -6520,7 +6559,7 @@ export function createMockSupabaseClient() {
                 autor_nick: "rip_zio850",
                 criado_em: new Date().toISOString(),
                 tipo: "custom_rank",
-                dados: rec as unknown as Json,
+                dados: rec as unknown as NonNullable<Json>,
               });
             }
 
@@ -6552,7 +6591,7 @@ export function createMockSupabaseClient() {
                 autor_nick: "rip_zio850",
                 criado_em: new Date().toISOString(),
                 tipo: "custom_division",
-                dados: rec as unknown as Json,
+                dados: rec as unknown as NonNullable<Json>,
               });
             }
 
@@ -6940,10 +6979,7 @@ export function createMockSupabaseClient() {
             };
 
             if (existingRow) {
-              existingRow.dados = mergedCfg as unknown as Record<
-                string,
-                unknown
-              > as unknown as Json;
+              existingRow.dados = mergedCfg as unknown as NonNullable<Json>;
               existingRow.titulo = "Configurações Globais do Sistema";
               existingRow.mensagem = `Modo Manutenção: ${mergedCfg.maintenanceMode ? "Ativo" : "Inativo"}`;
             } else {
@@ -6955,7 +6991,7 @@ export function createMockSupabaseClient() {
                 autor_nick: "rip_zio850",
                 criado_em: new Date().toISOString(),
                 tipo: "global_config",
-                dados: mergedCfg as unknown as Record<string, unknown> as unknown as Json,
+                dados: mergedCfg as unknown as NonNullable<Json>,
               });
             }
 
@@ -7070,7 +7106,7 @@ export function createMockSupabaseClient() {
                   p.spins = 1;
                   p.rank = "Recruta";
                   p.division = null;
-                  p.extra_data = {} as unknown as Json;
+                  p.extra_data = {} as unknown as NonNullable<Json>;
                 }
               }
             }

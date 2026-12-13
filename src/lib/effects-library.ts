@@ -19,17 +19,17 @@ export interface SavedEffectPreset {
   name: string;
   description: string;
   prompt: string;
-  category?: SavedEffectCategory;
-  targetKind?: StudioItemKind;
+  category?: SavedEffectCategory | undefined;
+  targetKind?: StudioItemKind | undefined;
   autoAnimations: StudioAutoAnimEffect[];
   internalEffect: StudioInternalEffectId;
   effectConfig: StudioEffectConfig;
-  innerColor?: StudioColorId;
-  borderColor?: StudioColorId;
-  nickTextStyle?: StudioNickTextStyle;
-  internalIcon?: StudioInternalIconId;
+  innerColor?: StudioColorId | undefined;
+  borderColor?: StudioColorId | undefined;
+  nickTextStyle?: StudioNickTextStyle | undefined;
+  internalIcon?: StudioInternalIconId | undefined;
   createdAt: string;
-  isBuiltin?: boolean;
+  isBuiltin?: boolean | undefined;
 }
 
 const EFFECTS_LIBRARY_STORAGE_KEY = "eb_saved_effects_library_v2";

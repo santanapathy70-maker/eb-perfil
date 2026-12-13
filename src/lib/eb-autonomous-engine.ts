@@ -72,11 +72,11 @@ export type TeamProposal = {
   proposedByNick: string;
   proposedByRole: string;
   title: string;
-  code?: string;
-  coinsAmount?: number; // Estritamente 300..400
-  maxUses?: number;
-  discountTarget?: "coin_discount" | "vip_discount" | "both";
-  discountPct?: number; // Estritamente 10..25
+  code?: string | undefined;
+  coinsAmount?: number | undefined; // Estritamente 300..400
+  maxUses?: number | undefined;
+  discountTarget?: "coin_discount" | "vip_discount" | "both" | undefined;
+  discountPct?: number | undefined; // Estritamente 10..25
   rationale: string;
   status: TeamProposalStatus;
   reviewedByNick: string | null;
@@ -109,7 +109,9 @@ export type AutonomousEngineSnapshot = {
 };
 
 const listeners = new Set<() => void>();
-let centralInterval: ReturnType<typeof setInterval> | null = null;
+let deferredStartTimer: ReturnType<typeof setTimeout> | null = null;
+let visibilityBound = false;
+let lastCycleAt = 0;
 let engineTick = 0;
 
 let cachedSnapshot: AutonomousEngineSnapshot = {
@@ -481,13 +483,13 @@ function saveTeamProposals(items: TeamProposal[]) {
 
 export function createTeamProposal(input: {
   kind: TeamProposalKind;
-  code?: string;
-  coinsAmount?: number;
-  maxUses?: number;
-  discountTarget?: "coin_discount" | "vip_discount" | "both";
-  discountPct?: number;
-  rationale?: string;
-  proposer?: SimulatedMemberRecord;
+  code?: string | undefined;
+  coinsAmount?: number | undefined;
+  maxUses?: number | undefined;
+  discountTarget?: "coin_discount" | "vip_discount" | "both" | undefined;
+  discountPct?: number | undefined;
+  rationale?: string | undefined;
+  proposer?: SimulatedMemberRecord | undefined;
 }): TeamProposal {
   const proposer =
     input.proposer ??
@@ -771,19 +773,38 @@ export function runAutonomousCycleTick(force = false): void {
   }
 }
 
-export function startEbAutonomousEngine(intervalMs = 20_000): () => void {
+function onEngineVisibility() {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+  const now = Date.now();
+  if (now - lastCycleAt < 20_000) return;
+  lastCycleAt = now;
+  runAutonomousCycleTick(false);
+}
+
+export function startEbAutonomousEngine(_intervalMs = 20_000): () => void {
   if (typeof window === "undefined") return () => {};
-  if (centralInterval) {
+  if (deferredStartTimer || visibilityBound) {
     return stopEbAutonomousEngine;
   }
-  runAutonomousCycleTick(true);
-  centralInterval = setInterval(() => runAutonomousCycleTick(false), intervalMs);
+  deferredStartTimer = setTimeout(() => {
+    deferredStartTimer = null;
+    lastCycleAt = Date.now();
+    runAutonomousCycleTick(true);
+  }, 1_500);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onEngineVisibility);
+    visibilityBound = true;
+  }
   return stopEbAutonomousEngine;
 }
 
 export function stopEbAutonomousEngine(): void {
-  if (centralInterval) {
-    clearInterval(centralInterval);
-    centralInterval = null;
+  if (deferredStartTimer) {
+    clearTimeout(deferredStartTimer);
+    deferredStartTimer = null;
+  }
+  if (visibilityBound && typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", onEngineVisibility);
+    visibilityBound = false;
   }
 }

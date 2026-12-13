@@ -93,7 +93,7 @@ describe("Pacote 6.000 Contas + 30 Equipe EB + Cérebro Autônomo + Blindagem", 
   }, 15000);
 
   it("mantém o balanceador entre 400 e 1.200 online e turnos exatos nos 3 setores", () => {
-    const summary = getOnlineSimulatedSummary({ enabled: true });
+    const summary = getOnlineSimulatedSummary();
     expect(summary.totalMilitary).toBe(6000);
     expect(summary.onlineMilitary).toBeGreaterThanOrEqual(MIN_ONLINE_MILITARY);
     expect(summary.onlineMilitary).toBeLessThanOrEqual(MAX_ONLINE_MILITARY);

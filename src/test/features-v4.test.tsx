@@ -89,7 +89,7 @@ describe("v4: Eventos do Mapa Roblox, 200 Contas Online, Galeria GIF/Shorts, Sel
     expect(new Set(members.slice(0, 50).map((m) => m.avatarDataUrl)).size).toBe(50);
 
     // Patentes estritamente entre Recruta e Major
-    const allowedRankSet = new Set(SIMULATED_ALLOWED_RANKS);
+    const allowedRankSet = new Set<string>(SIMULATED_ALLOWED_RANKS);
     let marechalCount = 0;
     const forbiddenDivisions = new Set([
       ...RARE_DIVISION_CODES,

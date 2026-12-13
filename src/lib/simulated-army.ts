@@ -1040,12 +1040,12 @@ function applyOnlinePopulationBalance(
 }
 
 function buildArmyAndTeamSnapshot(options?: {
-  enabled?: boolean;
-  dateKey?: string;
-  activeEventTheme?: string | null;
-  now?: Date;
-  excludeAvatarUrls?: Iterable<string>;
-  excludeNicks?: Iterable<string>;
+  enabled?: boolean | undefined;
+  dateKey?: string | undefined;
+  activeEventTheme?: string | null | undefined;
+  now?: Date | undefined;
+  excludeAvatarUrls?: Iterable<string> | undefined;
+  excludeNicks?: Iterable<string> | undefined;
 }): { army: SimulatedMemberRecord[]; team: SimulatedMemberRecord[] } {
   if (options?.enabled === false) return { army: [], team: [] };
   const now = options?.now ?? new Date();
@@ -1229,36 +1229,36 @@ function buildArmyAndTeamSnapshot(options?: {
 }
 
 export function getSimulatedArmySnapshot(options?: {
-  enabled?: boolean;
-  dateKey?: string;
-  activeEventTheme?: string | null;
-  now?: Date;
-  excludeAvatarUrls?: Iterable<string>;
-  excludeNicks?: Iterable<string>;
+  enabled?: boolean | undefined;
+  dateKey?: string | undefined;
+  activeEventTheme?: string | null | undefined;
+  now?: Date | undefined;
+  excludeAvatarUrls?: Iterable<string> | undefined;
+  excludeNicks?: Iterable<string> | undefined;
 }): SimulatedMemberRecord[] {
   return buildArmyAndTeamSnapshot(options).army;
 }
 
 export function getTeamAccountsSnapshot(options?: {
-  enabled?: boolean;
-  dateKey?: string;
-  activeEventTheme?: string | null;
-  now?: Date;
+  enabled?: boolean | undefined;
+  dateKey?: string | undefined;
+  activeEventTheme?: string | null | undefined;
+  now?: Date | undefined;
 }): SimulatedMemberRecord[] {
   return buildArmyAndTeamSnapshot(options).team;
 }
 
 export function getAllSimulatedAndTeamSnapshot(options?: {
-  enabled?: boolean;
-  dateKey?: string;
-  activeEventTheme?: string | null;
-  now?: Date;
+  enabled?: boolean | undefined;
+  dateKey?: string | undefined;
+  activeEventTheme?: string | null | undefined;
+  now?: Date | undefined;
 }): SimulatedMemberRecord[] {
   const { army, team } = buildArmyAndTeamSnapshot(options);
   return [...team, ...army];
 }
 
-export function getOnlineSimulatedSummary(options?: { now?: Date }): {
+export function getOnlineSimulatedSummary(options?: { now?: Date | undefined }): {
   totalMilitary: number;
   onlineMilitary: number;
   playingMilitary: number;

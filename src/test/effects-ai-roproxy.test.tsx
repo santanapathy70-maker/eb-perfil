@@ -95,11 +95,13 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
             robloxId={1001}
             uniqueSeed={1}
             avatarDataUrl="https://cdn.example.com/broken-1.png"
+            frame={null}
           />
           <MemberAvatar
             robloxId={1002}
             uniqueSeed={2}
             avatarDataUrl="https://cdn.example.com/broken-2.png"
+            frame={null}
           />
         </div>
       </QueryClientProvider>,
@@ -506,9 +508,9 @@ describe("RoProxy Avatares 3D Únicos, IA de Efeitos & Camadas (Sandevistan + Ba
     const { container } = render(
       <QueryClientProvider client={qc}>
         <div>
-          <MemberAvatar robloxId={3001} uniqueSeed={1} avatarDataUrl={sharedUrl} />
-          <MemberAvatar robloxId={3002} uniqueSeed={2} avatarDataUrl={sharedUrl} />
-          <MemberAvatar robloxId={3003} uniqueSeed={3} avatarDataUrl={bannedSvg} />
+          <MemberAvatar robloxId={3001} uniqueSeed={1} avatarDataUrl={sharedUrl} frame={null} />
+          <MemberAvatar robloxId={3002} uniqueSeed={2} avatarDataUrl={sharedUrl} frame={null} />
+          <MemberAvatar robloxId={3003} uniqueSeed={3} avatarDataUrl={bannedSvg} frame={null} />
         </div>
       </QueryClientProvider>,
     );

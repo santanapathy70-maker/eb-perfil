@@ -162,7 +162,7 @@ function RootComponent() {
     const runSync = async () => {
       if (!active || !isDocumentVisible()) return;
       const now = Date.now();
-      if (now - lastSyncAt < 8_000) return;
+      if (now - lastSyncAt < 30_000) return;
       lastSyncAt = now;
       try {
         const res = await syncGlobalStoreNow();
@@ -174,10 +174,9 @@ function RootComponent() {
         // Ignore transient sync error.
       }
     };
-    void runSync();
-    const intervalId = window.setInterval(() => {
+    const initialTimer = window.setTimeout(() => {
       void runSync();
-    }, 20_000);
+    }, 1_500);
     const onVisibility = () => {
       if (isDocumentVisible()) {
         void runSync();
@@ -189,7 +188,7 @@ function RootComponent() {
       active = false;
       window.removeEventListener("load", onLoadSw);
       document.removeEventListener("visibilitychange", onVisibility);
-      window.clearInterval(intervalId);
+      window.clearTimeout(initialTimer);
       data.subscription.unsubscribe();
     };
   }, [router, queryClient]);

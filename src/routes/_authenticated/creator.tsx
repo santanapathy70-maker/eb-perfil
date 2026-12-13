@@ -33,6 +33,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+type CreatorRpcFn = (
+  fn: string,
+  args?: Record<string, unknown>,
+) => Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
 import { generateCreatorStructure, generateUniversalPackage } from "@/lib/ai.functions";
 import { syncRobloxMapEvent } from "@/lib/roblox.functions";
 import {
@@ -221,19 +225,22 @@ function CreatorPanelPage() {
   // Actions
   const manageCoinsAction = useAction(
     async () => {
-      const { data, error } = await supabase.rpc("creator_manage_coins", {
-        _target_id: selectedProfileId || null,
-        _target_nick: !selectedProfileId ? targetQuery : null,
-        _mode: coinMode,
-        _amount: coinAmountInput,
-      });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "creator_manage_coins",
+        {
+          _target_id: selectedProfileId || null,
+          _target_nick: !selectedProfileId ? targetQuery : null,
+          _mode: coinMode,
+          _amount: coinAmountInput,
+        },
+      );
       if (error) throw actionError(error, "Falha na gestão de moedas.");
-      return data;
+      return (data ?? {}) as Record<string, unknown>;
     },
     {
       refresh: ["me", "creator-command", "militares"],
       success: (res: Record<string, unknown>) =>
-        `Sucesso! Saldo de ${res?.targetNick as string}: ${res?.newBalanceFormatted as string}`,
+        `Sucesso! Saldo de ${String(res?.["targetNick"] ?? "")}: ${String(res?.["newBalanceFormatted"] ?? "")}`,
     },
   );
 
@@ -268,10 +275,13 @@ function CreatorPanelPage() {
       ranks: Array<Record<string, unknown>>;
       divisions: Array<Record<string, unknown>>;
     }) => {
-      const { data, error } = await supabase.rpc("creator_apply_ai_structure", {
-        _ranks: struct.ranks,
-        _divisions: struct.divisions,
-      });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "creator_apply_ai_structure",
+        {
+          _ranks: struct.ranks,
+          _divisions: struct.divisions,
+        },
+      );
       if (error) throw actionError(error, "Falha ao aplicar estrutura no banco global.");
       return data;
     },
@@ -280,7 +290,9 @@ function CreatorPanelPage() {
 
   const deleteRankAction = useAction(
     async (idOrName: string) => {
-      const { error } = await supabase.rpc("creator_delete_rank", { _id_or_name: idOrName });
+      const { error } = await (supabase.rpc as unknown as CreatorRpcFn)("creator_delete_rank", {
+        _id_or_name: idOrName,
+      });
       if (error) throw actionError(error, "Falha ao excluir patente.");
     },
     {
@@ -291,7 +303,9 @@ function CreatorPanelPage() {
 
   const deleteDivisionAction = useAction(
     async (idOrCode: string) => {
-      const { error } = await supabase.rpc("creator_delete_division", { _id_or_code: idOrCode });
+      const { error } = await (supabase.rpc as unknown as CreatorRpcFn)("creator_delete_division", {
+        _id_or_code: idOrCode,
+      });
       if (error) throw actionError(error, "Falha ao excluir divisão.");
     },
     {
@@ -363,7 +377,7 @@ function CreatorPanelPage() {
           themeLabel: res.themeLabel,
           summary: res.summary,
           modelUsed: res.modelUsed,
-          searchSources: res.searchSources ?? [],
+          searchSources: (res.searchSources ?? []) as Array<{ title?: string; uri?: string }>,
           drafts,
         };
       } catch {
@@ -385,6 +399,7 @@ function CreatorPanelPage() {
       }
     },
     {
+      refresh: [],
       success: (res) => {
         setPublishedBannerMsg(null);
         setUniversalPreview(res);
@@ -402,7 +417,10 @@ function CreatorPanelPage() {
   const publishUniversalBatchAction = useAction(
     async (drafts: StudioDraftPayload[]) => {
       if (drafts.length === 0) throw new Error("Nenhum item na prévia para publicar.");
-      const { data, error } = await supabase.rpc("studio_create_batch", { _drafts: drafts });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "studio_create_batch",
+        { _drafts: drafts },
+      );
       if (error) throw actionError(error, "Falha ao publicar pacote na loja.");
       return data as { publishedCount?: number };
     },
@@ -446,7 +464,10 @@ function CreatorPanelPage() {
         priceCents: item.priceCents,
         paymentUrl: item.paymentUrl ?? null,
       };
-      const { data, error } = await supabase.rpc("studio_create_batch", { _drafts: [draft] });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "studio_create_batch",
+        { _drafts: [draft] },
+      );
       if (error) throw actionError(error, "Falha ao publicar item na loja.");
       return data as { publishedCount?: number };
     },
@@ -463,9 +484,12 @@ function CreatorPanelPage() {
 
   const deleteThemePackageAction = useAction(
     async (themeName: string) => {
-      const { data, error } = await supabase.rpc("studio_delete_batch", {
-        _theme_name: themeName,
-      });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "studio_delete_batch",
+        {
+          _theme_name: themeName,
+        },
+      );
       if (error) throw actionError(error, "Não foi possível excluir o pacote inteiro.");
       return data as { deletedCount?: number };
     },
@@ -477,7 +501,10 @@ function CreatorPanelPage() {
 
   const deleteShopItemAction = useAction(
     async (itemId: string) => {
-      const { error } = await supabase.rpc("creator_delete_shop_item", { _id: itemId });
+      const { error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "creator_delete_shop_item",
+        { _id: itemId },
+      );
       if (error) throw actionError(error, "Não foi possível excluir o item da loja.");
     },
     {
@@ -488,28 +515,34 @@ function CreatorPanelPage() {
 
   const massUpdateSlotsAction = useAction(
     async () => {
-      const { data, error } = await supabase.rpc("creator_mass_update_slots", {
-        _filter_type: massFilterType,
-        _filter_value: massFilterValue,
-        _slot_num: massSlotNum,
-        _banner: massBanner || null,
-        _tag: massTag || null,
-      });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "creator_mass_update_slots",
+        {
+          _filter_type: massFilterType,
+          _filter_value: massFilterValue,
+          _slot_num: massSlotNum,
+          _banner: massBanner || null,
+          _tag: massTag || null,
+        },
+      );
       if (error) throw actionError(error, "Falha na aplicação em massa.");
-      return data;
+      return (data ?? {}) as Record<string, unknown>;
     },
     {
       refresh: ["creator-command", "militares"],
       success: (res: Record<string, unknown>) =>
-        `${res?.updatedCount as number} militares atualizados com sucesso!`,
+        `${Number(res?.["updatedCount"] ?? 0)} militares atualizados com sucesso!`,
     },
   );
 
   const saveGlobalConfigAction = useAction(
     async (cfg: Record<string, unknown>) => {
-      const { data, error } = await supabase.rpc("creator_save_global_config", {
-        _config: cfg,
-      });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "creator_save_global_config",
+        {
+          _config: cfg,
+        },
+      );
       if (error) throw actionError(error, "Falha ao salvar configurações globais.");
       return data;
     },
@@ -608,7 +641,10 @@ function CreatorPanelPage() {
 
   const runAutopilotAction = useAction(
     async () => {
-      const { data, error } = await supabase.rpc("creator_run_autopilot_cycle", {});
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "creator_run_autopilot_cycle",
+        {},
+      );
       if (error) throw actionError(error, "Falha ao executar ciclo do piloto automático.");
       return data;
     },
@@ -620,11 +656,15 @@ function CreatorPanelPage() {
 
   const exportBackupAction = useAction(
     async () => {
-      const { data, error } = await supabase.rpc("creator_export_backup", {});
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "creator_export_backup",
+        {},
+      );
       if (error) throw actionError(error, "Falha ao exportar backup.");
-      return data;
+      return data as string;
     },
     {
+      refresh: [],
       success: (snapshot: string) => {
         setBackupJson(snapshot);
         setBackupOpen(true);
@@ -635,7 +675,10 @@ function CreatorPanelPage() {
 
   const resetSystemAction = useAction(
     async (scope: "custom_only" | "full_wipe_keep_creator") => {
-      const { data, error } = await supabase.rpc("creator_reset_system", { _scope: scope });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "creator_reset_system",
+        { _scope: scope },
+      );
       if (error) throw actionError(error, "Falha no reset do sistema.");
       return data;
     },
@@ -1276,19 +1319,19 @@ function CreatorPanelPage() {
               <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                 {customRanks.map((r: Record<string, unknown>) => (
                   <div
-                    key={r.id as string}
+                    key={String(r["id"])}
                     className="flex items-center justify-between rounded-xl border border-border bg-background p-3 text-xs"
                   >
                     <div>
                       <p
                         className="font-bold text-foreground"
-                        style={{ color: r.colorHex as string }}
+                        style={{ color: String(r["colorHex"] ?? "") }}
                       >
-                        {r.name as string}{" "}
-                        <span className="text-muted-foreground">({r.short as string})</span>
+                        {String(r["name"] ?? "")}{" "}
+                        <span className="text-muted-foreground">({String(r["short"] ?? "")})</span>
                       </p>
                       <p className="text-[0.7rem] text-muted-foreground">
-                        Nível {r.level as number} · {r.group as string}
+                        Nível {Number(r["level"] ?? 1)} · {String(r["group"] ?? "")}
                       </p>
                     </div>
                     <Button
@@ -1296,8 +1339,8 @@ function CreatorPanelPage() {
                       size="sm"
                       disabled={deleteRankAction.isPending}
                       onClick={() => {
-                        if (window.confirm(`Excluir patente ${r.name as string}?`)) {
-                          deleteRankAction.mutate(r.id as string);
+                        if (window.confirm(`Excluir patente ${String(r["name"])}?`)) {
+                          deleteRankAction.mutate(String(r["id"]));
                         }
                       }}
                     >
@@ -1316,19 +1359,19 @@ function CreatorPanelPage() {
               <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                 {customDivisions.map((d: Record<string, unknown>) => (
                   <div
-                    key={d.id as string}
+                    key={String(d["id"])}
                     className="flex items-center justify-between rounded-xl border border-border bg-background p-3 text-xs"
                   >
                     <div>
                       <p
                         className="font-bold text-foreground"
-                        style={{ color: d.colorHex as string }}
+                        style={{ color: String(d["colorHex"] ?? "") }}
                       >
-                        {d.name as string}{" "}
-                        <span className="text-muted-foreground">[{d.code as string}]</span>
+                        {String(d["name"] ?? "")}{" "}
+                        <span className="text-muted-foreground">[{String(d["code"] ?? "")}]</span>
                       </p>
                       <p className="text-[0.7rem] text-muted-foreground">
-                        {d.description as string}
+                        {String(d["description"] ?? "")}
                       </p>
                     </div>
                     <Button
@@ -1336,8 +1379,8 @@ function CreatorPanelPage() {
                       size="sm"
                       disabled={deleteDivisionAction.isPending}
                       onClick={() => {
-                        if (window.confirm(`Excluir divisão ${d.code as string}?`)) {
-                          deleteDivisionAction.mutate(d.id as string);
+                        if (window.confirm(`Excluir divisão ${String(d["code"])}?`)) {
+                          deleteDivisionAction.mutate(String(d["id"]));
                         }
                       }}
                     >
@@ -1688,6 +1731,8 @@ function CreatorPanelPage() {
                     const previewItem: StudioItem = {
                       id: `creator_prev_${idx}`,
                       ...draft,
+                      innerCustomHex: draft.innerCustomHex ?? null,
+                      borderCustomHex: draft.borderCustomHex ?? null,
                       imageUrl: sanitizeStudioImageUrl(draft.imageUrl),
                       videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
                       autoAnimations: Array.from(
@@ -1702,7 +1747,8 @@ function CreatorPanelPage() {
                           ...(draft.autoAnimations ?? []),
                         ]),
                       ),
-                      effectConfig: draft.effectConfig,
+                      effectConfig: draft.effectConfig ?? null,
+                      paymentUrl: draft.paymentUrl ?? null,
                       vipProductId: null,
                       rewardValue: draft.name,
                       protectedApproved: true,
@@ -2007,26 +2053,32 @@ function CreatorPanelPage() {
                 <div className="space-y-2 pt-2">
                   {profiles
                     .filter((p: Record<string, unknown>) =>
-                      (p.nick as string)
+                      String(p["nick"] ?? "")
                         .toLowerCase()
                         .includes(debouncedSlotInspectNick.trim().toLowerCase()),
                     )
                     .slice(0, 3)
-                    .map((p: Record<string, unknown>) => (
-                      <div
-                        key={p.id as string}
-                        className="rounded-xl border border-border bg-background p-3 text-xs space-y-1"
-                      >
-                        <p className="font-bold text-foreground">
-                          @{p.nick as string}{" "}
-                          <span className="text-muted-foreground">({p.rank as string})</span>
-                        </p>
-                        <p className="text-muted-foreground">
-                          Max Slots: {(p.extra_data as Record<string, unknown>)?.max_slots ?? 1} ·
-                          Slot Ativo: {(p.extra_data as Record<string, unknown>)?.active_slot ?? 1}
-                        </p>
-                      </div>
-                    ))}
+                    .map((p: Record<string, unknown>) => {
+                      const extra = (p["extra_data"] as Record<string, unknown> | null) ?? {};
+                      const maxSlots = Number(extra["max_slots"] ?? 1);
+                      const activeSlot = Number(extra["active_slot"] ?? 1);
+                      return (
+                        <div
+                          key={String(p["id"])}
+                          className="rounded-xl border border-border bg-background p-3 text-xs space-y-1"
+                        >
+                          <p className="font-bold text-foreground">
+                            @{String(p["nick"] ?? "")}{" "}
+                            <span className="text-muted-foreground">
+                              ({String(p["rank"] ?? "")})
+                            </span>
+                          </p>
+                          <p className="text-muted-foreground">
+                            Max Slots: {maxSlots} · Slot Ativo: {activeSlot}
+                          </p>
+                        </div>
+                      );
+                    })}
                 </div>
               )}
             </div>
@@ -2300,11 +2352,14 @@ function BroadcastAnnouncementForm({ senderNick }: { senderNick: string }) {
       const cleanTitle = title.trim();
       const cleanMsg = message.trim();
       if (!cleanTitle || !cleanMsg) throw new Error("Preencha o título e a mensagem.");
-      const { data, error } = await supabase.rpc("create_global_announcement", {
-        _title: cleanTitle,
-        _message: cleanMsg,
-        _priority: priority,
-      });
+      const { data, error } = await (supabase.rpc as unknown as CreatorRpcFn)(
+        "create_global_announcement",
+        {
+          _title: cleanTitle,
+          _message: cleanMsg,
+          _priority: priority,
+        },
+      );
       if (error) throw actionError(error, "Falha ao enviar anúncio.");
       return { data, cleanTitle, cleanMsg };
     },

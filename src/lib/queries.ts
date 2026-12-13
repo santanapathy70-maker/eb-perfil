@@ -28,6 +28,7 @@ import {
   type TafScheduleEntry,
   type TradeOffer,
 } from "@/lib/app-types";
+export type { CommunityChatMessage, CommunityEvent, EventShopItem, TradeOffer };
 import { getProfileBigCoins } from "@/lib/format";
 import { getUtcDateKey } from "@/lib/missions";
 import { actionError, isCreatorExclusiveCosmetic } from "@/lib/shop";
@@ -826,18 +827,7 @@ export type Shop = {
     status: string;
     created_at: string;
   }>;
-  eventItems: Array<{
-    id: string;
-    name: string;
-    kind: string;
-    price: number;
-    badgeUrl?: string;
-    description?: string;
-    rarity?: string;
-    exclusiveRole?: string;
-    sourceEvent: string;
-    themeKey: string;
-  }>;
+  eventItems: EventShopItem[];
   limitedClaims: Record<string, number>;
   studioItems: StudioItem[];
   deletedShopIds: string[];

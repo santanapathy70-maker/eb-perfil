@@ -10,12 +10,12 @@ interface Props {
 
 interface State {
   hasError: boolean;
-  error?: Error;
+  error?: Error | undefined;
   repairing: boolean;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
-  public state: State = {
+  public override state: State = {
     hasError: false,
     repairing: false,
   };
@@ -24,7 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error, repairing: false };
   }
 
-  public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+  public override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     const mod = this.props.moduleName || "Módulo Geral";
     console.error(`[EB Perfil Self-Healing] Catch error in ${mod}:`, error, errorInfo);
     reportHealError(mod, error, errorInfo.componentStack || "Render Crash");
@@ -41,7 +41,7 @@ export class ErrorBoundary extends Component<Props, State> {
     window.location.href = "/painel";
   };
 
-  public render() {
+  public override render() {
     if (this.state.hasError) {
       return (
         <div className="mx-auto grid min-h-[50vh] w-full max-w-lg place-items-center px-4 py-12">

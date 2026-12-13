@@ -23,6 +23,19 @@ export const AI_MODEL_CHAIN = [
 ] as const;
 
 const RETRY_DELAYS_MS = [350, 850] as const;
+const AI_TIMEOUT_MS = 3000;
+
+function withAiTimeout<T>(promise: Promise<T>, ms = AI_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.finally(() => {
+      if (timer) clearTimeout(timer);
+    }),
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("AI timeout after 3000ms")), ms);
+    }),
+  ]);
+}
 
 function createAiClient() {
   const apiKey = process.env["GEMINI_API_KEY"]?.trim();
@@ -140,12 +153,12 @@ function resolveThinkingLevelForModel(
 export async function generateWithFallback(params: {
   contents: unknown;
   systemInstruction: string;
-  responseMimeType?: string;
-  responseSchema?: Schema;
-  reasoningMode?: AiReasoningMode;
-  models?: readonly string[];
-  retryDelaysMs?: readonly number[];
-  executor?: GenerateContentExecutor;
+  responseMimeType?: string | undefined;
+  responseSchema?: Schema | undefined;
+  reasoningMode?: AiReasoningMode | undefined;
+  models?: readonly string[] | undefined;
+  retryDelaysMs?: readonly number[] | undefined;
+  executor?: GenerateContentExecutor | undefined;
 }): Promise<{ text: string; modelUsed: string }> {
   const models = params.models ?? AI_MODEL_CHAIN;
   const delays = params.retryDelaysMs ?? RETRY_DELAYS_MS;
@@ -153,11 +166,13 @@ export async function generateWithFallback(params: {
     params.executor ??
     (async (req) => {
       const ai = createAiClient();
-      const res = await ai.models.generateContent({
-        model: req.model,
-        contents: req.contents as Parameters<typeof ai.models.generateContent>[0]["contents"],
-        config: req.config,
-      });
+      const res = await withAiTimeout(
+        ai.models.generateContent({
+          model: req.model,
+          contents: req.contents as Parameters<typeof ai.models.generateContent>[0]["contents"],
+          config: req.config,
+        }),
+      );
       return { text: res.text };
     });
 
@@ -236,7 +251,7 @@ export type ChatTurn = {
 export async function runMemberAi(params: {
   message: string;
   history: ChatTurn[];
-  reasoningMode?: AiReasoningMode;
+  reasoningMode?: AiReasoningMode | undefined;
 }): Promise<{ reply: string }> {
   const contents = [
     ...params.history.slice(-10).map((turn) => ({
@@ -303,7 +318,7 @@ export async function runAdminAi(params: {
   history: ChatTurn[];
   attachments: AdminAttachment[];
   generateArt: boolean;
-  reasoningMode?: AiReasoningMode;
+  reasoningMode?: AiReasoningMode | undefined;
 }): Promise<{
   reply: string;
   svgArtwork: string | null;
@@ -441,10 +456,10 @@ export type AiGeneratedDivisionItem = {
 
 export async function runCreatorStructureAi(params: {
   theme: string;
-  groupId?: number;
+  groupId?: number | undefined;
   existingRanks: string[];
   existingDivisions: string[];
-  reasoningMode?: AiReasoningMode;
+  reasoningMode?: AiReasoningMode | undefined;
 }): Promise<{
   summary: string;
   modelUsed: string;
@@ -658,9 +673,9 @@ function sanitizeDiscoveredMediaUrl(raw: unknown, kind: "image" | "video"): stri
 export async function runUniversalSearchAi(params: {
   prompt: string;
   defaultDestination?:
-    "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator";
-  defaultMaxStock?: number | string;
-  reasoningMode?: AiReasoningMode;
+    "coin_shop" | "limited_shop" | "real_money" | "all_shops" | "inventory_creator" | undefined;
+  defaultMaxStock?: number | string | undefined;
+  reasoningMode?: AiReasoningMode | undefined;
 }): Promise<UniversalPackageResult> {
   const userRequest = params.prompt.trim();
   const defaultDest = params.defaultDestination ?? "coin_shop";
@@ -717,18 +732,20 @@ export async function runUniversalSearchAi(params: {
   // 1. Tentar chamada com Google Search Grounding ativo
   try {
     const ai = createAiClient();
-    const res = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: promptText,
-      config: {
-        systemInstruction,
-        tools: [{ googleSearch: {} }],
-        thinkingConfig: {
-          thinkingLevel:
-            params.reasoningMode === "balanced" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+    const res = await withAiTimeout(
+      ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: promptText,
+        config: {
+          systemInstruction,
+          tools: [{ googleSearch: {} }],
+          thinkingConfig: {
+            thinkingLevel:
+              params.reasoningMode === "balanced" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+          },
         },
-      },
-    });
+      }),
+    );
     responseText = res.text?.trim() ?? "";
     modelUsed = "gemini-4-hydrogen";
 
@@ -893,7 +910,8 @@ export async function runUniversalSearchAi(params: {
       defaultStockBI > 50n
         ? defaultStockBI
         : parseStockBigInt(
-            raw["maxStockExact"] ?? raw["maxStock"] ?? defaultStockExact,
+            (raw["maxStockExact"] ?? raw["maxStock"] ?? defaultStockExact) as
+              string | number | bigint,
             defaultStockBI,
           );
     const maxStock = Math.max(1, bigCoinsToSafeNumber(rawStockCandidate));
@@ -1050,10 +1068,10 @@ export type PackageEffectsAiOutput = {
   autoAnimations: StudioAutoAnimEffect[];
   internalEffect: StudioInternalEffectId;
   effectConfig: StudioEffectConfig;
-  innerColor?: StudioColorId;
-  borderColor?: StudioColorId;
-  nickTextStyle?: StudioNickTextStyle;
-  internalIcon?: StudioInternalIconId;
+  innerColor?: StudioColorId | undefined;
+  borderColor?: StudioColorId | undefined;
+  nickTextStyle?: StudioNickTextStyle | undefined;
+  internalIcon?: StudioInternalIconId | undefined;
 };
 
 /**
@@ -1064,9 +1082,9 @@ export type PackageEffectsAiOutput = {
 export async function runPackageEffectsAi(params: {
   prompt: string;
   targetKind: StudioItemKind;
-  currentAutoAnimations?: StudioAutoAnimEffect[];
-  currentInternalEffect?: StudioInternalEffectId;
-  reasoningMode?: AiReasoningMode;
+  currentAutoAnimations?: StudioAutoAnimEffect[] | undefined;
+  currentInternalEffect?: StudioInternalEffectId | undefined;
+  reasoningMode?: AiReasoningMode | undefined;
 }): Promise<PackageEffectsAiOutput> {
   const localBaseline = parseEffectAiCommand(params.prompt, params.targetKind);
 

@@ -304,6 +304,7 @@ function ComunidadePage() {
     isOwner: false,
     isAdmin: false,
     canRegister: true,
+    globalConfig: null,
   };
 
   const shop = shopData ?? {

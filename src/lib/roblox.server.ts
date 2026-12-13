@@ -211,6 +211,14 @@ export type RobloxGroupMemberItem = {
  * verifica os itens na Avatar API (`avatar.roproxy.com/v1/users/${userId}/avatar`)
  * e descarta 100% de contas iniciantes (Bacon Hair / Touca Vermelha / < 4 itens), sem limite de 50.
  */
+type GroupUsersPage = {
+  data?: Array<{
+    user?: { userId?: number; username?: string; displayName?: string };
+    role?: { name?: string };
+  }>;
+  nextPageCursor?: string | null;
+};
+
 export async function getRobloxGroupMembersSnapshot(
   groupId = ROBLOX_GROUP_ID,
   maxPages = 15,
@@ -224,13 +232,7 @@ export async function getRobloxGroupMembersSnapshot(
       const qs = `limit=100&sortOrder=Desc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
-      let usersJson: {
-        data?: Array<{
-          user?: { userId?: number; username?: string; displayName?: string };
-          role?: { name?: string };
-        }>;
-        nextPageCursor?: string | null;
-      } | null = null;
+      let usersJson: GroupUsersPage | null = null;
 
       try {
         usersJson = (await robloxJson(
@@ -252,7 +254,8 @@ export async function getRobloxGroupMembersSnapshot(
         clearTimeout(timer);
       }
 
-      const rawRows = Array.isArray(usersJson?.data) ? usersJson.data : [];
+      const typedJson = usersJson as GroupUsersPage | null;
+      const rawRows = Array.isArray(typedJson?.data) ? typedJson.data : [];
       for (const row of rawRows) {
         const uid = row.user?.userId;
         const uname = (row.user?.username ?? "").trim();
@@ -270,8 +273,8 @@ export async function getRobloxGroupMembersSnapshot(
       }
 
       const nextCursor =
-        typeof usersJson?.nextPageCursor === "string" && usersJson.nextPageCursor.trim().length > 0
-          ? usersJson.nextPageCursor.trim()
+        typeof typedJson?.nextPageCursor === "string" && typedJson.nextPageCursor.trim().length > 0
+          ? typedJson.nextPageCursor.trim()
           : null;
       if (!nextCursor || seenCursors.has(nextCursor)) break;
       seenCursors.add(nextCursor);
@@ -533,7 +536,9 @@ export async function issueSessionFor(user: {
  * Consulta detalhes ao vivo do mapa oficial EB Exército Do Emperador [s10]
  * (Universe 5950655344 / Place 17388495447) e detecta eventos/atualizações automaticamente.
  */
-export async function fetchRobloxMapEventSnapshot(options?: { syncedByNick?: string }): Promise<{
+export async function fetchRobloxMapEventSnapshot(options?: {
+  syncedByNick?: string | undefined;
+}): Promise<{
   universeId: number;
   placeId: number;
   experienceName: string;

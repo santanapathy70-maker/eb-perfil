@@ -186,7 +186,11 @@ export async function executeDeepSelfHealing(): Promise<{
 
   // 4. Trigger server/mock-client heal RPC if available
   try {
-    const { data } = await supabase.rpc("creator_run_autopilot_cycle", {});
+    const callRpc = supabase.rpc as unknown as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: unknown }>;
+    const { data } = await callRpc("creator_run_autopilot_cycle", {});
     const rpcRes = data as { repairedIssues?: string[]; details?: string } | null;
     const issues = Array.isArray(rpcRes?.repairedIssues) ? rpcRes.repairedIssues : [];
     for (const issueText of issues) {

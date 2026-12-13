@@ -81,26 +81,26 @@ export const STUDIO_AUTO_ANIM_LABELS: Record<StudioAutoAnimEffect, string> = {
 };
 
 export type StudioEffectConfig = {
-  swingEnabled?: boolean;
+  swingEnabled?: boolean | undefined;
   /** Ângulo de oscilação pendular (ex: 7 deg -> balança de -7° a +7°, sem giro de 360°) */
-  swingAngleDeg?: number;
+  swingAngleDeg?: number | undefined;
   /** Velocidade do ciclo pendular em segundos (menor = mais rápido) */
-  swingSpeedSec?: number;
-  sandevistanEnabled?: boolean;
+  swingSpeedSec?: number | undefined;
+  sandevistanEnabled?: boolean | undefined;
   /** Cores das silhuetas neon Sandevistan (ex: ciano, verde, roxo, dourado) */
-  sandevistanColors?: string[];
-  sandevistanSpeedSec?: number;
+  sandevistanColors?: string[] | undefined;
+  sandevistanSpeedSec?: number | undefined;
   /** Camadas internas combinadas simultaneamente */
-  layeredEffects?: StudioInternalEffectId[];
-  particlesEnabled?: boolean;
-  particleColor?: string;
-  glowEnabled?: boolean;
-  glowColor?: string;
-  effectDirection?: "outward" | "inward";
-  effectType?: string;
-  effectIntensity?: number;
-  effectSpeed?: number;
-  summary?: string;
+  layeredEffects?: StudioInternalEffectId[] | undefined;
+  particlesEnabled?: boolean | undefined;
+  particleColor?: string | undefined;
+  glowEnabled?: boolean | undefined;
+  glowColor?: string | undefined;
+  effectDirection?: "outward" | "inward" | undefined;
+  effectType?: string | undefined;
+  effectIntensity?: number | undefined;
+  effectSpeed?: number | undefined;
+  summary?: string | undefined;
 };
 
 export type StudioColorPreset = {
@@ -272,19 +272,19 @@ export type StudioItem = {
   borderColor: StudioColorId;
   borderCustomHex: string | null;
   imageUrl: string | null;
-  videoUrl?: string | null;
-  internalIcon?: StudioInternalIconId | null;
-  internalEffect?: StudioInternalEffectId | null;
-  themeName?: string | null;
-  batchId?: string | null;
+  videoUrl?: string | null | undefined;
+  internalIcon?: StudioInternalIconId | null | undefined;
+  internalEffect?: StudioInternalEffectId | null | undefined;
+  themeName?: string | null | undefined;
+  batchId?: string | null | undefined;
   nickTextStyle: StudioNickTextStyle;
   nickLetterColors: string[];
   autoAnimations: StudioAutoAnimEffect[];
-  effectConfig?: StudioEffectConfig | null;
+  effectConfig?: StudioEffectConfig | null | undefined;
   destination: StudioDestination;
   priceCoins: number;
   maxStock: number;
-  maxStockExact?: string | null;
+  maxStockExact?: string | null | undefined;
   priceCents: number;
   paymentUrl: string | null;
   vipProductId: string | null;
@@ -307,19 +307,19 @@ export type StudioDraftPayload = {
   borderColor: StudioColorId;
   borderCustomHex: string | null;
   imageUrl: string | null;
-  videoUrl?: string | null;
-  internalIcon?: StudioInternalIconId | null;
-  internalEffect?: StudioInternalEffectId | null;
-  themeName?: string | null;
-  batchId?: string | null;
+  videoUrl?: string | null | undefined;
+  internalIcon?: StudioInternalIconId | null | undefined;
+  internalEffect?: StudioInternalEffectId | null | undefined;
+  themeName?: string | null | undefined;
+  batchId?: string | null | undefined;
   nickTextStyle: StudioNickTextStyle;
   nickLetterColors: string[];
-  autoAnimations?: StudioAutoAnimEffect[];
-  effectConfig?: StudioEffectConfig | null;
+  autoAnimations?: StudioAutoAnimEffect[] | undefined;
+  effectConfig?: StudioEffectConfig | null | undefined;
   destination: StudioDestination;
   priceCoins: number;
   maxStock: number;
-  maxStockExact?: string | null;
+  maxStockExact?: string | null | undefined;
   priceCents: number;
   paymentUrl: string | null;
 };
@@ -520,8 +520,8 @@ export function sanitizeStudioEffectConfig(raw: unknown): StudioEffectConfig | n
 
 export function hasSwingOscillate(
   item?: {
-    autoAnimations?: readonly StudioAutoAnimEffect[];
-    effectConfig?: StudioEffectConfig | null;
+    autoAnimations?: readonly StudioAutoAnimEffect[] | undefined;
+    effectConfig?: StudioEffectConfig | null | undefined;
   } | null,
 ): boolean {
   if (!item) return false;
@@ -532,9 +532,9 @@ export function hasSwingOscillate(
 
 export function hasSandevistanLayer(
   item?: {
-    internalEffect?: StudioInternalEffectId | null;
-    autoAnimations?: readonly StudioAutoAnimEffect[];
-    effectConfig?: StudioEffectConfig | null;
+    internalEffect?: StudioInternalEffectId | null | undefined;
+    autoAnimations?: readonly StudioAutoAnimEffect[] | undefined;
+    effectConfig?: StudioEffectConfig | null | undefined;
   } | null,
 ): boolean {
   if (!item) return false;
@@ -551,9 +551,9 @@ export function deriveAutoAnimations(input: {
   innerColor: StudioColorId;
   borderColor: StudioColorId;
   hasImage: boolean;
-  nickTextStyle?: StudioNickTextStyle;
-  internalEffect?: StudioInternalEffectId | null;
-  effectConfig?: StudioEffectConfig | null;
+  nickTextStyle?: StudioNickTextStyle | undefined;
+  internalEffect?: StudioInternalEffectId | null | undefined;
+  effectConfig?: StudioEffectConfig | null | undefined;
 }): StudioAutoAnimEffect[] {
   const set = new Set<StudioAutoAnimEffect>(["pulse_glow", "gradient_flow"]);
   const hasPrism = input.innerColor === "prismatico" || input.borderColor === "prismatico";
@@ -791,10 +791,10 @@ export function canUserAccessStudio(
 /** Monta variáveis CSS dinâmicas para interior e borda separados + animações automáticas + Sandevistan + Balanço Pendular. */
 export function buildStudioVisualVars(item: {
   innerColor: StudioColorId;
-  innerCustomHex?: string | null;
+  innerCustomHex?: string | null | undefined;
   borderColor: StudioColorId;
-  borderCustomHex?: string | null;
-  effectConfig?: StudioEffectConfig | null;
+  borderCustomHex?: string | null | undefined;
+  effectConfig?: StudioEffectConfig | null | undefined;
 }): CSSProperties {
   const inner = resolveStudioColor(item.innerColor, item.innerCustomHex);
   const border = resolveStudioColor(item.borderColor, item.borderCustomHex);
@@ -827,7 +827,7 @@ export function buildStudioVisualVars(item: {
 
 export function studioBorderBackground(item: {
   borderColor: StudioColorId;
-  borderCustomHex?: string | null;
+  borderCustomHex?: string | null | undefined;
 }): string {
   const border = resolveStudioColor(item.borderColor, item.borderCustomHex);
   if (border.isPrismatic) {
@@ -838,7 +838,7 @@ export function studioBorderBackground(item: {
 
 export function studioInnerBackground(item: {
   innerColor: StudioColorId;
-  innerCustomHex?: string | null;
+  innerCustomHex?: string | null | undefined;
 }): string {
   const inner = resolveStudioColor(item.innerColor, item.innerCustomHex);
   if (inner.isPrismatic) {

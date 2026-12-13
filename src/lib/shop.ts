@@ -812,7 +812,7 @@ export function bannerInfo(id: string | null | undefined): BannerMeta | null {
       emblem: "sparkles",
       creatorOnly: st.destination === "inventory_creator",
       limited: st.destination === "limited_shop",
-      particles: st.autoAnimations.includes("floating_particles"),
+      particles: (st.autoAnimations ?? []).includes("floating_particles"),
       studioItem: st,
     };
   }

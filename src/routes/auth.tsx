@@ -8,6 +8,7 @@ import { Check, Copy, KeyRound, LogIn, ShieldCheck, Trash2, UserRound } from "lu
 import { supabase } from "@/integrations/supabase/client";
 import {
   readSavedAccounts,
+  readVerifiedSession,
   removeSavedAccount,
   saveVerifiedSession,
   subscribeSavedAccounts,
@@ -26,6 +27,9 @@ import { Label } from "@/components/ui/label";
 export const Route = createFileRoute("/auth")({
   ssr: false,
   beforeLoad: async () => {
+    if (readVerifiedSession()) {
+      throw redirect({ to: "/painel", replace: true });
+    }
     const { data } = await supabase.auth.getUser();
     if (data.user) {
       throw redirect({ to: "/painel", replace: true });

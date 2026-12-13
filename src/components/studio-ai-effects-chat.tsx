@@ -49,11 +49,11 @@ export interface AppliedStudioEffectsPayload {
   autoAnimations: StudioAutoAnimEffect[];
   internalEffect: StudioInternalEffectId;
   effectConfig: StudioEffectConfig;
-  innerColor?: StudioColorId;
-  borderColor?: StudioColorId;
-  nickTextStyle?: StudioNickTextStyle;
-  internalIcon?: StudioInternalIconId;
-  label?: string;
+  innerColor?: StudioColorId | undefined;
+  borderColor?: StudioColorId | undefined;
+  nickTextStyle?: StudioNickTextStyle | undefined;
+  internalIcon?: StudioInternalIconId | undefined;
+  label?: string | undefined;
 }
 
 type ChatBubble = {

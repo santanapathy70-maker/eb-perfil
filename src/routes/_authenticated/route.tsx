@@ -40,7 +40,7 @@ import { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
 import { parseExtraData, type CustomSystemDefinition } from "@/lib/app-types";
-import { clearVerifiedSession } from "@/lib/auth-storage";
+import { clearVerifiedSession, readVerifiedSession } from "@/lib/auth-storage";
 import { formatCompactCoins } from "@/lib/format";
 import { customSystemsQuery, globalAnnouncementsQuery, meQuery } from "@/lib/queries";
 import { startEbAutonomousEngine, useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
@@ -74,6 +74,7 @@ import {
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async () => {
+    if (readVerifiedSession()) return;
     const { data } = await supabase.auth.getUser();
     if (!data.user) {
       clearVerifiedSession();
@@ -154,7 +155,7 @@ function LiveOnlineSidebarText() {
 
 function RouteTransitionBar() {
   const isNavigating = useRouterState({
-    select: (s) => s.status === "pending" || s.isTransitioning,
+    select: (s) => s.status === "pending" || s.isLoading,
   });
   if (!isNavigating) return null;
   return (
@@ -383,17 +384,23 @@ function AppLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
-    if (isDocumentVisible()) {
+    let lastTouchAt = 0;
+    const touch = () => {
+      if (!isDocumentVisible()) return;
+      const now = Date.now();
+      if (now - lastTouchAt < 45_000) return;
+      lastTouchAt = now;
       void supabase.rpc("touch_presence");
-    }
-    const timer = window.setInterval(() => {
-      if (isDocumentVisible()) {
-        void supabase.rpc("touch_presence");
-      }
-    }, 45_000);
+    };
+    const initialTouchTimer = window.setTimeout(touch, 1_200);
+    const onVisibility = () => {
+      if (isDocumentVisible()) touch();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     const stopEngine = startEbAutonomousEngine(25_000);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(initialTouchTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
       stopEngine();
     };
   }, []);

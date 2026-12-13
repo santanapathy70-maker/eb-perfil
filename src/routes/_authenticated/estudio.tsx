@@ -1275,6 +1275,8 @@ function EstudioPage() {
                           const previewRow: StudioItem = {
                             id: `gen_prev_${idx}`,
                             ...draft,
+                            innerCustomHex: draft.innerCustomHex ?? null,
+                            borderCustomHex: draft.borderCustomHex ?? null,
                             imageUrl: sanitizeStudioImageUrl(draft.imageUrl),
                             videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
                             autoAnimations: Array.from(
@@ -1289,7 +1291,8 @@ function EstudioPage() {
                                 ...(draft.autoAnimations ?? []),
                               ]),
                             ),
-                            effectConfig: draft.effectConfig,
+                            effectConfig: draft.effectConfig ?? null,
+                            paymentUrl: draft.paymentUrl ?? null,
                             vipProductId: null,
                             rewardValue: draft.name,
                             protectedApproved: me.isCreator,
@@ -2306,6 +2309,8 @@ function EstudioPage() {
               const previewReq: StudioItem = {
                 id: req.id,
                 ...req.draft,
+                innerCustomHex: req.draft.innerCustomHex ?? null,
+                borderCustomHex: req.draft.borderCustomHex ?? null,
                 autoAnimations: Array.from(
                   new Set([
                     ...deriveAutoAnimations({
@@ -2318,7 +2323,9 @@ function EstudioPage() {
                     ...(req.draft.autoAnimations ?? []),
                   ]),
                 ),
-                effectConfig: req.draft.effectConfig,
+                imageUrl: req.draft.imageUrl ?? null,
+                effectConfig: req.draft.effectConfig ?? null,
+                paymentUrl: req.draft.paymentUrl ?? null,
                 vipProductId: null,
                 rewardValue: req.draft.name,
                 protectedApproved: false,

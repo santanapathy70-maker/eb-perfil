@@ -13,9 +13,9 @@ export function StudioEffectsCanvas({
   className,
 }: {
   sandevistan: boolean;
-  particles?: boolean;
-  effectConfig?: StudioEffectConfig | null;
-  className?: string;
+  particles?: boolean | undefined;
+  effectConfig?: StudioEffectConfig | null | undefined;
+  className?: string | undefined;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
