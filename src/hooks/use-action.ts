@@ -1,17 +1,23 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { toast } from "sonner";
-import { ttlCacheInvalidate } from "@/lib/performance";
+import { ttlCacheInvalidate, withAbortTimeout } from "@/lib/performance";
 
-/** Ação que grava algo: previne cliques duplos rápidos, atualiza caches/listas afetadas e avisa o resultado. */
+/** Ação que grava algo: previne cliques duplos rápidos, aplica timeout seguro (5s), atualiza caches e avisa o resultado. */
 export function useAction<TInput, TResult>(
   run: (input: TInput) => Promise<TResult>,
-  options: { refresh: string[]; success: (result: TResult) => string; debounceMs?: number },
+  options: {
+    refresh: string[];
+    success: (result: TResult) => string;
+    debounceMs?: number;
+    timeoutMs?: number;
+  },
 ) {
   const queryClient = useQueryClient();
   const lockUntilRef = useRef(0);
   const inFlightRef = useRef(false);
-  const cooldownMs = options.debounceMs ?? 250;
+  const cooldownMs = options.debounceMs ?? 300;
+  const timeoutMs = options.timeoutMs ?? 5_000;
 
   return useMutation({
     mutationFn: async (input: TInput) => {
@@ -21,7 +27,7 @@ export function useAction<TInput, TResult>(
       }
       inFlightRef.current = true;
       try {
-        return await run(input);
+        return await withAbortTimeout(() => run(input), timeoutMs, "A operação");
       } finally {
         inFlightRef.current = false;
         lockUntilRef.current = Date.now() + cooldownMs;

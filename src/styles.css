@@ -279,7 +279,6 @@
     oklch(0.78 0.24 325) 274deg 344deg,
     transparent 344deg 360deg
   );
-  filter: drop-shadow(0 0 8px oklch(0.84 0.2 200 / 85%));
   animation: prism-spin 3.2s linear infinite;
   pointer-events: none;
   z-index: 0;
@@ -2154,14 +2153,46 @@
   .profile-banner-base::after,
   .badge-shimmer::after,
   .banner-particle-dot,
-  .supreme-rays {
+  .supreme-rays,
+  .avatar-frame-aura,
+  .avatar-frame-vip-dourada,
+  .avatar-frame-zio-secreta,
+  .avatar-frame-plasma-azul,
+  .avatar-frame-aura-dourada-giratoria,
+  .avatar-frame-creator-prismatico-ring-outer,
+  .avatar-frame-creator-prismatico-ring-inner,
+  .nick-palette-gradient,
+  .nick-palette-pulse,
+  .nick-creator-wave-text {
     animation: none;
+  }
+
+  .avatar-frame-aura,
+  .avatar-frame-vip-dourada,
+  .avatar-frame-zio-secreta,
+  .avatar-frame-plasma-azul,
+  .avatar-frame-aura-dourada-giratoria,
+  .avatar-frame-fogo,
+  .avatar-frame-ouro {
+    box-shadow: none;
   }
 }
 
 @layer base {
   * {
     border-color: var(--color-border);
+  }
+
+  html,
+  body,
+  button,
+  a,
+  [role="button"],
+  [role="tab"],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
   }
 
   body {

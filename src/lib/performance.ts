@@ -12,6 +12,44 @@ const ramCache = new Map<string, CacheEntry<unknown>>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
 export const DEFAULT_LIST_PAGE_SIZE = 20;
+export const DEFAULT_CACHE_TTL_MS = 45_000;
+export const DEFAULT_NETWORK_TIMEOUT_MS = 5_000;
+
+export async function withAbortTimeout<T>(
+  task: (signal: AbortSignal) => Promise<T>,
+  timeoutMs = DEFAULT_NETWORK_TIMEOUT_MS,
+  label = "Requisição",
+): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await Promise.race([
+      task(controller.signal),
+      new Promise<never>((_, reject) => {
+        controller.signal.addEventListener(
+          "abort",
+          () => {
+            reject(
+              new Error(
+                timedOut
+                  ? `${label} excedeu o tempo limite (${Math.round(timeoutMs / 1000)}s).`
+                  : `${label} cancelada.`,
+              ),
+            );
+          },
+          { once: true },
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function ttlCacheGet<T>(key: string, nowMs = Date.now()): T | null {
   const ramHit = ramCache.get(key);
@@ -38,7 +76,12 @@ export function ttlCacheGet<T>(key: string, nowMs = Date.now()): T | null {
   }
 }
 
-export function ttlCacheSet<T>(key: string, value: T, ttlMs = 12_000, nowMs = Date.now()): void {
+export function ttlCacheSet<T>(
+  key: string,
+  value: T,
+  ttlMs = DEFAULT_CACHE_TTL_MS,
+  nowMs = Date.now(),
+): void {
   const entry: CacheEntry<T> = {
     value,
     expiresAt: nowMs + Math.max(500, ttlMs),
@@ -123,7 +166,7 @@ export async function withTtlCache<T>(
   return promise;
 }
 
-export function useDebouncedValue<T>(value: T, delayMs = 200): T {
+export function useDebouncedValue<T>(value: T, delayMs = 400): T {
   const [debounced, setDebounced] = useState<T>(value);
 
   useEffect(() => {

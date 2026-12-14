@@ -795,7 +795,7 @@ function SupportQueue({ data }: { data: AdminData }) {
 
 function Members({ me, data }: { me: Me; data: AdminData }) {
   const [search, setSearch] = useState("");
-  const debouncedSearch = useDebouncedValue(search, 200);
+  const debouncedSearch = useDebouncedValue(search, 400);
   const [visibleLimit, setVisibleLimit] = useState(DEFAULT_LIST_PAGE_SIZE);
   const [coinTarget, setCoinTarget] = useState<string | null>(null);
   const [coinDelta, setCoinDelta] = useState("500");
@@ -1666,7 +1666,7 @@ const VIP_BENEFITS_BY_TIER: Record<"vip_14" | "vip_19", { label: string; benefit
 
 function SubscribersPanel({ me, data }: { me: Me; data: AdminData }) {
   const [search, setSearch] = useState("");
-  const debouncedSearch = useDebouncedValue(search, 200);
+  const debouncedSearch = useDebouncedValue(search, 400);
   const [visibleLimit, setVisibleLimit] = useState(DEFAULT_LIST_PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
   const [grantUserId, setGrantUserId] = useState(data.members[0]?.id ?? "");

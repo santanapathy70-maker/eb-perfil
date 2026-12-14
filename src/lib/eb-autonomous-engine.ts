@@ -776,7 +776,7 @@ export function runAutonomousCycleTick(force = false): void {
 function onEngineVisibility() {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
   const now = Date.now();
-  if (now - lastCycleAt < 20_000) return;
+  if (now - lastCycleAt < 30_000) return;
   lastCycleAt = now;
   runAutonomousCycleTick(false);
 }

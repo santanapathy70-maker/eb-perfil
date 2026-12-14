@@ -509,8 +509,18 @@ function CommunityChat({
   const [sending, setSending] = useState(false);
   const [visibleCount, setVisibleCount] = useState(DEFAULT_LIST_PAGE_SIZE);
   const lastSendAtRef = useRef(0);
+  const botTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashEvent = useActiveFlashEvent();
   const [, setClaimedTick] = useState(0);
+
+  useEffect(() => {
+    return () => {
+      if (botTimerRef.current) {
+        clearTimeout(botTimerRef.current);
+        botTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const visibleMessages = messages.slice(-visibleCount);
   const hiddenOlderCount = Math.max(0, messages.length - visibleMessages.length);
@@ -550,7 +560,9 @@ function CommunityChat({
 
     // Automação: @Nick descansando avisa + agenda retorno; Creator recebe respostas imediatas
     if (simEnabled) {
-      setTimeout(() => {
+      if (botTimerRef.current) clearTimeout(botTimerRef.current);
+      botTimerRef.current = setTimeout(() => {
+        botTimerRef.current = null;
         try {
           handleCommunityChatAutomation({
             senderNick: currentNick || "Militar",

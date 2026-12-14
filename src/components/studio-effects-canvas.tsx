@@ -42,6 +42,7 @@ export function StudioEffectsCanvas({
 
     let rafId = 0;
     let tick = 0;
+    let lastDrawAt = 0;
 
     const streaks = Array.from({ length: sandevistan ? 5 : 3 }, (_, idx) => ({
       offset: idx * 0.22,
@@ -57,8 +58,17 @@ export function StudioEffectsCanvas({
       speed: 0.004 + (idx % 4) * 0.002,
     }));
 
-    const draw = () => {
-      tick += 0.018 * speedFactor;
+    const draw = (now: number) => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        rafId = 0;
+        return;
+      }
+      if (now - lastDrawAt < 34) {
+        rafId = window.requestAnimationFrame(draw);
+        return;
+      }
+      lastDrawAt = now;
+      tick += 0.036 * speedFactor;
       const w = canvas.width || 300;
       const h = canvas.height || 100;
       ctx.clearRect(0, 0, w, h);
@@ -91,11 +101,31 @@ export function StudioEffectsCanvas({
       rafId = window.requestAnimationFrame(draw);
     };
 
-    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-      rafId = window.requestAnimationFrame(draw);
+    const startLoop = () => {
+      if (
+        !rafId &&
+        typeof window !== "undefined" &&
+        typeof window.requestAnimationFrame === "function"
+      ) {
+        rafId = window.requestAnimationFrame(draw);
+      }
+    };
+
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "hidden") {
+        startLoop();
+      }
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
     }
+    startLoop();
 
     return () => {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
       if (
         rafId &&
         typeof window !== "undefined" &&

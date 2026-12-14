@@ -210,7 +210,7 @@ function CreatorPanelPage() {
 
   // State: Slot Inspector & Mass Edit
   const [slotInspectNick, setSlotInspectNick] = useState("");
-  const debouncedSlotInspectNick = useDebouncedValue(slotInspectNick, 200);
+  const debouncedSlotInspectNick = useDebouncedValue(slotInspectNick, 400);
   const [studioItemsLimit, setStudioItemsLimit] = useState(DEFAULT_LIST_PAGE_SIZE);
   const [massFilterType, setMassFilterType] = useState<"all" | "division" | "rank">("all");
   const [massFilterValue, setMassFilterValue] = useState("");
@@ -265,6 +265,7 @@ function CreatorPanelPage() {
     },
     {
       refresh: ["creator-command"],
+      timeoutMs: 12_000,
       success: (res) =>
         `IA gerou ${res.ranks.length} patentes e ${res.divisions.length} divisões (${res.modelUsed})!`,
     },
@@ -400,6 +401,7 @@ function CreatorPanelPage() {
     },
     {
       refresh: [],
+      timeoutMs: 12_000,
       success: (res) => {
         setPublishedBannerMsg(null);
         setUniversalPreview(res);

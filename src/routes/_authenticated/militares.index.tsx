@@ -151,7 +151,7 @@ function MilitaresPageInner() {
   const [filterTab, setFilterTab] = useState<DirectoryFilterTab>("todos");
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState(q);
-  const debouncedQuery = useDebouncedValue(searchInput, 200);
+  const debouncedQuery = useDebouncedValue(searchInput, 400);
 
   useEffect(() => {
     setSearchInput(q);
