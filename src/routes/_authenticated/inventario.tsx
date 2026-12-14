@@ -78,11 +78,10 @@ export const Route = createFileRoute("/_authenticated/inventario")({
       { property: "og:type", content: "website" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(shopQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(shopQuery);
+  },
   component: InventarioPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -385,7 +384,7 @@ function InventarioPage() {
       {/* Prévia Ao Vivo + Seletor de Slot Alvo */}
       <section
         aria-label="Prévia equipada do perfil"
-        className="animate-cascade rounded-xl border border-primary/40 bg-card p-4 shadow-sm"
+        className="rounded-xl border border-primary/40 bg-card p-4"
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-primary">
@@ -448,7 +447,7 @@ function InventarioPage() {
                 <span
                   className={cn(
                     "text-xs font-semibold text-primary",
-                    isHighOrSpecialRank(currentRank) && "rank-shimmer font-bold",
+                    isHighOrSpecialRank(currentRank) && "font-bold",
                   )}
                 >
                   🎖️ {visibleRankLabel(currentRank, me.profile.roblox_id, true)}
@@ -465,7 +464,7 @@ function InventarioPage() {
       {isCreator ? (
         <section
           aria-label="Conjunto Exclusivo Prismático do Creator"
-          className="animate-cascade mt-4 rounded-xl border border-primary/60 bg-gradient-to-br from-card via-card to-primary/10 p-4 shadow-md"
+          className="mt-4 rounded-xl border border-primary/60 bg-gradient-to-br from-card via-card to-primary/10 p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -987,7 +986,7 @@ function InventarioPage() {
                     <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-amber-300">
                       {item.tierLabel}
                     </span>
-                    <p className="mt-2 rank-shimmer font-display text-xl font-bold uppercase text-primary">
+                    <p className="mt-2 font-display text-xl font-bold uppercase text-primary">
                       👑 {item.rewardValue}
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">{item.description}</p>
@@ -1035,7 +1034,7 @@ function InventarioPage() {
                     <p
                       className={cn(
                         "mt-2 font-display text-xl font-bold uppercase",
-                        isHighOrSpecialRank(s.rank) ? "rank-shimmer text-primary" : "",
+                        isHighOrSpecialRank(s.rank) ? "text-primary" : "",
                       )}
                     >
                       🎖️ {visibleRankLabel(s.rank, me.profile.roblox_id, true)}

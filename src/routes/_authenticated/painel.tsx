@@ -136,11 +136,10 @@ export const Route = createFileRoute("/_authenticated/painel")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(trainingsQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(trainingsQuery);
+  },
   component: PainelPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -183,7 +182,7 @@ function DailyClaimButton({
       disabled={!daily.available || isPending}
       onClick={onClaim}
     >
-      <Gift className={daily.available ? "icon-pulse" : ""} />
+      <Gift />
       {daily.available
         ? `Resgatar ${dailyTotal} Coins (16h)`
         : `Próximo resgate em ${daily.formattedLeft}`}
@@ -333,7 +332,7 @@ function PainelPage() {
             search={{ tab: "moedas" }}
             aria-label={`${me.profile.coins.toLocaleString("pt-BR")} Emperor Coins. Abrir a Loja`}
             title={`${me.profile.coins.toLocaleString("pt-BR")} Emperor Coins`}
-            className="badge-shimmer inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-bold tabular-nums text-primary"
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-bold tabular-nums text-primary"
           >
             <Coins className="size-4" /> {formatCompactCoins(me.profile.coins)}
           </Link>
@@ -414,7 +413,7 @@ function PainelPage() {
       {/* Cartão de identificação */}
       <section
         aria-label="Cartão de identificação"
-        className="animate-cascade relative overflow-hidden rounded-xl border border-border bg-card p-5"
+        className="relative overflow-hidden rounded-xl border border-border bg-card p-5"
       >
         <BrandMark className="pointer-events-none absolute -right-6 -bottom-8 size-40 opacity-10" />
         {safeBanner ? (
@@ -454,7 +453,7 @@ function PainelPage() {
               ) : (
                 <p className="text-base font-semibold text-primary">
                   🎖️{" "}
-                  <span className={isHighOrSpecialRank(me.profile.rank) ? "rank-shimmer" : ""}>
+                  <span className={isHighOrSpecialRank(me.profile.rank) ? "font-bold" : ""}>
                     {displayRank}
                   </span>
                 </p>
@@ -480,11 +479,11 @@ function PainelPage() {
             </span>
           ) : null}
           {me.isCreator ? (
-            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+            <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               👑 Creator
             </span>
           ) : me.profile.rank === "Zio Company" ? (
-            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+            <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               🛡️ Zio Company
             </span>
           ) : me.isAdmin ? (
@@ -498,7 +497,7 @@ function PainelPage() {
             </span>
           ) : null}
           {vipActive ? (
-            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-primary/50 bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+            <span className="inline-flex items-center gap-1 rounded-md border border-primary/50 bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               🌟 VIP Mensal Ativo
             </span>
           ) : null}
@@ -533,7 +532,7 @@ function PainelPage() {
       {isCreatorPrismatic ? (
         <section
           aria-label="Conjunto Exclusivo Prismático do Creator"
-          className="animate-cascade mt-4 rounded-xl border border-primary/55 bg-card p-4"
+          className="mt-4 rounded-xl border border-primary/55 bg-card p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 font-display text-base font-bold uppercase tracking-wide text-primary">
@@ -616,7 +615,7 @@ function PainelPage() {
       <section
         aria-label="Emperor Coins"
         style={{ "--stagger": 1 } as Record<string, number>}
-        className="animate-cascade mt-4 grid gap-3 sm:grid-cols-2"
+        className="mt-4 grid gap-3 sm:grid-cols-2"
       >
         <DailyClaimButton
           lastDailyClaim={me.profile.last_daily_claim}

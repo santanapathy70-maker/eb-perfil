@@ -45,8 +45,8 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <div className="mx-auto grid min-h-[50vh] w-full max-w-lg place-items-center px-4 py-12">
-          <div className="w-full rounded-2xl border border-destructive/50 bg-card p-8 text-center shadow-2xl space-y-4">
-            <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-destructive/20 text-destructive animate-bounce">
+          <div className="w-full rounded-2xl border border-destructive/50 bg-card p-8 text-center space-y-4">
+            <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-destructive/20 text-destructive">
               <ShieldAlert className="size-8" />
             </div>
             <h2 className="font-display text-2xl font-bold uppercase tracking-wide text-destructive">

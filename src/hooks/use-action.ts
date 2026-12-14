@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { toast } from "sonner";
 import { ttlCacheInvalidate, withAbortTimeout } from "@/lib/performance";
 
-/** Ação que grava algo: previne cliques duplos rápidos, aplica timeout seguro (5s), atualiza caches e avisa o resultado. */
+/** Ação que grava algo: previne cliques duplos rápidos, aplica timeout seguro (3s), atualiza caches e avisa o resultado. */
 export function useAction<TInput, TResult>(
   run: (input: TInput) => Promise<TResult>,
   options: {
@@ -17,7 +17,7 @@ export function useAction<TInput, TResult>(
   const lockUntilRef = useRef(0);
   const inFlightRef = useRef(false);
   const cooldownMs = options.debounceMs ?? 300;
-  const timeoutMs = options.timeoutMs ?? 5_000;
+  const timeoutMs = options.timeoutMs ?? 3_000;
 
   return useMutation({
     mutationFn: async (input: TInput) => {

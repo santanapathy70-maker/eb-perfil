@@ -75,7 +75,9 @@ export const Route = createFileRoute("/_authenticated/admin")({
       { name: "robots", content: "noindex" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(meQuery),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+  },
   component: AdminRouteShell,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,

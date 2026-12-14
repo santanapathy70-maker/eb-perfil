@@ -7,8 +7,21 @@ import { queuedFetchJson } from "./roblox-rate-queue";
 
 export const ROBLOX_GROUP_ID = 739314350;
 const CHALLENGE_TTL_MS = 15 * 60_000;
+const ROBLOX_PROXY_TIMEOUT_MS = 3_000;
+const ROBLOX_CACHE_TTL_MS = 5 * 60_000;
 // Consonants only: Roblox's text filter hides digits and can censor random words in a bio.
 const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
+
+const serverAvatarCache = new Map<number, { url: string | null; expiresAt: number }>();
+const serverRoleCache = new Map<number, { role: string | null; expiresAt: number }>();
+const serverProfileCache = new Map<
+  number,
+  { bio: string; name: string; displayName: string; expiresAt: number }
+>();
+const serverGroupSnapshotCache = new Map<
+  number,
+  { items: RobloxGroupMemberItem[]; expiresAt: number }
+>();
 
 const encoder = new TextEncoder();
 
@@ -75,12 +88,27 @@ export function bioHasCode(bio: string, code: string) {
 }
 
 async function robloxJson(url: string, init?: RequestInit): Promise<unknown> {
-  const response = await fetch(url, {
-    ...init,
-    headers: { accept: "application/json", ...init?.headers },
-  });
-  if (!response.ok) throw new Error(`Roblox API ${response.status} for ${url}`);
-  return response.json();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ROBLOX_PROXY_TIMEOUT_MS);
+  const externalSignal = init?.signal;
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", () => controller.abort(), { once: true });
+    }
+  }
+  try {
+    const response = await fetch(url, {
+      ...init,
+      headers: { accept: "application/json", ...init?.headers },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Roblox API ${response.status} for ${url}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 type RobloxUser = { id: number; name: string; displayName: string };
@@ -135,6 +163,10 @@ export async function findRobloxUser(nickOrId: string): Promise<RobloxUser | nul
 }
 
 export async function getRobloxProfile(robloxId: number) {
+  const cached = serverProfileCache.get(robloxId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { bio: cached.bio, name: cached.name, displayName: cached.displayName };
+  }
   let lastError: unknown = null;
   for (const url of [
     `https://users.roproxy.com/v1/users/${robloxId}`,
@@ -146,40 +178,52 @@ export async function getRobloxProfile(robloxId: number) {
         name: string;
         displayName: string;
       };
-      return { bio: json.description ?? "", name: json.name, displayName: json.displayName };
+      const out = { bio: json.description ?? "", name: json.name, displayName: json.displayName };
+      serverProfileCache.set(robloxId, { ...out, expiresAt: Date.now() + ROBLOX_CACHE_TTL_MS });
+      return out;
     } catch (err) {
       lastError = err;
     }
+  }
+  if (cached) {
+    return { bio: cached.bio, name: cached.name, displayName: cached.displayName };
   }
   throw lastError instanceof Error ? lastError : new Error("Roblox profile lookup failed");
 }
 
 export async function getRobloxAvatar(robloxId: number): Promise<string | null> {
+  const cached = serverAvatarCache.get(robloxId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.url;
+  }
   const candidates = [
     `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
     `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
     `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
-    `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
-    `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${robloxId}&size=352x352&format=Png&isCircular=false`,
   ];
   for (const url of candidates) {
     try {
       const json = (await queuedFetchJson<{
         data?: { state?: string; imageUrl?: string | null }[];
-      }>(url, undefined, { timeoutMs: 3500 })) ?? { data: [] };
+      }>(url, undefined, { timeoutMs: ROBLOX_PROXY_TIMEOUT_MS, maxRetries: 0 })) ?? { data: [] };
       const img = json.data?.[0]?.imageUrl;
       if (typeof img === "string" && img.startsWith("https://") && !isBannedAvatarUrl(img)) {
+        serverAvatarCache.set(robloxId, { url: img, expiresAt: Date.now() + ROBLOX_CACHE_TTL_MS });
         return img;
       }
     } catch {
       // Try next endpoint
     }
   }
-  return null;
+  return cached?.url ?? null;
 }
 
 /** The member's role name in the EB Emperor group (739314350), or null when not a member. */
 export async function getGroupRole(robloxId: number): Promise<string | null> {
+  const cached = serverRoleCache.get(robloxId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.role;
+  }
   const urls = [
     `https://groups.roproxy.com/v2/users/${robloxId}/groups/roles`,
     `https://groups.roblox.com/v2/users/${robloxId}/groups/roles`,
@@ -189,12 +233,15 @@ export async function getGroupRole(robloxId: number): Promise<string | null> {
       const json = (await robloxJson(url)) as {
         data?: { group: { id: number }; role: { name: string } }[];
       };
-      return json.data?.find((entry) => entry.group.id === ROBLOX_GROUP_ID)?.role.name ?? null;
+      const role =
+        json.data?.find((entry) => entry.group.id === ROBLOX_GROUP_ID)?.role.name ?? null;
+      serverRoleCache.set(robloxId, { role, expiresAt: Date.now() + ROBLOX_CACHE_TTL_MS });
+      return role;
     } catch {
       // Try next endpoint
     }
   }
-  return null;
+  return cached?.role ?? null;
 }
 
 export type RobloxGroupMemberItem = {
@@ -221,17 +268,22 @@ type GroupUsersPage = {
 
 export async function getRobloxGroupMembersSnapshot(
   groupId = ROBLOX_GROUP_ID,
-  maxPages = 15,
+  maxPages = 1,
 ): Promise<RobloxGroupMemberItem[]> {
+  const cached = serverGroupSnapshotCache.get(groupId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.items;
+  }
+
   try {
     const byId = new Map<number, RobloxGroupMemberItem>();
     const seenCursors = new Set<string>();
     let cursor: string | null = null;
 
-    for (let page = 0; page < maxPages; page++) {
-      const qs = `limit=100&sortOrder=Desc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    for (let page = 0; page < Math.max(1, maxPages); page++) {
+      const qs = `limit=25&sortOrder=Desc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
+      const timer = setTimeout(() => controller.abort(), ROBLOX_PROXY_TIMEOUT_MS);
       let usersJson: GroupUsersPage | null = null;
 
       try {
@@ -281,74 +333,35 @@ export async function getRobloxGroupMembersSnapshot(
       cursor = nextCursor;
     }
 
-    const members = Array.from(byId.values());
-    if (members.length === 0) return [];
+    const members = Array.from(byId.values()).slice(0, 15);
+    if (members.length === 0) return cached?.items ?? [];
 
-    // Busca thumbnails Headshot 150x150 (com fallback Busto) via thumbnails.roproxy.com em chunks de 50 (lotes paralelos de 4)
+    // Busca rápida de thumbnails Headshot 150x150 com timeout estrito de 3s
     const thumbMap = new Map<number, string>();
     const urlFrequency = new Map<string, number>();
-    const chunks: RobloxGroupMemberItem[][] = [];
-    for (let i = 0; i < members.length; i += 50) {
-      chunks.push(members.slice(i, i + 50));
-    }
-
-    for (let b = 0; b < chunks.length; b += 4) {
-      const batch = chunks.slice(b, b + 4);
-      await Promise.all(
-        batch.map(async (chunk) => {
-          const idsCsv = chunk.map((m) => m.robloxId).join(",");
-          if (!idsCsv) return;
-          try {
-            const hsJson = await queuedFetchJson<{
-              data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-            }>(
-              `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
-              undefined,
-              { timeoutMs: 4500 },
-            );
-
-            for (const t of hsJson?.data ?? []) {
-              if (
-                t.state === "Completed" &&
-                typeof t.targetId === "number" &&
-                typeof t.imageUrl === "string" &&
-                !isBannedAvatarUrl(t.imageUrl)
-              ) {
-                thumbMap.set(t.targetId, t.imageUrl);
-                urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
-              }
-            }
-
-            const missingCsv = chunk
-              .filter((m) => !thumbMap.has(m.robloxId))
-              .map((m) => m.robloxId)
-              .join(",");
-            if (missingCsv) {
-              const bustJson = await queuedFetchJson<{
-                data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-              }>(
-                `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${missingCsv}&size=420x420&format=Png&isCircular=false`,
-                undefined,
-                { timeoutMs: 4500 },
-              );
-              for (const t of bustJson?.data ?? []) {
-                if (
-                  t.state === "Completed" &&
-                  typeof t.targetId === "number" &&
-                  typeof t.imageUrl === "string" &&
-                  !thumbMap.has(t.targetId) &&
-                  !isBannedAvatarUrl(t.imageUrl)
-                ) {
-                  thumbMap.set(t.targetId, t.imageUrl);
-                  urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
-                }
-              }
-            }
-          } catch {
-            // Fallback silencioso para o pool único
-          }
-        }),
+    const idsCsv = members.map((m) => m.robloxId).join(",");
+    try {
+      const hsJson = await queuedFetchJson<{
+        data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
+      }>(
+        `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
+        undefined,
+        { timeoutMs: ROBLOX_PROXY_TIMEOUT_MS, maxRetries: 0 },
       );
+
+      for (const t of hsJson?.data ?? []) {
+        if (
+          t.state === "Completed" &&
+          typeof t.targetId === "number" &&
+          typeof t.imageUrl === "string" &&
+          !isBannedAvatarUrl(t.imageUrl)
+        ) {
+          thumbMap.set(t.targetId, t.imageUrl);
+          urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
+        }
+      }
+    } catch {
+      // Fallback silencioso para o pool único
     }
 
     for (const [url, count] of urlFrequency.entries()) {
@@ -367,7 +380,7 @@ export async function getRobloxGroupMembersSnapshot(
     const { approvedById, rejectedIds, avatarApiResponded } = await verifyUsersAdvancedSkinsBatch(
       candidateIds,
       thumbMap,
-      20,
+      15,
     );
 
     const usedUrls = new Set<string>();
@@ -384,11 +397,20 @@ export async function getRobloxGroupMembersSnapshot(
       verifiedMembers.push(m);
     }
 
-    if (verifiedMembers.length > 0) return verifiedMembers;
-    return members.filter((m) => !rejectedIds.has(m.robloxId));
+    const finalMembers =
+      verifiedMembers.length > 0
+        ? verifiedMembers
+        : members.filter((m) => !rejectedIds.has(m.robloxId));
+    if (finalMembers.length > 0) {
+      serverGroupSnapshotCache.set(groupId, {
+        items: finalMembers,
+        expiresAt: Date.now() + ROBLOX_CACHE_TTL_MS,
+      });
+    }
+    return finalMembers;
   } catch (err) {
     console.warn("getRobloxGroupMembersSnapshot error:", err);
-    return [];
+    return cached?.items ?? [];
   }
 }
 

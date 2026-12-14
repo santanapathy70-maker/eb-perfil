@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -32,6 +32,11 @@ import { parseExtraData } from "@/lib/app-types";
 import { formatCompactCoins, formatDate } from "@/lib/format";
 import { getSimulatedMemberById, type MemberOnlineStatus } from "@/lib/simulated-army";
 import { pushLiveNotification } from "@/lib/notifications";
+import {
+  DEFAULT_CACHE_TTL_MS,
+  DEFAULT_NETWORK_TIMEOUT_MS,
+  fetchWithCacheAndTimeout,
+} from "@/lib/performance";
 import {
   SUPREME_CREATOR_BANNER_ID,
   frameInfo,
@@ -71,19 +76,9 @@ export const Route = createFileRoute("/_authenticated/militares/$id")({
       { name: "robots", content: "noindex" },
     ],
   }),
-  loader: async ({ context, params }) => {
-    try {
-      const [members, me] = await Promise.all([
-        context.queryClient.ensureQueryData(directoryQuery),
-        context.queryClient.ensureQueryData(meQuery),
-      ]);
-      const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
-      const foundSim = simEnabled ? getSimulatedMemberById(params.id) : null;
-      if (!members.some((m) => m.id === params.id) && !foundSim) throw notFound();
-    } catch (err) {
-      if (typeof err === "object" && err !== null && "isNotFound" in err) throw err;
-      // Em caso de oscilação de rede, permite a renderização da página com fallback
-    }
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(directoryQuery);
+    void context.queryClient.prefetchQuery(meQuery);
   },
   component: FichaPage,
   errorComponent: RouteError,
@@ -268,21 +263,31 @@ function FichaPageInner() {
     });
     if (!member.roblox_id) return;
     try {
-      const res = await fetch(`/api/roblox-avatar-3d?userId=${member.roblox_id}`);
-      if (res.ok) {
-        const json = (await res.json()) as {
-          fullBodyUrl?: string | null;
-          bustUrl?: string | null;
-          avatar3dUrl?: string | null;
-        };
-        const chosen = json.fullBodyUrl || json.bustUrl || json.avatar3dUrl || null;
-        setViewer3d((prev) => ({
-          ...prev,
-          loading: false,
-          imageUrl: chosen ?? prev.imageUrl,
-        }));
-        return;
-      }
+      const chosen = await fetchWithCacheAndTimeout<string | null>(
+        `avatar_3d:${member.roblox_id}`,
+        async (signal) => {
+          const res = await fetch(`/api/roblox-avatar-3d?userId=${member.roblox_id}`, { signal });
+          if (!res.ok) return null;
+          const json = (await res.json()) as {
+            fullBodyUrl?: string | null;
+            bustUrl?: string | null;
+            avatar3dUrl?: string | null;
+          };
+          return json.fullBodyUrl || json.bustUrl || json.avatar3dUrl || null;
+        },
+        {
+          ttlMs: DEFAULT_CACHE_TTL_MS,
+          timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+          label: "Avatar 3D Roblox",
+          fallback: null,
+        },
+      );
+      setViewer3d((prev) => ({
+        ...prev,
+        loading: false,
+        imageUrl: chosen ?? prev.imageUrl,
+      }));
+      return;
     } catch {
       // Silencioso para fallback
     }
@@ -327,7 +332,7 @@ function FichaPageInner() {
     <>
       <BackLink />
       <PageHeader title="Ficha do militar" />
-      <section className="animate-cascade rounded-xl border border-border bg-card p-5">
+      <section className="rounded-xl border border-border bg-card p-5">
         {canShowMainBanner ? (
           <div className="mb-4">
             <ProfileBanner
@@ -538,7 +543,7 @@ function FichaPageInner() {
               <dd
                 className={`min-w-0 break-words text-right font-semibold ${
                   label.startsWith("Patente Ativa") && isHighOrSpecialRank(member.rank)
-                    ? "rank-shimmer text-primary"
+                    ? "font-bold text-primary"
                     : ""
                 }`}
               >
@@ -672,7 +677,7 @@ function FichaPageInner() {
                       alt={`Avatar 3D de ${member.nick}`}
                       loading="lazy"
                       decoding="async"
-                      className="h-60 w-60 object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.65)]"
+                      className="h-60 w-60 object-contain"
                       referrerPolicy="no-referrer"
                     />
                   ) : (

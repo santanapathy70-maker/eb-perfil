@@ -42,7 +42,9 @@ export const Route = createFileRoute("/_authenticated/missoes")({
       { property: "og:type", content: "website" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(meQuery),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+  },
   component: MissoesPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,

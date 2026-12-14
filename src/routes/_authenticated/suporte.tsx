@@ -35,11 +35,10 @@ export const Route = createFileRoute("/_authenticated/suporte")({
       { property: "og:type", content: "website" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(supportTicketsQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(supportTicketsQuery);
+  },
   component: SuporteRouteShell,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,

@@ -46,7 +46,11 @@ import { syncRobloxMapEvent } from "@/lib/roblox.functions";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { LoadMoreBar } from "@/components/load-more-bar";
-import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/performance";
+import {
+  DEFAULT_LIST_PAGE_SIZE,
+  DEFAULT_NETWORK_TIMEOUT_MS,
+  withAbortTimeout,
+} from "@/lib/performance";
 import { ConfettiBurst } from "@/components/confetti";
 import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
@@ -74,13 +78,12 @@ export const Route = createFileRoute("/_authenticated/avisos")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(avisosQuery),
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(mapEventQuery),
-      context.queryClient.ensureQueryData(shopQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(avisosQuery);
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(mapEventQuery);
+    void context.queryClient.prefetchQuery(shopQuery);
+  },
   component: UpdatesPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -113,7 +116,11 @@ function UpdatesPage() {
     } catch {
       // ignore storage failure
     }
-    void runMapSync({ data: { syncedByNick: me.profile.nick } })
+    void withAbortTimeout(
+      () => runMapSync({ data: { syncedByNick: me.profile.nick } }),
+      DEFAULT_NETWORK_TIMEOUT_MS,
+      "Sincronização do Mapa Roblox",
+    )
       .then(async (snapshot) => {
         if (!snapshot) return;
         saveCachedMapEvent(snapshot);
@@ -133,7 +140,11 @@ function UpdatesPage() {
 
   const syncMapNow = useAction(
     async () => {
-      const snapshot = await runMapSync({ data: { syncedByNick: me.profile.nick } });
+      const snapshot = await withAbortTimeout(
+        () => runMapSync({ data: { syncedByNick: me.profile.nick } }),
+        DEFAULT_NETWORK_TIMEOUT_MS,
+        "Sincronização do Mapa Roblox",
+      );
       saveCachedMapEvent(snapshot);
       if (me.isAdmin || me.isCreator) {
         try {
@@ -244,7 +255,7 @@ function UpdatesPage() {
           backgroundImage: theme.gradientCss,
           borderColor: theme.borderHex,
         }}
-        className="mb-5 rounded-2xl border-2 p-4 sm:p-5 shadow-lg transition-all"
+        className="mb-5 rounded-2xl border-2 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1.5">

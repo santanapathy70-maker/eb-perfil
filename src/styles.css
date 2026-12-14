@@ -181,84 +181,67 @@
 }
 .avatar-frame-aco {
   background: linear-gradient(160deg, var(--foreground), var(--frame-aco) 45%, var(--muted));
-  box-shadow: 0 0 0 1px var(--frame-aco);
 }
 .avatar-frame-ouro {
   background: linear-gradient(135deg, var(--frame-ouro), var(--primary), var(--frame-ouro));
-  box-shadow: 0 0 12px -2px var(--frame-ouro);
 }
 .avatar-frame-fogo {
   background: linear-gradient(0deg, var(--frame-fogo), var(--primary), var(--frame-ouro));
-  box-shadow: 0 0 16px -2px var(--frame-fogo);
 }
 .avatar-frame-aura {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     var(--frame-aura),
     var(--frame-ouro),
     var(--frame-aco),
     var(--frame-aura)
   );
-  box-shadow: 0 0 20px -2px var(--frame-aura);
-  animation: aura-spin 6s linear infinite;
 }
 .avatar-frame-vip-dourada {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     var(--frame-vip),
     oklch(0.95 0.1 95),
     var(--primary),
     var(--frame-vip)
   );
-  box-shadow: 0 0 22px -2px var(--frame-vip);
-  animation: aura-spin 4.5s linear infinite;
 }
 .avatar-frame-zio-secreta {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     var(--frame-zio),
     oklch(0.18 0.02 150),
     var(--frame-ouro),
     oklch(0.18 0.02 150),
     var(--frame-zio)
   );
-  box-shadow: 0 0 26px -1px var(--frame-zio);
-  animation: aura-spin 3.5s linear infinite;
 }
-/* 16 Molduras Animadas da Loja de Moedas + 2 Molduras Limitadas */
 .avatar-frame-plasma-azul {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.7 0.22 230),
     oklch(0.88 0.14 200),
     oklch(0.42 0.16 255),
     oklch(0.7 0.22 230)
   );
-  box-shadow: 0 0 18px -2px oklch(0.74 0.21 220);
-  animation: aura-spin 3.2s linear infinite;
 }
 .avatar-frame-aura-dourada-giratoria {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.88 0.17 88),
     oklch(0.55 0.14 70),
     oklch(0.95 0.12 95),
     oklch(0.88 0.17 88)
   );
-  box-shadow: 0 0 22px -2px oklch(0.86 0.17 86);
-  animation: aura-spin 3.8s linear infinite;
 }
 
-/* Moldura Exclusiva Prismática Giratória do Creator (anéis e segmentos separados com rastro luminoso) */
+/* Moldura Exclusiva Prismática do Creator */
 .avatar-frame-creator-prismatico {
   position: relative;
   padding: 5px;
   border-radius: 1.15rem;
   background: transparent;
   overflow: visible;
-  box-shadow:
-    0 0 22px -1px oklch(0.76 0.22 210 / 70%),
-    0 0 34px -2px oklch(0.74 0.24 310 / 55%);
 }
 .avatar-frame-creator-prismatico-ring-outer {
   position: absolute;
@@ -279,7 +262,6 @@
     oklch(0.78 0.24 325) 274deg 344deg,
     transparent 344deg 360deg
   );
-  animation: prism-spin 3.2s linear infinite;
   pointer-events: none;
   z-index: 0;
 }
@@ -298,25 +280,8 @@
     oklch(0.76 0.24 25) 258deg 325deg,
     transparent 325deg 360deg
   );
-  animation: prism-spin-reverse 2.4s linear infinite;
   pointer-events: none;
   z-index: 0;
-}
-@keyframes prism-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes prism-spin-reverse {
-  from {
-    transform: rotate(360deg);
-  }
-  to {
-    transform: rotate(0deg);
-  }
 }
 .avatar-frame-fogo-carmesim-pulsante {
   background: linear-gradient(
@@ -325,12 +290,10 @@
     oklch(0.82 0.18 55),
     oklch(0.58 0.22 18)
   );
-  box-shadow: 0 0 20px 0px oklch(0.68 0.23 28);
-  animation: frame-pulse 1.8s ease-in-out infinite;
 }
 .avatar-frame-neon-rgb {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.72 0.24 25),
     oklch(0.85 0.2 95),
     oklch(0.78 0.22 145),
@@ -338,30 +301,24 @@
     oklch(0.72 0.24 310),
     oklch(0.72 0.24 25)
   );
-  box-shadow: 0 0 22px -2px oklch(0.78 0.2 260);
-  animation: aura-spin 2.6s linear infinite;
 }
 .avatar-frame-cristal-esmeralda {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.78 0.2 155),
     oklch(0.92 0.12 165),
     oklch(0.36 0.12 160),
     oklch(0.78 0.2 155)
   );
-  box-shadow: 0 0 18px -2px oklch(0.76 0.19 155);
-  animation: aura-spin 4.4s linear infinite;
 }
 .avatar-frame-trovao-violeta {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.68 0.24 295),
     oklch(0.92 0.12 275),
     oklch(0.3 0.14 290),
     oklch(0.68 0.24 295)
   );
-  box-shadow: 0 0 20px -2px oklch(0.72 0.22 295);
-  animation: aura-spin 2.8s linear infinite;
 }
 .avatar-frame-escudo-ciano {
   background: linear-gradient(
@@ -370,184 +327,109 @@
     oklch(0.45 0.15 215),
     oklch(0.88 0.14 185)
   );
-  box-shadow: 0 0 18px -2px oklch(0.8 0.18 195);
-  animation: frame-pulse 2.2s ease-in-out infinite;
 }
 .avatar-frame-coroa-luz-branca {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.97 0.02 95),
     oklch(0.82 0.1 85),
     oklch(0.99 0.01 90),
     oklch(0.78 0.06 230),
     oklch(0.97 0.02 95)
   );
-  box-shadow: 0 0 24px -1px oklch(0.95 0.04 95 / 75%);
-  animation: aura-spin 4s linear infinite;
 }
 .avatar-frame-orbita-estelar {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.28 0.08 265),
     oklch(0.86 0.17 85),
     oklch(0.68 0.21 305),
     oklch(0.28 0.08 265)
   );
-  box-shadow: 0 0 20px -2px oklch(0.74 0.19 295);
-  animation: aura-spin 5s linear infinite;
 }
 .avatar-frame-chama-negra-roxa {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.18 0.05 290),
     oklch(0.68 0.25 315),
     oklch(0.14 0.04 275),
     oklch(0.72 0.23 295),
     oklch(0.18 0.05 290)
   );
-  box-shadow: 0 0 22px -1px oklch(0.66 0.24 305);
-  animation: aura-spin 3.1s linear infinite;
 }
 .avatar-frame-radar-militar-verde {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.78 0.22 145) 0deg 65deg,
     oklch(0.22 0.05 155) 65deg 360deg
   );
-  box-shadow: 0 0 18px -2px oklch(0.74 0.2 145);
-  animation: aura-spin 2.4s linear infinite;
 }
 .avatar-frame-engrenagem-dourada {
   background: repeating-conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.86 0.16 84) 0deg 18deg,
     oklch(0.28 0.06 75) 18deg 36deg
   );
-  box-shadow: 0 0 18px -2px oklch(0.82 0.16 84);
-  animation: aura-spin 6s linear infinite;
 }
 .avatar-frame-estrela-supernova {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.92 0.15 88),
     oklch(0.72 0.24 35),
     oklch(0.75 0.22 300),
     oklch(0.86 0.18 195),
     oklch(0.92 0.15 88)
   );
-  box-shadow: 0 0 24px 0px oklch(0.84 0.18 75);
-  animation: aura-spin 2.9s linear infinite;
 }
 .avatar-frame-aura-glacial-azul {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.88 0.12 215),
     oklch(0.96 0.04 220),
     oklch(0.64 0.17 235),
     oklch(0.88 0.12 215)
   );
-  box-shadow: 0 0 20px -2px oklch(0.84 0.14 218);
-  animation: aura-spin 4.2s linear infinite;
 }
 .avatar-frame-espinhos-rubi {
   background: repeating-conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.68 0.24 22) 0deg 22deg,
     oklch(0.22 0.06 20) 22deg 45deg
   );
-  box-shadow: 0 0 20px -1px oklch(0.68 0.23 22);
-  animation: aura-spin 4.6s linear infinite;
 }
 .avatar-frame-prisma-holografico {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.86 0.18 195),
     oklch(0.84 0.2 325),
     oklch(0.9 0.16 95),
     oklch(0.82 0.18 155),
     oklch(0.86 0.18 195)
   );
-  box-shadow: 0 0 24px -1px oklch(0.84 0.18 280);
-  animation: aura-spin 2.2s linear infinite;
 }
 .avatar-frame-lim-coroa-suprema {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.95 0.14 88),
     oklch(0.32 0.08 65),
     oklch(0.88 0.18 82),
     oklch(0.98 0.08 92),
     oklch(0.95 0.14 88)
   );
-  box-shadow: 0 0 28px 1px oklch(0.88 0.17 85);
-  animation: aura-spin 2.5s linear infinite;
 }
 .avatar-frame-lim-trono-cosmico {
   background: conic-gradient(
-    from var(--aura-angle, 0deg),
+    from 0deg,
     oklch(0.75 0.24 305),
     oklch(0.92 0.16 86),
     oklch(0.72 0.22 215),
     oklch(0.75 0.24 305)
   );
-  box-shadow: 0 0 30px 1px oklch(0.78 0.22 295);
-  animation: aura-spin 2.1s linear infinite;
-}
-@keyframes frame-pulse {
-  0%,
-  100% {
-    filter: brightness(1);
-    transform: scale(1);
-  }
-  50% {
-    filter: brightness(1.22);
-    transform: scale(1.02);
-  }
-}
-@property --aura-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-@keyframes aura-spin {
-  to {
-    --aura-angle: 360deg;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .avatar-frame-aura,
-  .avatar-frame-vip-dourada,
-  .avatar-frame-zio-secreta,
-  .avatar-frame-plasma-azul,
-  .avatar-frame-aura-dourada-giratoria,
-  .avatar-frame-fogo-carmesim-pulsante,
-  .avatar-frame-neon-rgb,
-  .avatar-frame-cristal-esmeralda,
-  .avatar-frame-trovao-violeta,
-  .avatar-frame-escudo-ciano,
-  .avatar-frame-coroa-luz-branca,
-  .avatar-frame-orbita-estelar,
-  .avatar-frame-chama-negra-roxa,
-  .avatar-frame-radar-militar-verde,
-  .avatar-frame-engrenagem-dourada,
-  .avatar-frame-estrela-supernova,
-  .avatar-frame-aura-glacial-azul,
-  .avatar-frame-espinhos-rubi,
-  .avatar-frame-prisma-holografico,
-  .avatar-frame-lim-coroa-suprema,
-  .avatar-frame-lim-trono-cosmico {
-    animation: none;
-  }
 }
 
-/* Brilho tático nos botões principais */
+/* Resposta tática instantânea ao toque */
 .btn-glow {
-  transition:
-    transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1),
-    box-shadow 0.2s ease;
-}
-.btn-glow:hover:not(:disabled) {
-  box-shadow: 0 0 18px -4px color-mix(in oklab, var(--primary) 70%, transparent);
+  transition: transform 0.1s ease-out;
 }
 .btn-glow:active:not(:disabled) {
   transform: scale(0.97);
@@ -575,210 +457,60 @@
   animation: confetti-fall 2.2s cubic-bezier(0.15, 0.85, 0.35, 1) forwards;
 }
 
-@keyframes bulb-blink {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.35;
-    transform: scale(0.8);
-  }
-}
 .roulette-bulb {
-  animation: bulb-blink 0.9s ease-in-out infinite;
+  opacity: 0.9;
 }
 
-/* Entrada suave ao trocar de aba ou abrir um bloco. */
 @utility animate-fade-in {
-  animation: fade-in 0.3s ease-out both;
-}
-@keyframes fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  opacity: 1;
 }
 
-/* Entrada em cascata leve para cartões e listas */
 .animate-cascade {
-  animation: cascade-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: min(calc(var(--stagger, 0) * 30ms), 180ms);
-}
-@keyframes cascade-in {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+  opacity: 1;
 }
 
-/* Brilho metálico passando por patentes altas, VIP e exclusivas */
 .rank-shimmer {
-  position: relative;
-  overflow: hidden;
-  background-image: linear-gradient(
-    110deg,
-    currentColor 0%,
-    currentColor 38%,
-    oklch(0.97 0.08 92) 50%,
-    currentColor 62%,
-    currentColor 100%
-  );
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: metallic-sweep 3.4s linear infinite;
+  font-weight: 700;
 }
 .badge-shimmer {
   position: relative;
   overflow: hidden;
 }
-.badge-shimmer::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: 45%;
-  background: linear-gradient(
-    105deg,
-    transparent 0%,
-    rgba(255, 240, 190, 0.28) 50%,
-    transparent 100%
-  );
-  transform: translate3d(-150%, 0, 0);
-  animation: badge-glint 3.6s ease-in-out infinite;
-  pointer-events: none;
-}
-@keyframes metallic-sweep {
-  0% {
-    background-position: 120% 50%;
-  }
-  100% {
-    background-position: -120% 50%;
-  }
-}
-@keyframes badge-glint {
-  0%,
-  55% {
-    transform: translate3d(-150%, 0, 0);
-  }
-  100% {
-    transform: translate3d(320%, 0, 0);
-  }
-}
-
-/* Pulso leve em notificações e recompensas disponíveis */
 .icon-pulse {
-  animation: icon-pulse 1.8s ease-in-out infinite;
-}
-@keyframes icon-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    filter: drop-shadow(0 0 0 transparent);
-  }
-  50% {
-    transform: scale(1.1);
-    filter: drop-shadow(0 0 8px color-mix(in oklab, var(--primary) 75%, transparent));
-  }
+  display: inline-block;
 }
 
-/* Banners animados de perfil (GPU/CSS leve) */
+/* Banners de perfil (GPU ultra-leve, sem animações contínuas) */
 .profile-banner-base {
   position: relative;
   overflow: hidden;
   isolation: isolate;
 }
-.profile-banner-base::after {
-  content: "";
-  position: absolute;
-  inset: -40% -60%;
-  background: linear-gradient(
-    115deg,
-    transparent 35%,
-    rgba(255, 232, 165, 0.14) 50%,
-    transparent 65%
-  );
-  transform: translate3d(-45%, 0, 0);
-  animation: banner-sheen 5.5s ease-in-out infinite;
-  pointer-events: none;
-}
-@keyframes banner-sheen {
-  0%,
-  35% {
-    transform: translate3d(-45%, 0, 0);
-  }
-  100% {
-    transform: translate3d(55%, 0, 0);
-  }
-}
-@keyframes banner-gradient-flow {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
-  }
-}
 
-/* Tags coloridas, brilhantes e com animação contínua */
+/* Tags coloridas (sem sombras pesadas ou pulsos em loop) */
 .tag-glow {
   position: relative;
   overflow: hidden;
-  box-shadow:
-    0 0 12px -2px color-mix(in oklab, var(--badge) 65%, transparent),
-    inset 0 0 8px -4px color-mix(in oklab, var(--badge) 55%, transparent);
-  text-shadow: 0 0 8px color-mix(in oklab, var(--badge) 55%, transparent);
-  animation: tag-pulse-glow 2.6s ease-in-out infinite;
 }
-.tag-anim-creator {
-  box-shadow:
-    0 0 18px -1px color-mix(in oklab, var(--tag-creator) 90%, transparent),
-    inset 0 0 10px -2px color-mix(in oklab, var(--tag-creator) 60%, transparent);
-  animation: tag-pulse-glow 1.8s ease-in-out infinite;
-}
+.tag-anim-creator,
 .tag-anim-subcreator,
-.tag-anim-vip {
-  animation: tag-pulse-glow 2.1s ease-in-out infinite;
-}
-.tag-anim-zio {
-  box-shadow:
-    0 0 16px -1px color-mix(in oklab, var(--tag-zio) 85%, transparent),
-    inset 0 0 8px -2px color-mix(in oklab, var(--tag-zio) 50%, transparent);
-  animation: tag-pulse-glow 1.9s ease-in-out infinite;
-}
+.tag-anim-vip,
+.tag-anim-zio,
 .tag-anim-headadmin,
 .tag-anim-elite,
 .tag-anim-lenda,
-.tag-anim-operacoes {
-  animation: tag-pulse-glow 2.3s ease-in-out infinite;
-}
+.tag-anim-operacoes,
 .tag-anim-veterano,
 .tag-anim-instrutor,
 .tag-anim-atirador,
 .tag-anim-estrategista,
-.tag-anim-comandante {
-  animation: tag-pulse-glow 2.8s ease-in-out infinite;
-}
+.tag-anim-comandante,
 .tag-anim-neon,
 .tag-anim-cosmico,
 .tag-anim-fogo {
-  animation: tag-pulse-glow 1.85s ease-in-out infinite;
+  opacity: 1;
 }
 
-/* Tag Exclusiva 'CREATOR' Prismática (arco-íris holográfico + brilho + pulso + partículas) */
 .tag-anim-creator-prismatico {
   position: relative;
   overflow: hidden;
@@ -793,77 +525,39 @@
     oklch(0.56 0.24 295),
     oklch(0.62 0.24 25)
   );
-  background-size: 320% 320%;
-  text-shadow:
-    0 1px 2px oklch(0.12 0.02 250 / 90%),
-    0 0 10px oklch(0.96 0.12 90 / 85%);
-  animation:
-    banner-gradient-flow 2.8s linear infinite,
-    prism-tag-pulse 1.9s ease-in-out infinite;
 }
 .tag-prism-sparkle {
   position: absolute;
   border-radius: 9999px;
   background: oklch(0.99 0.04 95);
-  box-shadow: 0 0 6px oklch(0.96 0.14 95);
   pointer-events: none;
-  animation: prism-sparkle-twinkle 1.6s ease-in-out infinite;
-}
-@keyframes prism-tag-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    box-shadow:
-      0 0 14px 0px oklch(0.76 0.22 200 / 80%),
-      0 0 26px -2px oklch(0.74 0.24 310 / 65%),
-      inset 0 0 10px -2px oklch(0.98 0.08 95 / 60%);
-  }
-  50% {
-    transform: scale(1.03);
-    box-shadow:
-      0 0 22px 2px oklch(0.84 0.2 145 / 90%),
-      0 0 34px 0px oklch(0.78 0.24 320 / 80%),
-      inset 0 0 14px -1px oklch(0.99 0.06 95 / 80%);
-  }
 }
 
-/* 5 Efeitos Animados de Nick + Nick Exclusivo Prismático do Creator */
+/* Efeitos de Nick (estáticos ultra leves sem reflow/loop contínuo) */
 .nick-effect-dourado {
   background-image: linear-gradient(
     110deg,
     oklch(0.84 0.16 82) 0%,
-    oklch(0.98 0.1 95) 45%,
-    oklch(0.78 0.18 72) 65%,
-    oklch(0.95 0.12 90) 100%
+    oklch(0.98 0.1 95) 50%,
+    oklch(0.78 0.18 72) 100%
   );
-  background-size: 240% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 8px oklch(0.84 0.17 85 / 60%));
-  animation: metallic-sweep 2.8s linear infinite;
 }
 .nick-effect-fogo {
   background-image: linear-gradient(
     90deg,
     oklch(0.72 0.24 25),
     oklch(0.86 0.2 62),
-    oklch(0.68 0.24 20),
     oklch(0.9 0.18 78)
   );
-  background-size: 260% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 10px oklch(0.72 0.24 32 / 75%));
-  animation: metallic-sweep 2.2s linear infinite;
 }
 .nick-effect-neon-azul {
   color: oklch(0.88 0.16 205);
-  text-shadow:
-    0 0 6px oklch(0.78 0.21 215),
-    0 0 16px oklch(0.72 0.22 225 / 80%);
-  animation: icon-pulse 2s ease-in-out infinite;
 }
 .nick-effect-rgb {
   background-image: linear-gradient(
@@ -872,30 +566,22 @@
     oklch(0.88 0.2 95),
     oklch(0.8 0.22 148),
     oklch(0.8 0.2 215),
-    oklch(0.76 0.24 305),
-    oklch(0.76 0.24 25)
+    oklch(0.76 0.24 305)
   );
-  background-size: 300% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 8px oklch(0.8 0.18 250 / 55%));
-  animation: metallic-sweep 2.4s linear infinite;
 }
 .nick-effect-roxo-cosmico {
   background-image: linear-gradient(
     105deg,
     oklch(0.78 0.23 300),
     oklch(0.92 0.14 325),
-    oklch(0.74 0.22 270),
-    oklch(0.88 0.18 310)
+    oklch(0.74 0.22 270)
   );
-  background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 10px oklch(0.76 0.22 305 / 70%));
-  animation: metallic-sweep 2.8s linear infinite;
 }
 .nick-creator-prismatic-wrap {
   position: relative;
@@ -906,87 +592,18 @@
 .nick-prism-char {
   display: inline-block;
   font-weight: 800;
-  animation: nick-prism-cycle 2.8s linear infinite;
-  animation-delay: calc(var(--char-i, 0) * -0.22s);
+  color: oklch(0.92 0.16 88);
 }
 .nick-prism-crown {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  animation: prism-crown-float 2.2s ease-in-out infinite;
-  filter: drop-shadow(0 0 8px oklch(0.88 0.19 88 / 90%));
 }
 .nick-prism-sparkle {
   display: inline-block;
   font-size: 0.72em;
   line-height: 1;
   color: oklch(0.95 0.14 95);
-  text-shadow: 0 0 8px oklch(0.84 0.2 200);
-  animation: prism-sparkle-twinkle 1.7s ease-in-out infinite;
-}
-@keyframes nick-prism-cycle {
-  0%,
-  100% {
-    color: oklch(0.78 0.24 25);
-    text-shadow: 0 0 10px oklch(0.74 0.24 25 / 80%);
-  }
-  16% {
-    color: oklch(0.9 0.19 86);
-    text-shadow: 0 0 10px oklch(0.88 0.18 86 / 80%);
-  }
-  33% {
-    color: oklch(0.84 0.22 148);
-    text-shadow: 0 0 10px oklch(0.8 0.22 148 / 80%);
-  }
-  50% {
-    color: oklch(0.85 0.19 205);
-    text-shadow: 0 0 10px oklch(0.82 0.2 205 / 80%);
-  }
-  67% {
-    color: oklch(0.78 0.22 265);
-    text-shadow: 0 0 10px oklch(0.75 0.22 265 / 80%);
-  }
-  84% {
-    color: oklch(0.82 0.24 322);
-    text-shadow: 0 0 10px oklch(0.78 0.24 322 / 80%);
-  }
-}
-@keyframes prism-crown-float {
-  0%,
-  100% {
-    transform: translateY(0) scale(1);
-    filter: drop-shadow(0 0 6px oklch(0.88 0.18 86 / 85%));
-  }
-  50% {
-    transform: translateY(-2px) scale(1.1);
-    filter: drop-shadow(0 0 12px oklch(0.82 0.22 205 / 95%));
-  }
-}
-@keyframes prism-sparkle-twinkle {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scale(0.75);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.25);
-  }
-}
-@keyframes tag-pulse-glow {
-  0%,
-  100% {
-    filter: brightness(1);
-    box-shadow:
-      0 0 10px -2px color-mix(in oklab, var(--badge) 60%, transparent),
-      inset 0 0 6px -3px color-mix(in oklab, var(--badge) 40%, transparent);
-  }
-  50% {
-    filter: brightness(1.18);
-    box-shadow:
-      0 0 18px 0px color-mix(in oklab, var(--badge) 88%, transparent),
-      inset 0 0 10px -2px color-mix(in oklab, var(--badge) 65%, transparent);
-  }
 }
 
 .banner-tatico-noturno {
@@ -997,10 +614,7 @@
     oklch(0.17 0.03 195),
     oklch(0.32 0.1 148)
   );
-  background-size: 260% 260%;
-  animation: banner-gradient-flow 9s ease infinite;
 }
-
 .banner-camuflagem-animada {
   background:
     repeating-linear-gradient(
@@ -1010,24 +624,16 @@
       oklch(0.31 0.07 115 / 70%) 36px 52px
     ),
     linear-gradient(120deg, oklch(0.2 0.04 145), oklch(0.28 0.07 130));
-  background-size: 220% 220%;
-  animation: banner-gradient-flow 8s linear infinite;
 }
-
 .banner-ondas-neon {
   background: linear-gradient(
     115deg,
     oklch(0.16 0.05 265),
     oklch(0.46 0.22 200),
     oklch(0.32 0.2 305),
-    oklch(0.5 0.21 175),
-    oklch(0.16 0.05 265)
+    oklch(0.5 0.21 175)
   );
-  background-size: 320% 320%;
-  box-shadow: inset 0 0 28px -8px oklch(0.68 0.22 200 / 55%);
-  animation: banner-gradient-flow 4.8s ease infinite;
 }
-
 .banner-ouro-imperial {
   background: linear-gradient(
     120deg,
@@ -1036,25 +642,16 @@
     oklch(0.28 0.07 65),
     oklch(0.72 0.16 84)
   );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 6.5s ease infinite;
 }
-
 .banner-fogo-combate {
-  background:
-    radial-gradient(circle at 20% 85%, oklch(0.75 0.2 55 / 45%), transparent 45%),
-    radial-gradient(circle at 75% 80%, oklch(0.65 0.22 30 / 45%), transparent 45%),
-    linear-gradient(
-      125deg,
-      oklch(0.2 0.08 25),
-      oklch(0.48 0.2 35),
-      oklch(0.64 0.19 60),
-      oklch(0.22 0.09 20)
-    );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 4.5s ease infinite;
+  background: linear-gradient(
+    125deg,
+    oklch(0.2 0.08 25),
+    oklch(0.48 0.2 35),
+    oklch(0.64 0.19 60),
+    oklch(0.22 0.09 20)
+  );
 }
-
 .banner-matrix-digital {
   background:
     repeating-linear-gradient(
@@ -1070,75 +667,43 @@
       oklch(0.15 0.04 160),
       oklch(0.32 0.16 142)
     );
-  background-size: 160% 280%;
-  box-shadow: inset 0 0 24px -6px oklch(0.72 0.22 145 / 45%);
-  animation: matrix-rain 4.2s linear infinite;
 }
-@keyframes matrix-rain {
-  0% {
-    background-position: 0% 0%;
-  }
-  100% {
-    background-position: 0% 200%;
-  }
-}
-
 .banner-relampago-elite {
-  background:
-    linear-gradient(108deg, transparent 42%, oklch(0.92 0.12 220 / 28%) 50%, transparent 58%),
-    linear-gradient(
-      130deg,
-      oklch(0.17 0.05 250),
-      oklch(0.38 0.15 235),
-      oklch(0.68 0.17 82),
-      oklch(0.2 0.06 260)
-    );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 4.2s ease infinite;
+  background: linear-gradient(
+    130deg,
+    oklch(0.17 0.05 250),
+    oklch(0.38 0.15 235),
+    oklch(0.68 0.17 82),
+    oklch(0.2 0.06 260)
+  );
 }
-
 .banner-galaxia-cosmica {
-  background:
-    radial-gradient(circle at 25% 35%, oklch(0.75 0.18 300 / 38%), transparent 45%),
-    radial-gradient(circle at 75% 65%, oklch(0.78 0.16 82 / 34%), transparent 42%),
-    linear-gradient(
-      135deg,
-      oklch(0.14 0.06 285),
-      oklch(0.28 0.14 315),
-      oklch(0.2 0.09 250),
-      oklch(0.36 0.14 295)
-    );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 7s ease infinite;
+  background: linear-gradient(
+    135deg,
+    oklch(0.14 0.06 285),
+    oklch(0.28 0.14 315),
+    oklch(0.2 0.09 250),
+    oklch(0.36 0.14 295)
+  );
 }
-
 .banner-alto-comando {
   background: linear-gradient(
     120deg,
     oklch(0.2 0.04 148),
     oklch(0.62 0.16 82),
     oklch(0.25 0.06 75),
-    oklch(0.78 0.17 86),
-    oklch(0.2 0.04 148)
+    oklch(0.78 0.17 86)
   );
-  background-size: 320% 320%;
-  animation: banner-gradient-flow 5.8s ease infinite;
 }
-
 .banner-zio-secreto {
   background: linear-gradient(
     120deg,
     oklch(0.14 0.02 150),
     oklch(0.48 0.18 52),
     oklch(0.16 0.03 30),
-    oklch(0.76 0.18 82),
-    oklch(0.14 0.02 150)
+    oklch(0.76 0.18 82)
   );
-  background-size: 340% 340%;
-  animation: banner-gradient-flow 4.5s ease infinite;
 }
-
-/* 19 Novos Banners Animados + 2 Banners Limitados */
 .banner-aurora-boreal {
   background: linear-gradient(
     125deg,
@@ -1147,34 +712,24 @@
     oklch(0.36 0.18 295),
     oklch(0.48 0.19 195)
   );
-  background-size: 300% 300%;
-  animation: banner-gradient-flow 6s ease infinite;
 }
 .banner-tempestade-cibernetica {
-  background:
-    linear-gradient(112deg, transparent 40%, oklch(0.84 0.19 205 / 35%) 50%, transparent 60%),
-    linear-gradient(
-      130deg,
-      oklch(0.14 0.05 245),
-      oklch(0.36 0.19 215),
-      oklch(0.2 0.09 270),
-      oklch(0.46 0.2 195)
-    );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 4.2s ease infinite;
+  background: linear-gradient(
+    130deg,
+    oklch(0.14 0.05 245),
+    oklch(0.36 0.19 215),
+    oklch(0.2 0.09 270),
+    oklch(0.46 0.2 195)
+  );
 }
 .banner-chamas-dragao {
-  background:
-    radial-gradient(circle at 30% 80%, oklch(0.78 0.22 50 / 50%), transparent 45%),
-    linear-gradient(
-      125deg,
-      oklch(0.18 0.06 20),
-      oklch(0.54 0.23 28),
-      oklch(0.7 0.19 65),
-      oklch(0.2 0.08 15)
-    );
-  background-size: 300% 300%;
-  animation: banner-gradient-flow 4.4s ease infinite;
+  background: linear-gradient(
+    125deg,
+    oklch(0.18 0.06 20),
+    oklch(0.54 0.23 28),
+    oklch(0.7 0.19 65),
+    oklch(0.2 0.08 15)
+  );
 }
 .banner-oceano-eletrico {
   background: linear-gradient(
@@ -1184,21 +739,15 @@
     oklch(0.62 0.2 195),
     oklch(0.2 0.08 250)
   );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 5.4s ease infinite;
 }
 .banner-galaxia-purpura {
-  background:
-    radial-gradient(circle at 25% 30%, oklch(0.76 0.21 310 / 42%), transparent 45%),
-    linear-gradient(
-      135deg,
-      oklch(0.14 0.07 290),
-      oklch(0.34 0.2 310),
-      oklch(0.22 0.12 265),
-      oklch(0.42 0.19 325)
-    );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 6.5s ease infinite;
+  background: linear-gradient(
+    135deg,
+    oklch(0.14 0.07 290),
+    oklch(0.34 0.2 310),
+    oklch(0.22 0.12 265),
+    oklch(0.42 0.19 325)
+  );
 }
 .banner-matriz-verde {
   background:
@@ -1209,20 +758,9 @@
       transparent 14px 28px
     ),
     linear-gradient(180deg, oklch(0.12 0.04 150), oklch(0.3 0.16 145), oklch(0.15 0.05 155));
-  background-size: 160% 260%;
-  animation: matrix-rain 3.8s linear infinite;
 }
 .banner-eclipse-solar {
-  background:
-    radial-gradient(
-      circle at 50% 50%,
-      oklch(0.12 0.02 60) 14%,
-      oklch(0.84 0.19 72 / 65%) 24%,
-      transparent 52%
-    ),
-    linear-gradient(125deg, oklch(0.16 0.04 35), oklch(0.5 0.18 65), oklch(0.2 0.06 40));
-  background-size: 240% 240%;
-  animation: banner-gradient-flow 5.2s ease infinite;
+  background: linear-gradient(125deg, oklch(0.16 0.04 35), oklch(0.5 0.18 65), oklch(0.2 0.06 40));
 }
 .banner-nevasca-artica {
   background: linear-gradient(
@@ -1232,21 +770,15 @@
     oklch(0.76 0.08 210),
     oklch(0.28 0.07 235)
   );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 6.2s ease infinite;
 }
 .banner-vulcao-lava {
-  background:
-    radial-gradient(circle at 70% 80%, oklch(0.74 0.22 45 / 55%), transparent 45%),
-    linear-gradient(
-      125deg,
-      oklch(0.16 0.04 20),
-      oklch(0.46 0.22 25),
-      oklch(0.68 0.21 52),
-      oklch(0.16 0.05 18)
-    );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 4.6s ease infinite;
+  background: linear-gradient(
+    125deg,
+    oklch(0.16 0.04 20),
+    oklch(0.46 0.22 25),
+    oklch(0.68 0.21 52),
+    oklch(0.16 0.05 18)
+  );
 }
 .banner-cristal-diamante {
   background: linear-gradient(
@@ -1256,8 +788,6 @@
     oklch(0.48 0.12 245),
     oklch(0.84 0.08 190)
   );
-  background-size: 300% 300%;
-  animation: banner-gradient-flow 5s ease infinite;
 }
 .banner-arco-iris-prismatico {
   background: linear-gradient(
@@ -1268,21 +798,15 @@
     oklch(0.5 0.2 215),
     oklch(0.46 0.22 305)
   );
-  background-size: 360% 360%;
-  animation: banner-gradient-flow 4.5s ease infinite;
 }
 .banner-chuva-meteoros {
-  background:
-    linear-gradient(128deg, transparent 36%, oklch(0.92 0.15 86 / 32%) 44%, transparent 52%),
-    linear-gradient(
-      135deg,
-      oklch(0.12 0.05 265),
-      oklch(0.24 0.1 275),
-      oklch(0.48 0.16 78),
-      oklch(0.14 0.06 255)
-    );
-  background-size: 300% 300%;
-  animation: banner-gradient-flow 4.2s ease infinite;
+  background: linear-gradient(
+    135deg,
+    oklch(0.12 0.05 265),
+    oklch(0.24 0.1 275),
+    oklch(0.48 0.16 78),
+    oklch(0.14 0.06 255)
+  );
 }
 .banner-horizonte-carmesim {
   background: linear-gradient(
@@ -1292,21 +816,15 @@
     oklch(0.22 0.09 345),
     oklch(0.54 0.2 28)
   );
-  background-size: 260% 260%;
-  animation: banner-gradient-flow 5.6s ease infinite;
 }
 .banner-nucleo-quantico {
-  background:
-    radial-gradient(circle at 50% 50%, oklch(0.84 0.18 195 / 45%), transparent 45%),
-    linear-gradient(
-      135deg,
-      oklch(0.15 0.06 255),
-      oklch(0.42 0.2 215),
-      oklch(0.38 0.22 300),
-      oklch(0.18 0.06 245)
-    );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 4.4s ease infinite;
+  background: linear-gradient(
+    135deg,
+    oklch(0.15 0.06 255),
+    oklch(0.42 0.2 215),
+    oklch(0.38 0.22 300),
+    oklch(0.18 0.06 245)
+  );
 }
 .banner-camuflagem-neon-tatica {
   background:
@@ -1317,34 +835,24 @@
       oklch(0.62 0.21 128 / 45%) 34px 48px
     ),
     linear-gradient(125deg, oklch(0.16 0.05 148), oklch(0.28 0.14 140));
-  background-size: 220% 220%;
-  animation: banner-gradient-flow 6.4s linear infinite;
 }
 .banner-trovao-dourado {
-  background:
-    linear-gradient(106deg, transparent 42%, oklch(0.94 0.15 88 / 38%) 50%, transparent 58%),
-    linear-gradient(
-      125deg,
-      oklch(0.18 0.05 70),
-      oklch(0.52 0.17 82),
-      oklch(0.22 0.06 60),
-      oklch(0.72 0.18 86)
-    );
-  background-size: 300% 300%;
-  animation: banner-gradient-flow 4s ease infinite;
+  background: linear-gradient(
+    125deg,
+    oklch(0.18 0.05 70),
+    oklch(0.52 0.17 82),
+    oklch(0.22 0.06 60),
+    oklch(0.72 0.18 86)
+  );
 }
 .banner-nebulosa-esmeralda {
-  background:
-    radial-gradient(circle at 30% 45%, oklch(0.78 0.19 158 / 42%), transparent 46%),
-    linear-gradient(
-      135deg,
-      oklch(0.14 0.05 162),
-      oklch(0.36 0.16 152),
-      oklch(0.2 0.08 180),
-      oklch(0.44 0.17 148)
-    );
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 6s ease infinite;
+  background: linear-gradient(
+    135deg,
+    oklch(0.14 0.05 162),
+    oklch(0.36 0.16 152),
+    oklch(0.2 0.08 180),
+    oklch(0.44 0.17 148)
+  );
 }
 .banner-inferno-rubi {
   background: linear-gradient(
@@ -1354,20 +862,14 @@
     oklch(0.24 0.12 355),
     oklch(0.66 0.22 30)
   );
-  background-size: 300% 300%;
-  animation: banner-gradient-flow 4.3s ease infinite;
 }
 .banner-portal-dimensional {
-  background:
-    radial-gradient(
-      circle at 50% 50%,
-      oklch(0.78 0.2 195 / 40%),
-      oklch(0.45 0.22 305 / 35%) 42%,
-      transparent 65%
-    ),
-    linear-gradient(135deg, oklch(0.14 0.06 285), oklch(0.36 0.21 305), oklch(0.24 0.14 215));
-  background-size: 280% 280%;
-  animation: banner-gradient-flow 4.8s ease infinite;
+  background: linear-gradient(
+    135deg,
+    oklch(0.14 0.06 285),
+    oklch(0.36 0.21 305),
+    oklch(0.24 0.14 215)
+  );
 }
 .banner-lim-soberano {
   border-color: oklch(0.88 0.17 86) !important;
@@ -1378,9 +880,6 @@
     oklch(0.18 0.04 55),
     oklch(0.82 0.17 88)
   );
-  background-size: 340% 340%;
-  box-shadow: 0 0 24px -2px oklch(0.84 0.17 85 / 60%);
-  animation: banner-gradient-flow 4.2s ease infinite;
 }
 .banner-lim-omega {
   border-color: oklch(0.78 0.22 305) !important;
@@ -1391,33 +890,17 @@
     oklch(0.72 0.18 84),
     oklch(0.32 0.18 220)
   );
-  background-size: 340% 340%;
-  box-shadow: 0 0 26px -2px oklch(0.76 0.22 300 / 65%);
-  animation: banner-gradient-flow 3.9s ease infinite;
 }
-
-/* Banner Supremo Exclusivo Creator (Soldado Roblox Coroado + Raios + Aura Flamejante) */
 .banner-supremo-creator {
   border: 2px solid oklch(0.9 0.17 86) !important;
-  background:
-    radial-gradient(circle at 50% 45%, oklch(0.86 0.19 84 / 45%), transparent 56%),
-    radial-gradient(circle at 18% 25%, oklch(0.92 0.15 88 / 42%), transparent 40%),
-    radial-gradient(circle at 82% 75%, oklch(0.76 0.21 48 / 42%), transparent 44%),
-    linear-gradient(
-      125deg,
-      oklch(0.16 0.04 58),
-      oklch(0.56 0.18 78),
-      oklch(0.2 0.05 145),
-      oklch(0.78 0.18 88),
-      oklch(0.16 0.04 58)
-    );
-  background-size: 380% 380%;
-  box-shadow:
-    0 0 28px -1px oklch(0.86 0.18 85 / 72%),
-    inset 0 0 26px -4px oklch(0.92 0.14 88 / 52%);
-  animation:
-    banner-gradient-flow 3.8s ease infinite,
-    supreme-aura 2.6s ease-in-out infinite;
+  background: linear-gradient(
+    125deg,
+    oklch(0.16 0.04 58),
+    oklch(0.56 0.18 78),
+    oklch(0.2 0.05 145),
+    oklch(0.78 0.18 88),
+    oklch(0.16 0.04 58)
+  );
 }
 .supreme-rays {
   position: absolute;
@@ -1428,33 +911,11 @@
   transform: translate(-50%, -50%);
   background: repeating-conic-gradient(
     from 0deg,
-    oklch(0.92 0.15 88 / 22%) 0deg 14deg,
+    oklch(0.92 0.15 88 / 16%) 0deg 14deg,
     transparent 14deg 30deg
   );
   border-radius: 9999px;
   pointer-events: none;
-  animation: supreme-rays-spin 12s linear infinite;
-}
-@keyframes supreme-rays-spin {
-  from {
-    transform: translate(-50%, -50%) rotate(0deg);
-  }
-  to {
-    transform: translate(-50%, -50%) rotate(360deg);
-  }
-}
-@keyframes supreme-aura {
-  0%,
-  100% {
-    box-shadow:
-      0 0 20px -2px oklch(0.84 0.17 85 / 60%),
-      inset 0 0 18px -4px oklch(0.9 0.14 88 / 42%);
-  }
-  50% {
-    box-shadow:
-      0 0 34px 2px oklch(0.88 0.18 86 / 88%),
-      inset 0 0 28px -2px oklch(0.95 0.13 90 / 60%);
-  }
 }
 
 .banner-particles {
@@ -1467,23 +928,10 @@
 .banner-particle-dot {
   position: absolute;
   border-radius: 9999px;
-  animation: particle-float 3.4s ease-in-out infinite;
-}
-@keyframes particle-float {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.6);
-  }
-  45% {
-    opacity: 0.95;
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(6px, -28px, 0) scale(1.15);
-  }
+  opacity: 0.65;
 }
 
-/* Splash de entrada (1,3s): brilho dourado sobre o verde-oliva. */
+/* Splash de entrada leve sem brilho pesado */
 .splash {
   background: radial-gradient(
     circle at 50% 40%,
@@ -1492,150 +940,25 @@
   );
 }
 .splash-crest {
-  animation:
-    splash-zoom 0.65s cubic-bezier(0.2, 0.8, 0.2, 1) both,
-    splash-glow 1.4s ease-in-out infinite;
-}
-@keyframes splash-zoom {
-  from {
-    opacity: 0;
-    transform: scale(0.68);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@keyframes splash-glow {
-  0%,
-  100% {
-    filter: drop-shadow(0 0 8px color-mix(in oklab, var(--primary) 50%, transparent));
-  }
-  50% {
-    filter: drop-shadow(0 0 24px var(--primary));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .splash-crest,
-  .animate-fade-in,
-  .animate-cascade,
-  .rank-shimmer,
-  .badge-shimmer::after,
-  .icon-pulse,
-  .tag-glow,
-  .tag-anim-creator,
-  .tag-anim-subcreator,
-  .tag-anim-zio,
-  .tag-anim-headadmin,
-  .tag-anim-vip,
-  .tag-anim-elite,
-  .tag-anim-veterano,
-  .tag-anim-instrutor,
-  .tag-anim-atirador,
-  .tag-anim-estrategista,
-  .tag-anim-lenda,
-  .tag-anim-comandante,
-  .tag-anim-operacoes,
-  .tag-anim-neon,
-  .tag-anim-cosmico,
-  .tag-anim-fogo,
-  .tag-anim-creator-prismatico,
-  .tag-prism-sparkle,
-  .avatar-frame-creator-prismatico-ring-outer,
-  .avatar-frame-creator-prismatico-ring-inner,
-  .nick-effect-dourado,
-  .nick-effect-fogo,
-  .nick-effect-neon-azul,
-  .nick-effect-rgb,
-  .nick-effect-roxo-cosmico,
-  .nick-prism-char,
-  .nick-prism-crown,
-  .nick-prism-sparkle,
-  .profile-banner-base,
-  .profile-banner-base::after,
-  .banner-tatico-noturno,
-  .banner-camuflagem-animada,
-  .banner-ondas-neon,
-  .banner-ouro-imperial,
-  .banner-fogo-combate,
-  .banner-matrix-digital,
-  .banner-relampago-elite,
-  .banner-galaxia-cosmica,
-  .banner-alto-comando,
-  .banner-aurora-boreal,
-  .banner-tempestade-cibernetica,
-  .banner-chamas-dragao,
-  .banner-oceano-eletrico,
-  .banner-galaxia-purpura,
-  .banner-matriz-verde,
-  .banner-eclipse-solar,
-  .banner-nevasca-artica,
-  .banner-vulcao-lava,
-  .banner-cristal-diamante,
-  .banner-arco-iris-prismatico,
-  .banner-chuva-meteoros,
-  .banner-horizonte-carmesim,
-  .banner-nucleo-quantico,
-  .banner-camuflagem-neon-tatica,
-  .banner-trovao-dourado,
-  .banner-nebulosa-esmeralda,
-  .banner-inferno-rubi,
-  .banner-portal-dimensional,
-  .banner-lim-soberano,
-  .banner-lim-omega,
-  .banner-zio-secreto,
-  .banner-supremo-creator,
-  .supreme-rays,
-  .banner-particle-dot {
-    animation: none;
-  }
-  .rank-shimmer,
-  .nick-effect-dourado,
-  .nick-effect-fogo,
-  .nick-effect-neon-azul,
-  .nick-effect-rgb,
-  .nick-effect-roxo-cosmico,
-  .studio-nick-gold,
-  .studio-nick-prismatic {
-    background-image: none;
-    color: inherit;
-    -webkit-background-clip: border-box;
-    background-clip: border-box;
-  }
-  .studio-banner-anim,
-  .studio-frame-spin,
-  .studio-tag-anim,
-  .studio-badge-anim,
-  .studio-nick-neon,
-  .studio-nick-gold,
-  .studio-nick-prismatic,
-  .studio-nick-split-char {
-    animation: none;
-  }
+  opacity: 1;
 }
 
 /* =========================================================================
- * Estúdio de Criação — Animações Automáticas Inteligentes (GPU/CSS)
+ * Estúdio de Criação — Camadas Estáticas Ultra-Leves (Zero Blur / Zero Sombras Pesadas)
  * ========================================================================= */
 .studio-banner-anim {
-  background-size: 260% 260%;
-  box-shadow:
-    0 0 22px -2px var(--studio-glow, rgba(234, 179, 8, 0.55)),
-    inset 0 0 22px -6px var(--studio-inner-glow, rgba(234, 179, 8, 0.35));
-  animation: banner-gradient-flow 5.2s ease infinite;
+  background-size: cover;
 }
 
 .studio-frame-wrap {
   position: relative;
   padding: 5px;
   border-radius: 1.1rem;
-  box-shadow: 0 0 22px -2px var(--studio-glow, rgba(234, 179, 8, 0.7));
 }
 .studio-frame-spin {
   position: absolute;
   inset: -2px;
   border-radius: 1.25rem;
-  animation: aura-spin 3.2s linear infinite;
   pointer-events: none;
   z-index: 0;
 }
@@ -1648,66 +971,30 @@
   z-index: 1;
 }
 
-.studio-tag-anim {
-  position: relative;
-  overflow: hidden;
-  box-shadow:
-    0 0 14px -1px var(--studio-glow, rgba(234, 179, 8, 0.65)),
-    inset 0 0 10px -3px var(--studio-inner-glow, rgba(234, 179, 8, 0.45));
-  animation: studio-pulse-brightness 2.2s ease-in-out infinite;
-}
-
+.studio-tag-anim,
 .studio-badge-anim {
   position: relative;
   overflow: hidden;
-  box-shadow: 0 0 14px -2px var(--studio-glow, rgba(234, 179, 8, 0.65));
-  animation: studio-pulse-brightness 2.5s ease-in-out infinite;
-}
-
-@keyframes studio-pulse-brightness {
-  0%,
-  100% {
-    filter: brightness(1);
-    transform: translateZ(0) scale(1);
-  }
-  50% {
-    filter: brightness(1.18);
-    transform: translateZ(0) scale(1.02);
-  }
 }
 
 .studio-nick-solid {
   color: var(--studio-inner-bright, #fef08a);
-  text-shadow:
-    0 0 8px var(--studio-glow, rgba(234, 179, 8, 0.7)),
-    0 0 16px var(--studio-inner-glow, rgba(234, 179, 8, 0.45));
-  animation: studio-pulse-brightness 2.3s ease-in-out infinite;
 }
 
 .studio-nick-neon {
   color: var(--studio-inner-bright, #67e8f9);
-  text-shadow:
-    0 0 6px var(--studio-inner, #06b6d4),
-    0 0 14px var(--studio-glow, rgba(6, 182, 212, 0.85)),
-    0 0 24px var(--studio-border, #3b82f6);
-  animation: studio-pulse-brightness 1.9s ease-in-out infinite;
 }
 
 .studio-nick-gold {
   background-image: linear-gradient(
     110deg,
     #ca8a04 0%,
-    #fef08a 42%,
-    var(--studio-border-bright, #fde047) 55%,
-    #a16207 78%,
-    #fef9c3 100%
+    #fef08a 50%,
+    #a16207 100%
   );
-  background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 9px rgba(234, 179, 8, 0.72));
-  animation: metallic-sweep 2.6s linear infinite;
 }
 
 .studio-nick-prismatic {
@@ -1718,129 +1005,65 @@
     #4ade80,
     #38bdf8,
     #a78bfa,
-    #f472b6,
-    #ff5c77
+    #f472b6
   );
-  background-size: 320% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 9px rgba(168, 85, 247, 0.65));
-  animation: metallic-sweep 2.4s linear infinite;
 }
 
 .studio-nick-split-char {
   display: inline-block;
   font-weight: 800;
-  animation: studio-char-float 2.4s ease-in-out infinite;
-  animation-delay: calc(var(--char-i, 0) * 90ms);
 }
 
-@keyframes studio-char-float {
-  0%,
-  100% {
-    transform: translateY(0);
-    filter: brightness(1);
-  }
-  50% {
-    transform: translateY(-1.5px);
-    filter: brightness(1.22);
-  }
-}
-
-/* Efeitos Visuais Internos do Estúdio Gerador */
+/* Efeitos Visuais Internos do Estúdio (estáticos ultra-leves sem blur/loop) */
 .studio-fx-embers {
-  background:
-    radial-gradient(circle at 18% 82%, rgba(251, 146, 60, 0.55) 0 3px, transparent 5px),
-    radial-gradient(circle at 48% 68%, rgba(250, 204, 21, 0.5) 0 2.5px, transparent 5px),
-    radial-gradient(circle at 82% 78%, rgba(239, 68, 68, 0.55) 0 3px, transparent 6px),
-    linear-gradient(180deg, transparent 35%, rgba(234, 88, 12, 0.25) 100%);
-  animation: particle-float 3s ease-in-out infinite;
+  background: linear-gradient(180deg, transparent 35%, rgba(234, 88, 12, 0.25) 100%);
 }
-
 .studio-fx-frost {
-  background:
-    radial-gradient(circle at 22% 30%, rgba(224, 242, 254, 0.6) 0 2.5px, transparent 5px),
-    radial-gradient(circle at 65% 24%, rgba(103, 232, 249, 0.5) 0 3px, transparent 6px),
-    radial-gradient(circle at 84% 70%, rgba(255, 255, 255, 0.48) 0 2px, transparent 5px),
-    linear-gradient(135deg, rgba(186, 230, 253, 0.22), transparent 60%);
-  animation: studio-pulse-brightness 2.8s ease-in-out infinite;
+  background: linear-gradient(135deg, rgba(186, 230, 253, 0.22), transparent 60%);
 }
-
 .studio-fx-matrix {
   background: repeating-linear-gradient(
     90deg,
     transparent 0 11px,
-    rgba(34, 197, 94, 0.22) 11px 13px,
+    rgba(34, 197, 94, 0.18) 11px 13px,
     transparent 13px 26px
   );
-  background-size: 100% 220%;
-  animation: matrix-rain 3.6s linear infinite;
 }
-
 .studio-fx-nebula {
-  background:
-    radial-gradient(circle at 25% 35%, rgba(192, 132, 252, 0.42), transparent 48%),
-    radial-gradient(circle at 75% 65%, rgba(244, 114, 182, 0.36), transparent 46%),
-    radial-gradient(circle at 55% 22%, rgba(56, 189, 248, 0.32), transparent 40%);
-  animation: studio-pulse-brightness 3.2s ease-in-out infinite;
+  background: linear-gradient(135deg, rgba(192, 132, 252, 0.24), rgba(56, 189, 248, 0.2));
 }
-
 .studio-fx-lightning {
-  background: linear-gradient(
-    108deg,
-    transparent 38%,
-    rgba(186, 230, 253, 0.42) 48%,
-    rgba(255, 255, 255, 0.65) 50%,
-    rgba(56, 189, 248, 0.35) 52%,
-    transparent 62%
-  );
-  background-size: 260% 260%;
-  animation: banner-gradient-flow 2.8s ease infinite;
+  background: linear-gradient(108deg, transparent 38%, rgba(186, 230, 253, 0.35) 50%, transparent 62%);
 }
-
 .studio-fx-rays {
   background: repeating-conic-gradient(
     from 0deg at 50% 50%,
-    rgba(254, 240, 138, 0.16) 0deg 14deg,
+    rgba(254, 240, 138, 0.14) 0deg 14deg,
     transparent 14deg 30deg
   );
-  animation: aura-spin 9s linear infinite;
 }
-
 .studio-fx-waves {
   background: linear-gradient(
     115deg,
     transparent 20%,
-    rgba(34, 211, 238, 0.28) 45%,
-    rgba(236, 72, 153, 0.28) 60%,
+    rgba(34, 211, 238, 0.24) 45%,
+    rgba(236, 72, 153, 0.24) 60%,
     transparent 82%
   );
-  background-size: 260% 260%;
-  animation: banner-gradient-flow 3.8s ease infinite;
 }
 
-/* Efeito Sandevistan (Silhuetas neon multicoloridas: ciano, verde, roxo, dourado em alta velocidade) */
+/* Efeito Sandevistan sem blur nem box-shadow pesado */
 .studio-fx-sandevistan {
-  background:
-    radial-gradient(
-      circle at 82% 45%,
-      color-mix(in srgb, var(--sandevistan-c4, #facc15) 32%, transparent),
-      transparent 46%
-    ),
-    radial-gradient(
-      circle at 38% 55%,
-      color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 30%, transparent),
-      transparent 48%
-    ),
-    linear-gradient(
-      95deg,
-      color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 18%, transparent) 0%,
-      color-mix(in srgb, var(--sandevistan-c2, #22c55e) 18%, transparent) 36%,
-      color-mix(in srgb, var(--sandevistan-c3, #a855f7) 20%, transparent) 68%,
-      color-mix(in srgb, var(--sandevistan-c4, #facc15) 18%, transparent) 100%
-    );
-  box-shadow: inset 0 0 22px color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 45%, transparent);
+  background: linear-gradient(
+    95deg,
+    color-mix(in srgb, var(--sandevistan-c1, #06b6d4) 18%, transparent) 0%,
+    color-mix(in srgb, var(--sandevistan-c2, #22c55e) 18%, transparent) 36%,
+    color-mix(in srgb, var(--sandevistan-c3, #a855f7) 20%, transparent) 68%,
+    color-mix(in srgb, var(--sandevistan-c4, #facc15) 18%, transparent) 100%
+  );
 }
 
 .sandevistan-ghost-1,
@@ -1851,224 +1074,55 @@
   inset: -12% auto -12% 10%;
   width: 24%;
   transform: skewX(-18deg);
-  filter: blur(1.4px);
   pointer-events: none;
   border-radius: 999px;
+  opacity: 0.45;
 }
 
 .sandevistan-ghost-1 {
+  left: 12%;
   background: linear-gradient(180deg, transparent, var(--sandevistan-c1, #06b6d4), transparent);
-  box-shadow: 0 0 18px var(--sandevistan-c1, #06b6d4);
-  opacity: 0.72;
-  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1)
-    infinite;
 }
-
 .sandevistan-ghost-2 {
+  left: 32%;
   background: linear-gradient(180deg, transparent, var(--sandevistan-c2, #22c55e), transparent);
-  box-shadow: 0 0 18px var(--sandevistan-c2, #22c55e);
-  opacity: 0.68;
-  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1)
-    0.16s infinite;
 }
-
 .sandevistan-ghost-3 {
+  left: 52%;
   background: linear-gradient(180deg, transparent, var(--sandevistan-c3, #a855f7), transparent);
-  box-shadow: 0 0 18px var(--sandevistan-c3, #a855f7);
-  opacity: 0.65;
-  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1)
-    0.32s infinite;
 }
-
 .sandevistan-ghost-4 {
+  left: 72%;
   background: linear-gradient(180deg, transparent, var(--sandevistan-c4, #facc15), transparent);
-  box-shadow: 0 0 18px var(--sandevistan-c4, #facc15);
-  opacity: 0.62;
-  animation: sandevistan-afterimage var(--sandevistan-speed, 1.05s) cubic-bezier(0.22, 1, 0.36, 1)
-    0.48s infinite;
 }
 
-@keyframes sandevistan-afterimage {
-  0% {
-    transform: translateX(-150%) skewX(-20deg) scaleY(0.92);
-    opacity: 0;
-  }
-  22% {
-    opacity: 0.92;
-  }
-  72% {
-    opacity: 0.56;
-  }
-  100% {
-    transform: translateX(400%) skewX(-20deg) scaleY(1.04);
-    opacity: 0;
-  }
-}
-
-/* Balanço Pendular ("girando para lá e para cá" / oscilação suave ou rápida sem giro de 360°) */
-@keyframes studio-swing-pendulum {
-  0%,
-  100% {
-    transform: rotate(calc(var(--swing-angle, 7deg) * -1)) translate3d(-2px, 0, 0);
-  }
-  50% {
-    transform: rotate(var(--swing-angle, 7deg)) translate3d(2px, -2px, 0);
-  }
-}
-
-.studio-swing-shell {
-  transform-origin: center center;
-  animation: studio-swing-pendulum var(--swing-speed, 1.5s) ease-in-out infinite;
-  will-change: transform;
-}
-
-/* Animações Prontas do Estúdio (8 Estilos de Movimento e Efeito) */
-@keyframes studio-anim-float {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
-
-.studio-anim-float {
-  animation: studio-anim-float 2.8s ease-in-out infinite;
-  will-change: transform;
-}
-
-@keyframes studio-anim-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    filter: brightness(1) drop-shadow(0 0 4px rgba(6, 182, 212, 0.4));
-  }
-  50% {
-    transform: scale(1.04);
-    filter: brightness(1.22) drop-shadow(0 0 16px rgba(6, 182, 212, 0.85));
-  }
-}
-
-.studio-anim-pulse {
-  animation: studio-anim-pulse 2.2s ease-in-out infinite;
-  will-change: transform, filter;
-}
-
-@keyframes studio-anim-tremor {
-  0%,
-  100% {
-    transform: translate(0, 0);
-  }
-  20% {
-    transform: translate(-2px, 2px);
-  }
-  40% {
-    transform: translate(-2px, -2px);
-  }
-  60% {
-    transform: translate(2px, 2px);
-  }
-  80% {
-    transform: translate(2px, -2px);
-  }
-}
-
-.studio-anim-tremor {
-  animation: studio-anim-tremor 0.35s ease-in-out infinite;
-  will-change: transform;
-}
-
-@keyframes studio-anim-tilt {
-  0%,
-  100% {
-    transform: perspective(400px) rotateY(-8deg) rotateX(4deg);
-  }
-  50% {
-    transform: perspective(400px) rotateY(8deg) rotateX(-4deg);
-  }
-}
-
-.studio-anim-tilt {
-  animation: studio-anim-tilt 3.2s ease-in-out infinite;
-  will-change: transform;
-}
-
-@keyframes studio-anim-zoom {
-  0%,
-  100% {
-    transform: scale(0.96);
-  }
-  50% {
-    transform: scale(1.06);
-  }
-}
-
-.studio-anim-zoom {
-  animation: studio-anim-zoom 2.5s ease-in-out infinite;
-  will-change: transform;
-}
-
-@keyframes studio-anim-wave {
-  0% {
-    transform: translateY(0) skewX(0deg);
-  }
-  25% {
-    transform: translateY(-3px) skewX(2deg);
-  }
-  50% {
-    transform: translateY(0) skewX(0deg);
-  }
-  75% {
-    transform: translateY(3px) skewX(-2deg);
-  }
-  100% {
-    transform: translateY(0) skewX(0deg);
-  }
-}
-
-.studio-anim-wave {
-  animation: studio-anim-wave 2.4s ease-in-out infinite;
-  will-change: transform;
-}
-
-@keyframes studio-anim-spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
+.studio-swing-shell,
+.studio-anim-float,
+.studio-anim-pulse,
+.studio-anim-tremor,
+.studio-anim-tilt,
+.studio-anim-zoom,
+.studio-anim-wave,
 .studio-anim-spin {
-  animation: studio-anim-spin 8s linear infinite;
-  will-change: transform;
+  transform-origin: center center;
 }
 
 .studio-fx-outward {
   overflow: visible !important;
-  filter: drop-shadow(0 0 16px rgba(6, 182, 212, 0.45));
 }
 
 .studio-nick-sandevistan-trail {
-  text-shadow:
-    -3px 0 10px var(--sandevistan-c1, #06b6d4),
-    3px 0 10px var(--sandevistan-c3, #a855f7),
-    0 0 16px var(--sandevistan-c4, #facc15);
+  color: inherit;
 }
 
-/* Paleta Individual de Nick + Modo Prismático Exclusivo Creator */
 .nick-palette-gradient {
-  background-size: 240% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: metallic-sweep 3s linear infinite;
 }
 
 .nick-palette-pulse {
-  animation: studio-pulse-brightness 1.9s ease-in-out infinite;
+  opacity: 1;
 }
 
 .nick-creator-wave-text {
@@ -2079,103 +1133,17 @@
     #4ade80,
     #38bdf8,
     #a855f7,
-    #ec4899,
-    #ff4d6d
+    #ec4899
   );
-  background-size: 320% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 11px rgba(168, 85, 247, 0.72));
-  animation: metallic-sweep 2.2s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-fx-embers,
-  .studio-fx-frost,
-  .studio-fx-matrix,
-  .studio-fx-nebula,
-  .studio-fx-lightning,
-  .studio-fx-rays,
-  .studio-fx-waves,
-  .studio-fx-sandevistan,
-  .studio-swing-shell,
-  .sandevistan-ghost-1,
-  .sandevistan-ghost-2,
-  .sandevistan-ghost-3,
-  .sandevistan-ghost-4,
-  .nick-palette-gradient,
-  .nick-palette-pulse,
-  .nick-creator-wave-text {
-    animation: none;
-  }
 }
 
 /* Otimizações ultra leves para 60 FPS no celular */
 .perf-list-item {
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
-}
-
-@media (max-width: 768px) {
-  .animate-fade-in,
-  .animate-cascade {
-    animation: none;
-  }
-
-  .sandevistan-ghost-1,
-  .sandevistan-ghost-2,
-  .sandevistan-ghost-3,
-  .sandevistan-ghost-4 {
-    filter: none;
-    box-shadow: none;
-  }
-
-  .studio-fx-outward,
-  .nick-effect-dourado,
-  .nick-effect-fogo,
-  .nick-effect-rgb,
-  .nick-effect-roxo-cosmico,
-  .nick-creator-wave-text,
-  .studio-nick-gold,
-  .studio-nick-prismatic,
-  .avatar-frame-creator-prismatico-ring-outer {
-    filter: none;
-  }
-
-  .tag-glow,
-  .studio-tag-anim,
-  .studio-badge-anim,
-  .avatar-frame-creator-prismatico {
-    box-shadow: none;
-  }
-
-  .profile-banner-base::after,
-  .badge-shimmer::after,
-  .banner-particle-dot,
-  .supreme-rays,
-  .avatar-frame-aura,
-  .avatar-frame-vip-dourada,
-  .avatar-frame-zio-secreta,
-  .avatar-frame-plasma-azul,
-  .avatar-frame-aura-dourada-giratoria,
-  .avatar-frame-creator-prismatico-ring-outer,
-  .avatar-frame-creator-prismatico-ring-inner,
-  .nick-palette-gradient,
-  .nick-palette-pulse,
-  .nick-creator-wave-text {
-    animation: none;
-  }
-
-  .avatar-frame-aura,
-  .avatar-frame-vip-dourada,
-  .avatar-frame-zio-secreta,
-  .avatar-frame-plasma-azul,
-  .avatar-frame-aura-dourada-giratoria,
-  .avatar-frame-fogo,
-  .avatar-frame-ouro {
-    box-shadow: none;
-  }
 }
 
 @layer base {
@@ -2191,7 +1159,9 @@
   [role="tab"],
   input,
   select,
-  textarea {
+  textarea,
+  label,
+  summary {
     touch-action: manipulation;
   }
 

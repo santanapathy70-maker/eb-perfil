@@ -596,7 +596,7 @@ function CommunityChat({
   return (
     <div className="space-y-3">
       {flashEvent ? (
-        <section className="rounded-xl border-2 border-amber-400/70 bg-gradient-to-r from-amber-500/20 via-primary/15 to-amber-500/10 p-4 shadow-lg">
+        <section className="rounded-xl border-2 border-amber-400/70 bg-gradient-to-r from-amber-500/20 via-primary/15 to-amber-500/10 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="flex items-center gap-1.5 font-display text-base font-bold uppercase tracking-wide text-amber-300">

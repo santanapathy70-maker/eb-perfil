@@ -103,12 +103,14 @@ export const Route = createFileRoute("/_authenticated/perfil")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData(meQuery);
-    await Promise.all([
-      context.queryClient.ensureQueryData(myPromotionsQuery(me.id)),
-      context.queryClient.ensureQueryData(shopQuery),
-    ]);
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery).then(() => {
+      const cachedMe = context.queryClient.getQueryData<Me>(meQuery.queryKey);
+      if (cachedMe?.id) {
+        void context.queryClient.prefetchQuery(myPromotionsQuery(cachedMe.id));
+      }
+    });
+    void context.queryClient.prefetchQuery(shopQuery);
   },
   component: PerfilPage,
   errorComponent: RouteError,
@@ -215,9 +217,7 @@ function PerfilPage() {
         {rankInfo(me.profile.rank).studioItem ? (
           <StudioRankChip rank={me.profile.rank} />
         ) : (
-          <span className={highRank ? "rank-shimmer font-bold text-primary" : ""}>
-            {me.profile.rank}
-          </span>
+          <span className={highRank ? "font-bold text-primary" : ""}>{me.profile.rank}</span>
         )}
         <DivisionBadge code={me.profile.division} />
       </span>,
@@ -342,7 +342,7 @@ function PerfilPage() {
     <>
       <PageHeader title="Perfil" />
 
-      <section className="animate-cascade rounded-xl border border-border bg-card p-5">
+      <section className="rounded-xl border border-border bg-card p-5">
         {safeBanner ? (
           <div className="mb-4">
             <ProfileBanner bannerId={safeBanner} slotTitle={activeSlotObj?.title ?? null} />

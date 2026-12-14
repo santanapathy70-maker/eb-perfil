@@ -52,7 +52,9 @@ export const Route = createFileRoute("/_authenticated/zio")({
       { name: "robots", content: "noindex" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(meQuery),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+  },
   component: ZioCommandsPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_CACHE_TTL_MS,
   DEFAULT_LIST_PAGE_SIZE,
+  DEFAULT_NETWORK_TIMEOUT_MS,
+  fetchWithCacheAndTimeout,
   paginateSlice,
   ttlCacheGet,
   ttlCacheInvalidate,
@@ -20,20 +23,26 @@ describe("Performance optimization utilities & lazy pagination", () => {
     vi.restoreAllMocks();
   });
 
-  it("caches values in RAM + sessionStorage with TTL expiration and prefix invalidation", () => {
+  it("caches values in RAM + localStorage with 5-minute default TTL and prefix invalidation", () => {
+    window.localStorage.clear();
     window.sessionStorage.clear();
 
-    ttlCacheSet("me:1", { nick: "rip_zio850" }, 5_000, 1_000);
+    expect(DEFAULT_CACHE_TTL_MS).toBe(5 * 60_000);
+    expect(DEFAULT_NETWORK_TIMEOUT_MS).toBe(3_000);
+
+    ttlCacheSet("me:1", { nick: "rip_zio850" }, DEFAULT_CACHE_TTL_MS, 1_000);
     ttlCacheSet("directory:all", [{ id: "a" }], 5_000, 1_000);
 
     expect(ttlCacheGet<{ nick: string }>("me:1", 2_000)).toEqual({ nick: "rip_zio850" });
-    expect(ttlCacheGet<{ nick: string }>("me:1", 6_500)).toBeNull();
+    expect(ttlCacheGet<{ nick: string }>("me:1", 299_000)).toEqual({ nick: "rip_zio850" });
+    expect(ttlCacheGet<{ nick: string }>("me:1", 302_000)).toBeNull();
+    expect(window.localStorage.getItem("eb_cache_5m:me:1")).toBeTruthy();
 
     ttlCacheInvalidate(["directory"]);
     expect(ttlCacheGet("directory:all", 2_000)).toBeNull();
   });
 
-  it("deduplicates concurrent async requests with withTtlCache", async () => {
+  it("deduplicates concurrent async requests and returns cached fallback on 3s AbortController timeout", async () => {
     const fetcher = vi.fn(async () => {
       await Promise.resolve();
       return { ok: true, count: 42 };
@@ -50,22 +59,33 @@ describe("Performance optimization utilities & lazy pagination", () => {
     expect(b).toEqual(a);
     expect(c).toEqual(a);
 
-    // Subsequent call uses cache without calling fetcher again
     const d = await withTtlCache("dedup-key", 10_000, fetcher);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(d).toEqual(a);
+
+    // Pre-populate stale cache and verify fetchWithCacheAndTimeout falls back immediately when aborted
+    ttlCacheSet("slow-profile", { nick: "cached_nick" }, 10, 1);
+    const slowRes = await fetchWithCacheAndTimeout(
+      "slow-profile",
+      (signal) =>
+        new Promise<{ nick: string }>((_, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        }),
+      { timeoutMs: 30, ttlMs: DEFAULT_CACHE_TTL_MS, label: "Teste 3s" },
+    );
+    expect(slowRes).toEqual({ nick: "cached_nick" });
   });
 
-  it("paginates lists in slices of 20 items with remaining counters", () => {
-    const list = Array.from({ length: 53 }, (_, i) => i + 1);
+  it("paginates lists in slices of 15 items with remaining counters", () => {
+    const list = Array.from({ length: 42 }, (_, i) => i + 1);
     const page1 = paginateSlice(list, DEFAULT_LIST_PAGE_SIZE);
-    expect(DEFAULT_LIST_PAGE_SIZE).toBe(20);
-    expect(page1.items).toHaveLength(20);
+    expect(DEFAULT_LIST_PAGE_SIZE).toBe(15);
+    expect(page1.items).toHaveLength(15);
     expect(page1.hasMore).toBe(true);
-    expect(page1.remaining).toBe(33);
+    expect(page1.remaining).toBe(27);
 
     const page3 = paginateSlice(list, 60);
-    expect(page3.items).toHaveLength(53);
+    expect(page3.items).toHaveLength(42);
     expect(page3.hasMore).toBe(false);
     expect(page3.remaining).toBe(0);
   });

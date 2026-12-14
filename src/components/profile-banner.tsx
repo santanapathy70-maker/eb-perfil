@@ -42,10 +42,7 @@ function CreatorCrownedSoldierSvg({ compact }: { compact: boolean }) {
     >
       <svg
         viewBox="0 0 120 110"
-        className={cn(
-          "drop-shadow-[0_0_14px_rgba(250,204,21,0.75)]",
-          compact ? "h-14 w-14" : "h-24 w-24 sm:h-28 sm:w-28",
-        )}
+        className={cn(compact ? "h-14 w-14" : "h-24 w-24 sm:h-28 sm:w-28")}
       >
         <defs>
           <radialGradient id="creatorHalo" cx="50%" cy="46%" r="50%">
@@ -448,7 +445,7 @@ export function ProfileBanner({
                 ? { borderColor: borderColor.hex, color: borderColor.brightHex }
                 : undefined
             }
-            className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-primary/50 bg-background/90 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-primary"
+            className="inline-flex items-center gap-1 rounded-md border border-primary/50 bg-background/90 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-primary"
           >
             {st?.internalIcon && st.internalIcon !== "none" ? (
               <StudioIconGlyph
@@ -481,12 +478,8 @@ export function ProfileBanner({
         <div className="flex items-baseline justify-between gap-2">
           <p
             className={cn(
-              "truncate font-display font-bold uppercase tracking-wider text-foreground drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]",
+              "truncate font-display font-bold uppercase tracking-wider text-foreground",
               compact ? "text-sm" : "text-lg sm:text-xl",
-              !lite &&
-                (isSupreme || meta.secret || meta.limited || meta.id === "banner_alto_comando")
-                ? "rank-shimmer"
-                : "",
             )}
           >
             {meta.name}

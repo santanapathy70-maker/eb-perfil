@@ -233,11 +233,13 @@ type CachedApprovedAccount = {
 };
 
 const AVATAR_POOL_CACHE_KEY = "eb_roblox_avatar_pool_v3";
+const AVATAR_POOL_EXPIRES_KEY = "eb_roblox_avatar_pool_exp_v1";
 const APPROVED_ACCOUNTS_CACHE_KEY = "eb_roblox_approved_accounts_v1";
 const CHAT_HISTORY_50_KEY = "eb_chat_history_50_v1";
 const BOT_REPLIES_STORAGE_KEY = "eb_sim_bot_dynamic_replies_v1";
 
 let livePoolPromise: Promise<string[]> | null = null;
+let livePoolExpiresAt = 0;
 let liveApprovedUrlsMemory: string[] = [];
 let liveApprovedAccountsMemory: CachedApprovedAccount[] = [];
 const avatarPoolListeners = new Set<() => void>();
@@ -343,8 +345,29 @@ export function hydrateLiveRobloxAvatars(): Promise<string[]> {
   if (typeof window === "undefined") {
     return Promise.resolve(REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u)));
   }
+  const now = Date.now();
+  if (livePoolExpiresAt > now && liveApprovedUrlsMemory.length >= 15) {
+    return Promise.resolve(liveApprovedUrlsMemory);
+  }
+  try {
+    const storedExp = Number(window.localStorage.getItem(AVATAR_POOL_EXPIRES_KEY) ?? "0");
+    if (Number.isFinite(storedExp) && storedExp > now) {
+      const cached = getCachedRobloxAvatarPool();
+      if (cached.length >= 25) {
+        liveApprovedUrlsMemory = cached;
+        livePoolExpiresAt = storedExp;
+        return Promise.resolve(cached);
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
   if (livePoolPromise) return livePoolPromise;
-  livePoolPromise = fetch("/api/roblox-avatars")
+  const controller = new AbortController();
+  const abortTimer = window.setTimeout(() => controller.abort(), 3_000);
+
+  livePoolPromise = fetch("/api/roblox-avatars", { signal: controller.signal })
     .then(async (res) => {
       if (!res.ok) return getCachedRobloxAvatarPool();
       const json = (await res.json()) as {
@@ -405,14 +428,24 @@ export function hydrateLiveRobloxAvatars(): Promise<string[]> {
           const cleanSeed = REAL_ROBLOX_AVATAR_SEED.filter((u) => !isBannedAvatarUrl(u));
           const merged = Array.from(new Set([...valid, ...cleanSeed]));
           liveApprovedUrlsMemory = merged;
+          livePoolExpiresAt = Date.now() + 5 * 60_000;
           safeWriteJson(AVATAR_POOL_CACHE_KEY, merged.slice(0, 320));
+          try {
+            window.localStorage.setItem(AVATAR_POOL_EXPIRES_KEY, String(livePoolExpiresAt));
+          } catch {
+            // Ignore quota error
+          }
           notifyApprovedAvatarPoolUpdated();
           return merged;
         }
       }
       return getCachedRobloxAvatarPool();
     })
-    .catch(() => getCachedRobloxAvatarPool());
+    .catch(() => getCachedRobloxAvatarPool())
+    .finally(() => {
+      window.clearTimeout(abortTimer);
+      livePoolPromise = null;
+    });
   return livePoolPromise;
 }
 

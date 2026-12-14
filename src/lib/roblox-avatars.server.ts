@@ -25,7 +25,7 @@ const EXCLUDED_USER_IDS = new Set<number>([
   5858801016, // rip_zio850 (Creator)
 ]);
 
-const CACHE_TTL_MS = 30 * 60_000;
+const CACHE_TTL_MS = 5 * 60_000;
 
 export type RoProxyGroupMemberAvatar = {
   userId: number;
@@ -71,9 +71,9 @@ function hashString(input: string): number {
 async function fetchJsonWithTimeout<T>(
   url: string,
   init?: RequestInit,
-  timeoutMs = 4500,
+  timeoutMs = 3_000,
 ): Promise<T | null> {
-  return queuedFetchJson<T>(url, init, { timeoutMs, maxRetries: 1 });
+  return queuedFetchJson<T>(url, init, { timeoutMs: Math.min(3_000, timeoutMs), maxRetries: 0 });
 }
 
 async function fetchExcludedCreatorAndProtectedUrls(): Promise<Set<string>> {
@@ -158,12 +158,12 @@ async function fetchRoProxyGroupUsersPage(
     (await fetchJsonWithTimeout<{ data?: RawGroupUserRow[]; nextPageCursor?: string | null }>(
       roproxyUrl,
       undefined,
-      4500,
+      3_000,
     )) ??
     (await fetchJsonWithTimeout<{ data?: RawGroupUserRow[]; nextPageCursor?: string | null }>(
       directUrl,
       undefined,
-      4500,
+      3_000,
     ));
 
   const rows: RawGroupMemberCandidate[] = [];
@@ -243,10 +243,10 @@ async function fetchRoProxyThumbnailsMap(
         const json =
           (await fetchJsonWithTimeout<{
             data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-          }>(endpoint, undefined, 4500)) ??
+          }>(endpoint, undefined, 3_000)) ??
           (await fetchJsonWithTimeout<{
             data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-          }>(backupEndpoint, undefined, 4500));
+          }>(backupEndpoint, undefined, 3_000));
 
         for (const item of json?.data ?? []) {
           if (
@@ -615,7 +615,7 @@ export async function handleImgProxyApi(request: Request): Promise<Response> {
     if (isBannedAvatarUrl(candidate)) continue;
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
+      const timer = setTimeout(() => controller.abort(), 3_000);
       const upstream = await fetch(candidate, {
         headers: {
           "user-agent": "Mozilla/5.0 (compatible; EBPerfil/1.0)",
@@ -666,7 +666,7 @@ export async function handleRobloxAvatar3dApi(request: Request): Promise<Respons
         state?: string;
         obj?: string | null;
         mtl?: string | null;
-      }>(`https://thumbnails.roproxy.com/v1/users/avatar-3d?userId=${userId}`, undefined, 4500),
+      }>(`https://thumbnails.roproxy.com/v1/users/avatar-3d?userId=${userId}`, undefined, 3_000),
       fetchRoProxyThumbnailsMap([userId], "fullbody"),
       fetchRoProxyThumbnailsMap([userId], "bust"),
     ]);

@@ -363,7 +363,7 @@ export function MemberAvatar({
       <div
         className={cn(
           "relative z-10 grid size-full place-items-center overflow-hidden rounded-xl bg-background/85",
-          hasFrameMedia ? "ring-2 ring-white/30 shadow-lg" : "",
+          hasFrameMedia ? "ring-2 ring-white/30" : "",
         )}
       >
         <img
@@ -643,9 +643,7 @@ export function NickDisplay({
             className="relative z-10 size-[0.9em]"
           />
         ) : null}
-        <span className={cn("relative z-10 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]", cls)}>
-          {name}
-        </span>
+        <span className={cn("relative z-10", cls)}>{name}</span>
         <span className="relative z-10 inline-flex items-center">{renderBadge()}</span>
       </span>,
     );
@@ -802,7 +800,7 @@ export function TagBadge({
         }}
         className={cn(
           "relative inline-flex shrink-0 items-center gap-1.5 rounded-md border-2 px-2.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
-          !lite ? "studio-tag-anim badge-shimmer" : "",
+          !lite ? "studio-tag-anim" : "",
           !lite && studioDirect.effectConfig?.effectDirection === "outward"
             ? "overflow-visible studio-fx-outward"
             : "overflow-hidden",
@@ -836,7 +834,7 @@ export function TagBadge({
         ) : null}
         <span
           className={cn(
-            "relative z-10 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]",
+            "relative z-10",
             !lite &&
               (studioDirect.nickTextStyle === "prismatic"
                 ? "studio-nick-prismatic"
@@ -869,7 +867,7 @@ export function TagBadge({
       style={{ "--badge": `var(${info.colorVar})` } as CSSProperties}
       className={cn(
         "inline-flex shrink-0 items-center gap-1 rounded-md border border-(color:--badge)/65 bg-(--badge)/20 px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider text-(color:--badge)",
-        !lite ? "tag-glow badge-shimmer" : "",
+        !lite ? "tag-glow" : "",
         !lite ? info.animClass : "",
         className,
       )}

@@ -40,11 +40,10 @@ export const Route = createFileRoute("/_authenticated/patentes")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(promotionsQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(promotionsQuery);
+  },
   component: PatentesPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,

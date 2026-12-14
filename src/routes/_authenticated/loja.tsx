@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Coins,
   Copy,
@@ -108,11 +108,10 @@ export const Route = createFileRoute("/_authenticated/loja")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(shopQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(shopQuery);
+  },
   component: LojaRouteShell,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -134,9 +133,14 @@ function LojaPage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: shop } = useSuspenseQuery(shopQuery);
   const { tab = "moedas" } = Route.useSearch();
+  const [activeTab, setActiveTab] = useState<LojaTab>(tab);
   const navigate = Route.useNavigate();
   const autoSnap = useAutonomousSnapshot();
   const recentDeliveries = readStoreDeliveries().slice(0, 2);
+
+  useEffect(() => {
+    setActiveTab(tab);
+  }, [tab]);
 
   return (
     <>
@@ -145,7 +149,7 @@ function LojaPage() {
         <p
           aria-label={`${me.profile.coins.toLocaleString("pt-BR")} Emperor Coins`}
           title={`${me.profile.coins.toLocaleString("pt-BR")} Emperor Coins`}
-          className="badge-shimmer inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-bold tabular-nums text-primary"
+          className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-bold tabular-nums text-primary"
         >
           <Coins className="size-4" /> {formatCompactCoins(me.profile.coins)}
         </p>
@@ -166,9 +170,10 @@ function LojaPage() {
       </div>
 
       <Tabs
-        value={tab}
+        value={activeTab}
         onValueChange={(next) => {
           if (isLojaTab(next)) {
+            setActiveTab(next);
             void navigate({ to: ".", search: { tab: next }, replace: true });
           }
         }}
@@ -401,7 +406,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
       {/* Desbloqueio de Slot Extra por Coins */}
       {filter === "all" ? (
-        <section className="animate-cascade mb-6 rounded-xl border border-primary/40 bg-card p-4">
+        <section className="mb-6 rounded-xl border border-primary/40 bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide">
@@ -434,7 +439,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
       {/* Banners Animados */}
       {showSection("banner") ? (
-        <section className="animate-cascade mb-6">
+        <section className="mb-6">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className={SECTION_TITLE}>🖼️ Banners Animados ({bannerItems.length})</h2>
             <span className="text-xs text-muted-foreground">Pré-visualização ao vivo</span>
@@ -526,7 +531,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
       {/* Molduras Animadas */}
       {showSection("frame") ? (
-        <section className="animate-cascade mb-6">
+        <section className="mb-6">
           <h2 className={`${SECTION_TITLE} mb-3`}>✨ Molduras Animadas ({frameItems.length})</h2>
           <ul className="grid gap-3 md:grid-cols-2">
             {frameItems.map((item) => {
@@ -601,7 +606,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
       {/* Tags Coloridas */}
       {showSection("tag") ? (
-        <section className="animate-cascade mb-6">
+        <section className="mb-6">
           <h2 className={`${SECTION_TITLE} mb-3`}>
             🏷️ Tags Coloridas &amp; Brilhantes ({tagItems.length})
           </h2>
@@ -674,7 +679,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
       {/* Divisões Especiais e do Estúdio */}
       {showSection("division_special") ? (
-        <section className="animate-cascade mb-6">
+        <section className="mb-6">
           <h2 className={`${SECTION_TITLE} mb-3`}>
             🛡️ Divisões &amp; Insígnias Especiais ({specialDivItems.length})
           </h2>
@@ -756,7 +761,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
       {/* Efeitos Animados de Nick */}
       {showSection("nick_effect") ? (
-        <section className="animate-cascade mb-6">
+        <section className="mb-6">
           <h2 className={`${SECTION_TITLE} mb-3`}>
             🎨 Efeitos Animados de Nick ({nickEffectItems.length})
           </h2>
@@ -839,7 +844,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
 
       {/* Patentes Personalizadas do Estúdio */}
       {showSection("rank") && studioRankItems.length > 0 ? (
-        <section className="animate-cascade mb-6">
+        <section className="mb-6">
           <h2 className={`${SECTION_TITLE} mb-3`}>
             🎖️ Patentes do Estúdio ({studioRankItems.length})
           </h2>
@@ -994,8 +999,7 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
     <div className="space-y-4">
       <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-4">
         <p className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-amber-300">
-          <Flame className="size-5 text-amber-400 icon-pulse" /> Loja de Itens Limitados (Coins
-          Only)
+          <Flame className="size-5 text-amber-400" /> Loja de Itens Limitados (Coins Only)
         </p>
         <p className="mt-1 text-xs text-foreground/90">
           Edições limitadas com estoque global contado (suporta de 1 até 100000000000000000+ un.).
@@ -1015,11 +1019,11 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
           return (
             <li
               key={item.id}
-              className="animate-cascade flex flex-col justify-between gap-3 rounded-xl border border-amber-500/45 bg-card p-4 shadow-sm"
+              className="flex flex-col justify-between gap-3 rounded-xl border border-amber-500/45 bg-card p-4"
             >
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="badge-shimmer inline-flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-amber-300">
+                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-amber-300">
                     {item.tierLabel}
                   </span>
                   <span
@@ -1079,7 +1083,7 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
                 ) : (
                   <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-background/70 p-3">
                     <ShieldAlert className="size-5 text-amber-400" />
-                    <span className="rank-shimmer font-display text-xl font-bold uppercase tracking-wider text-primary">
+                    <span className="font-display text-xl font-bold uppercase tracking-wider text-primary">
                       👑 {item.rewardValue}
                     </span>
                   </div>

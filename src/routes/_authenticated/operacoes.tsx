@@ -85,15 +85,14 @@ export const Route = createFileRoute("/_authenticated/operacoes")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(trainingsQuery),
-      context.queryClient.ensureQueryData(avisosQuery),
-      context.queryClient.ensureQueryData(tafSchedulesQuery),
-      context.queryClient.ensureQueryData(tafEvaluationsQuery),
-      context.queryClient.ensureQueryData(membersQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(trainingsQuery);
+    void context.queryClient.prefetchQuery(avisosQuery);
+    void context.queryClient.prefetchQuery(tafSchedulesQuery);
+    void context.queryClient.prefetchQuery(tafEvaluationsQuery);
+    void context.queryClient.prefetchQuery(membersQuery);
+  },
   component: TreinosTafPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
@@ -107,7 +106,12 @@ function TreinosTafPage() {
   const { data: evaluations } = useSuspenseQuery(tafEvaluationsQuery);
   const { data: members } = useSuspenseQuery(membersQuery);
   const { tab = "treinos" } = Route.useSearch();
+  const [activeTab, setActiveTab] = useState<OperacoesTab>(tab);
   const navigate = Route.useNavigate();
+
+  useEffect(() => {
+    setActiveTab(tab);
+  }, [tab]);
 
   const queryClient = useQueryClient();
   const toggle = useToggleAttendance(me.id);
@@ -163,9 +167,10 @@ function TreinosTafPage() {
       />
 
       <Tabs
-        value={tab}
+        value={activeTab}
         onValueChange={(next) => {
           if (isOperacoesTab(next)) {
+            setActiveTab(next);
             void navigate({ to: ".", search: { tab: next }, replace: true });
           }
         }}

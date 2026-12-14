@@ -119,7 +119,7 @@ export function MechanicPanelSection() {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-primary/60 bg-gradient-to-r from-primary/25 via-card to-emerald-500/20 p-6 shadow-xl">
+      <div className="relative overflow-hidden rounded-2xl border border-primary/60 bg-gradient-to-r from-primary/25 via-card to-emerald-500/20 p-6">
         <div className="absolute top-0 right-0 p-6 opacity-10 pointer-events-none">
           <Wrench className="size-48 text-primary" />
         </div>
@@ -167,7 +167,7 @@ export function MechanicPanelSection() {
         </div>
 
         {repairingAll && (
-          <div className="mt-4 rounded-xl border border-primary/50 bg-primary/10 p-3 text-center text-xs font-bold text-primary animate-pulse">
+          <div className="mt-4 rounded-xl border border-primary/50 bg-primary/10 p-3 text-center text-xs font-bold text-primary">
             ⚙️ {repairStep}
           </div>
         )}

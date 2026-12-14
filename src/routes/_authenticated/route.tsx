@@ -7,7 +7,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   Backpack,
@@ -53,6 +53,7 @@ import { CUSTOM_SYSTEM_ICONS } from "@/components/custom-system-view";
 import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
 import { NotificationsBellButton } from "@/components/notifications-bell";
 import { RouteError } from "@/components/states";
+import { TabSkeleton } from "@/components/tab-skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -81,10 +82,26 @@ export const Route = createFileRoute("/_authenticated")({
       throw redirect({ to: "/auth", replace: true });
     }
   },
-  loader: ({ context }) => context.queryClient.ensureQueryData(meQuery),
-  component: AppLayout,
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+  },
+  component: AppLayoutShell,
   errorComponent: RouteError,
 });
+
+function AppLayoutShell() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto min-h-dvh w-full max-w-lg px-4 pt-4 md:max-w-5xl lg:max-w-6xl">
+          <TabSkeleton />
+        </div>
+      }
+    >
+      <AppLayout />
+    </Suspense>
+  );
+}
 
 const TABS = [
   { to: "/painel", label: "Painel", icon: LayoutDashboard },
@@ -161,110 +178,94 @@ function RouteTransitionBar() {
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/20 pointer-events-none"
+      className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/30 pointer-events-none"
     >
-      <div className="h-full w-1/2 animate-pulse bg-primary" />
+      <div className="h-full w-2/3 bg-primary" />
     </div>
   );
 }
 
 function SideShortcutLinks({
+  activeTab,
   isAdmin,
   isZioAccess,
   hasStudioAccess,
   customSystems,
+  onSelectTab,
   onOpenCode,
   onNavigate,
 }: {
+  activeTab: string;
   isAdmin: boolean;
   isZioAccess: boolean;
   hasStudioAccess: boolean;
   customSystems: CustomSystemDefinition[];
+  onSelectTab: (tab: string) => void;
   onOpenCode: () => void;
   onNavigate?: () => void;
 }) {
+  const linkClass = (path: string) =>
+    activeTab === path || (path !== "/painel" && activeTab.startsWith(`${path}/`))
+      ? "flex min-h-11 items-center gap-2.5 rounded-lg border border-primary/60 bg-primary/15 px-3 py-2 text-xs font-semibold text-primary"
+      : "flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground hover:border-border hover:bg-secondary/70";
+  const handleNav = (path: string) => {
+    onSelectTab(path);
+    onNavigate?.();
+  };
   return (
     <div className="space-y-1">
-      <Link
-        to="/painel"
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
-      >
+      <Link to="/painel" onClick={() => handleNav("/painel")} className={linkClass("/painel")}>
         <LayoutDashboard className="size-4 shrink-0 text-primary" />
         <span>Painel Geral</span>
       </Link>
-      <Link
-        to="/perfil"
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
-      >
+      <Link to="/perfil" onClick={() => handleNav("/perfil")} className={linkClass("/perfil")}>
         <User className="size-4 shrink-0 text-primary" />
         <span>Meu Perfil</span>
       </Link>
       <Link
         to="/militares"
         search={{ q: "" }}
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+        onClick={() => handleNav("/militares")}
+        className={linkClass("/militares")}
       >
         <Users className="size-4 shrink-0 text-primary" />
         <span>Militares</span>
       </Link>
-      <Link
-        to="/ranking"
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
-      >
+      <Link to="/ranking" onClick={() => handleNav("/ranking")} className={linkClass("/ranking")}>
         <Trophy className="size-4 shrink-0 text-amber-400" />
         <span>Ranking &amp; Pódio</span>
       </Link>
       <Link
         to="/perfil"
         hash="slots"
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
+        onClick={() => handleNav("/perfil")}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground hover:border-border hover:bg-secondary/70"
       >
         <Layers className="size-4 shrink-0 text-primary" />
         <span>Meus Slots</span>
       </Link>
-      <Link
-        to="/missoes"
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
-      >
+      <Link to="/missoes" onClick={() => handleNav("/missoes")} className={linkClass("/missoes")}>
         <Target className="size-4 shrink-0 text-primary" />
         <span>Missões</span>
       </Link>
       <Link
         to="/operacoes"
         search={{ tab: "treinos" }}
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+        onClick={() => handleNav("/operacoes")}
+        className={linkClass("/operacoes")}
       >
         <Crosshair className="size-4 shrink-0 text-primary" />
         <span>Treinos &amp; TAF</span>
       </Link>
-      <Link
-        to="/avisos"
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
-      >
+      <Link to="/avisos" onClick={() => handleNav("/avisos")} className={linkClass("/avisos")}>
         <Megaphone className="size-4 shrink-0 text-primary" />
         <span>Updates</span>
       </Link>
       <Link
         to="/loja"
         search={{ tab: "moedas" }}
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+        onClick={() => handleNav("/loja")}
+        className={linkClass("/loja")}
       >
         <Store className="size-4 shrink-0 text-primary" />
         <span>Loja de Moedas</span>
@@ -272,37 +273,30 @@ function SideShortcutLinks({
       <Link
         to="/loja"
         search={{ tab: "limitada" }}
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-500/20"
+        onClick={() => handleNav("/loja")}
+        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
       >
         <Flame className="size-4 shrink-0 text-amber-400" />
         <span>Loja Limitada</span>
       </Link>
       <Link
         to="/inventario"
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+        onClick={() => handleNav("/inventario")}
+        className={linkClass("/inventario")}
       >
         <Backpack className="size-4 shrink-0 text-primary" />
         <span>Inventário</span>
       </Link>
       <Link
         to="/patentes"
-        onClick={onNavigate}
-        className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-        activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+        onClick={() => handleNav("/patentes")}
+        className={linkClass("/patentes")}
       >
         <ChevronsUp className="size-4 shrink-0 text-primary" />
         <span>Patentes</span>
       </Link>
       {isAdmin ? (
-        <Link
-          to="/admin"
-          onClick={onNavigate}
-          className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-          activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
-        >
+        <Link to="/admin" onClick={() => handleNav("/admin")} className={linkClass("/admin")}>
           <Landmark className="size-4 shrink-0 text-primary" />
           <span>Painel Admin</span>
         </Link>
@@ -314,14 +308,14 @@ function SideShortcutLinks({
           </p>
           {customSystems.map((sys) => {
             const SysIcon = CUSTOM_SYSTEM_ICONS[sys.iconName] ?? Flame;
+            const sysPath = `/sistema/${sys.slug}`;
             return (
               <Link
                 key={sys.id}
                 to="/sistema/$slug"
                 params={{ slug: sys.slug }}
-                onClick={onNavigate}
-                className="flex min-h-11 items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-border hover:bg-secondary/70"
-                activeProps={{ className: "border-primary/60 bg-primary/15 text-primary" }}
+                onClick={() => handleNav(sysPath)}
+                className={linkClass(sysPath)}
               >
                 <SysIcon className="size-4 shrink-0 text-primary" />
                 <span className="truncate">{sys.shortTitle}</span>
@@ -333,9 +327,12 @@ function SideShortcutLinks({
       {hasStudioAccess ? (
         <Link
           to="/estudio"
-          onClick={onNavigate}
-          className="flex min-h-11 items-center gap-2.5 rounded-lg border border-amber-400/45 bg-amber-400/10 px-3 py-2 text-xs font-bold text-amber-300 transition-colors hover:bg-amber-400/20"
-          activeProps={{ className: "bg-primary text-primary-foreground" }}
+          onClick={() => handleNav("/estudio")}
+          className={
+            activeTab === "/estudio"
+              ? "flex min-h-11 items-center gap-2.5 rounded-lg border border-amber-400 bg-primary px-3 py-2 text-xs font-bold text-primary-foreground"
+              : "flex min-h-11 items-center gap-2.5 rounded-lg border border-amber-400/45 bg-amber-400/10 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/20"
+          }
         >
           <Palette className="size-4 shrink-0" />
           <span>Construtor &amp; Estúdio</span>
@@ -344,9 +341,12 @@ function SideShortcutLinks({
       {isZioAccess ? (
         <Link
           to="/zio"
-          onClick={onNavigate}
-          className="flex min-h-11 items-center gap-2.5 rounded-lg border border-primary/45 bg-primary/10 px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-primary/20"
-          activeProps={{ className: "bg-primary text-primary-foreground" }}
+          onClick={() => handleNav("/zio")}
+          className={
+            activeTab === "/zio"
+              ? "flex min-h-11 items-center gap-2.5 rounded-lg border border-primary bg-primary px-3 py-2 text-xs font-bold text-primary-foreground"
+              : "flex min-h-11 items-center gap-2.5 rounded-lg border border-primary/45 bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20"
+          }
         >
           <ShieldAlert className="size-4 shrink-0" />
           <span>Comandos Zio</span>
@@ -358,7 +358,7 @@ function SideShortcutLinks({
           onNavigate?.();
           onOpenCode();
         }}
-        className="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-primary/45 bg-primary/12 px-3 py-2 text-left text-xs font-bold text-primary transition-colors hover:bg-primary/20"
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-primary/45 bg-primary/12 px-3 py-2 text-left text-xs font-bold text-primary hover:bg-primary/20"
       >
         <Ticket className="size-4 shrink-0" />
         <span>Resgatar Códigos</span>
@@ -373,6 +373,12 @@ function AppLayout() {
   const { data: customSystems = [] } = useQuery(customSystemsQuery);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const currentPath = useRouterState({ select: (s) => s.location.pathname });
+  const [activeTab, setActiveTab] = useState(currentPath);
+
+  useEffect(() => {
+    setActiveTab(currentPath);
+  }, [currentPath]);
 
   const [dismissedAnnounce, setDismissedAnnounce] = useState<string[]>(() =>
     readDismissed(DISMISSED_ANNOUNCE_KEY),
@@ -497,10 +503,12 @@ function AppLayout() {
             </SheetHeader>
             <div className="mt-3">
               <SideShortcutLinks
+                activeTab={activeTab}
                 isAdmin={me.isAdmin}
                 isZioAccess={me.isZioAccess}
                 hasStudioAccess={me.hasStudioAccess}
                 customSystems={customSystems}
+                onSelectTab={setActiveTab}
                 onOpenCode={() => setQuickCodeOpen(true)}
                 onNavigate={() => setDrawerOpen(false)}
               />
@@ -514,57 +522,83 @@ function AppLayout() {
         >
           <Link
             to="/perfil"
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
-            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+            onClick={() => setActiveTab("/perfil")}
+            className={
+              activeTab === "/perfil"
+                ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/70 bg-primary/15 px-2.5 py-1.5 text-xs font-semibold text-primary"
+                : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            }
           >
             <User className="size-3.5 text-primary" /> Perfil
           </Link>
           <Link
             to="/militares"
             search={{ q: "" }}
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
-            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+            onClick={() => setActiveTab("/militares")}
+            className={
+              activeTab.startsWith("/militares")
+                ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/70 bg-primary/15 px-2.5 py-1.5 text-xs font-semibold text-primary"
+                : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            }
           >
             <Users className="size-3.5 text-primary" /> Militares
           </Link>
           <Link
             to="/missoes"
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
-            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+            onClick={() => setActiveTab("/missoes")}
+            className={
+              activeTab === "/missoes"
+                ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/70 bg-primary/15 px-2.5 py-1.5 text-xs font-semibold text-primary"
+                : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            }
           >
             <Target className="size-3.5 text-primary" /> Missões
           </Link>
           <Link
             to="/operacoes"
             search={{ tab: "treinos" }}
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
-            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+            onClick={() => setActiveTab("/operacoes")}
+            className={
+              activeTab === "/operacoes"
+                ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/70 bg-primary/15 px-2.5 py-1.5 text-xs font-semibold text-primary"
+                : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            }
           >
             <Crosshair className="size-3.5 text-primary" /> Treinos
           </Link>
           <Link
             to="/loja"
             search={{ tab: "limitada" }}
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold text-amber-300"
+            onClick={() => setActiveTab("/loja")}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold text-amber-300"
           >
             <Flame className="size-3.5 text-amber-400" /> Limitada
           </Link>
           <Link
             to="/inventario"
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
-            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+            onClick={() => setActiveTab("/inventario")}
+            className={
+              activeTab === "/inventario"
+                ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/70 bg-primary/15 px-2.5 py-1.5 text-xs font-semibold text-primary"
+                : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            }
           >
             <Backpack className="size-3.5 text-primary" /> Inventário
           </Link>
           {customSystems.map((sys) => {
             const SysIcon = CUSTOM_SYSTEM_ICONS[sys.iconName] ?? Flame;
+            const sysPath = `/sistema/${sys.slug}`;
             return (
               <Link
                 key={sys.id}
                 to="/sistema/$slug"
                 params={{ slug: sys.slug }}
-                className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/35 bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
-                activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+                onClick={() => setActiveTab(sysPath)}
+                className={
+                  activeTab === sysPath
+                    ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/70 bg-primary/15 px-2.5 py-1.5 text-xs font-semibold text-primary"
+                    : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/35 bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+                }
               >
                 <SysIcon className="size-3.5 text-primary" /> {sys.shortTitle}
               </Link>
@@ -573,23 +607,31 @@ function AppLayout() {
           {me.hasStudioAccess ? (
             <Link
               to="/estudio"
-              className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/12 px-2.5 py-1.5 text-xs font-bold text-amber-300"
-              activeProps={{ className: "bg-primary text-primary-foreground" }}
+              onClick={() => setActiveTab("/estudio")}
+              className={
+                activeTab === "/estudio"
+                  ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400 bg-primary px-2.5 py-1.5 text-xs font-bold text-primary-foreground"
+                  : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/12 px-2.5 py-1.5 text-xs font-bold text-amber-300"
+              }
             >
               <Palette className="size-3.5" /> Construtor
             </Link>
           ) : null}
           <Link
             to="/ranking"
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-400/10 px-2.5 py-1.5 text-xs font-bold text-amber-300"
-            activeProps={{ className: "border-primary/70 bg-primary/15 text-primary" }}
+            onClick={() => setActiveTab("/ranking")}
+            className={
+              activeTab === "/ranking"
+                ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/70 bg-primary/15 px-2.5 py-1.5 text-xs font-bold text-primary"
+                : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-400/10 px-2.5 py-1.5 text-xs font-bold text-amber-300"
+            }
           >
             <Trophy className="size-3.5 text-amber-400" /> Ranking
           </Link>
           <button
             type="button"
             onClick={() => setQuickCodeOpen(true)}
-            className="btn-glow inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/45 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/45 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary"
           >
             <Ticket className="size-3.5" /> Códigos
           </button>
@@ -601,7 +643,7 @@ function AppLayout() {
         {/* Barra Lateral de Atalhos Rápidos no Painel Principal (Desktop/Tablet) */}
         <aside
           aria-label="Barra lateral de atalhos rápidos"
-          className="hidden md:sticky md:top-4 md:block rounded-xl border border-border bg-card/95 p-3 shadow-sm"
+          className="hidden md:sticky md:top-4 md:block rounded-xl border border-border bg-card/95 p-3"
         >
           <div className="mb-3 flex items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex min-w-0 items-center gap-2">
@@ -622,10 +664,12 @@ function AppLayout() {
           </div>
 
           <SideShortcutLinks
+            activeTab={activeTab}
             isAdmin={me.isAdmin}
             isZioAccess={me.isZioAccess}
             hasStudioAccess={me.hasStudioAccess}
             customSystems={customSystems}
+            onSelectTab={setActiveTab}
             onOpenCode={() => setQuickCodeOpen(true)}
           />
 
@@ -642,15 +686,15 @@ function AppLayout() {
         </aside>
 
         <div className="min-w-0">
-          {/* Anúncio Global em Tempo Real enviado por Zio Company / Sub-Creator / Creator */}
+          {/* Anúncio Global enviado por Zio Company / Sub-Creator / Creator */}
           {activeAnnouncement ? (
             <div
               role="status"
-              className="mx-4 mt-3 flex items-start justify-between gap-3 rounded-xl border border-primary/60 bg-primary/15 px-4 py-3 text-sm shadow-sm animate-fade-in md:mx-0 md:mt-0 md:mb-3"
+              className="mx-4 mt-3 flex items-start justify-between gap-3 rounded-xl border border-primary/60 bg-primary/15 px-4 py-3 text-sm md:mx-0 md:mt-0 md:mb-3"
             >
               <div className="min-w-0">
                 <p className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-primary">
-                  <Megaphone className="size-4 shrink-0 icon-pulse" />
+                  <Megaphone className="size-4 shrink-0" />
                   {activeAnnouncement.title}
                   <span className="inline-flex items-center gap-1 rounded bg-primary/20 px-1.5 py-0.5 text-[0.62rem]">
                     @{activeAnnouncement.authorNick}
@@ -702,7 +746,9 @@ function AppLayout() {
 
           <main className="px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-0 md:pt-0">
             <ErrorBoundary moduleName="Painel Principal / Abas">
-              <Outlet />
+              <Suspense fallback={<TabSkeleton />}>
+                <Outlet />
+              </Suspense>
             </ErrorBoundary>
           </main>
         </div>
@@ -712,30 +758,44 @@ function AppLayout() {
 
       <nav
         aria-label="Navegação principal"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/98 pb-[env(safe-area-inset-bottom)]"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]"
       >
         <ul className="mx-auto flex max-w-lg overflow-x-auto [scrollbar-width:none] px-2 pr-6 whitespace-nowrap md:max-w-5xl lg:max-w-6xl">
-          {tabs.map(({ to, label, icon: Icon }) => (
-            <li key={to} className="min-w-17 flex-1 shrink-0">
-              <Link
-                to={to}
-                className="flex h-16 flex-col items-center justify-center gap-1 px-2 text-[0.65rem] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground"
-                activeProps={{ className: "text-primary" }}
-              >
-                <Icon className="size-5" />
-                <span>{label}</span>
-              </Link>
-            </li>
-          ))}
+          {tabs.map(({ to, label, icon: Icon }) => {
+            const isTabActive =
+              activeTab === to || (to !== "/painel" && activeTab.startsWith(`${to}/`));
+            return (
+              <li key={to} className="min-w-17 flex-1 shrink-0">
+                <Link
+                  to={to}
+                  onClick={() => setActiveTab(to)}
+                  className={
+                    isTabActive
+                      ? "flex h-16 flex-col items-center justify-center gap-1 px-2 text-[0.65rem] font-semibold whitespace-nowrap text-primary"
+                      : "flex h-16 flex-col items-center justify-center gap-1 px-2 text-[0.65rem] font-medium whitespace-nowrap text-muted-foreground hover:text-foreground"
+                  }
+                >
+                  <Icon className="size-5" />
+                  <span>{label}</span>
+                </Link>
+              </li>
+            );
+          })}
           {customSystems.map((sys) => {
             const SysIcon = CUSTOM_SYSTEM_ICONS[sys.iconName] ?? Flame;
+            const sysPath = `/sistema/${sys.slug}`;
+            const isTabActive = activeTab === sysPath;
             return (
               <li key={sys.id} className="min-w-17 flex-1 shrink-0">
                 <Link
                   to="/sistema/$slug"
                   params={{ slug: sys.slug }}
-                  className="flex h-16 flex-col items-center justify-center gap-1 px-2 text-[0.65rem] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground"
-                  activeProps={{ className: "text-primary" }}
+                  onClick={() => setActiveTab(sysPath)}
+                  className={
+                    isTabActive
+                      ? "flex h-16 flex-col items-center justify-center gap-1 px-2 text-[0.65rem] font-semibold whitespace-nowrap text-primary"
+                      : "flex h-16 flex-col items-center justify-center gap-1 px-2 text-[0.65rem] font-medium whitespace-nowrap text-muted-foreground hover:text-foreground"
+                  }
                 >
                   <SysIcon className="size-5" />
                   <span>{sys.shortTitle}</span>

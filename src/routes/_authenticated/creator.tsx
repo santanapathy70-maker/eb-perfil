@@ -118,10 +118,10 @@ import {
 
 export const Route = createFileRoute("/_authenticated/creator")({
   ssr: false,
-  loader: async ({ context }) => {
-    await context.queryClient.ensureQueryData(meQuery);
-    await context.queryClient.ensureQueryData(creatorCommandQuery);
-    await context.queryClient.ensureQueryData(mapEventQuery);
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(creatorCommandQuery);
+    void context.queryClient.prefetchQuery(mapEventQuery);
   },
   component: CreatorPanelPage,
 });
@@ -908,7 +908,7 @@ function CreatorPanelPage() {
   return (
     <div className="space-y-6 pb-12">
       {/* Top Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-primary/60 bg-gradient-to-r from-primary/20 via-background to-amber-500/15 p-6 shadow-xl">
+      <div className="relative overflow-hidden rounded-2xl border border-primary/60 bg-gradient-to-r from-primary/20 via-background to-amber-500/15 p-6">
         <div className="absolute top-0 right-0 p-8 opacity-15 pointer-events-none">
           <Crown className="size-48 text-primary" />
         </div>

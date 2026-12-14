@@ -59,16 +59,10 @@ export const Route = createFileRoute("/_authenticated/ranking")({
       { property: "og:type", content: "website" },
     ],
   }),
-  loader: async ({ context }) => {
-    try {
-      await Promise.allSettled([
-        context.queryClient.ensureQueryData(directoryQuery),
-        context.queryClient.ensureQueryData(meQuery),
-        context.queryClient.ensureQueryData(mapEventQuery),
-      ]);
-    } catch {
-      // contingência resiliente
-    }
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(directoryQuery);
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(mapEventQuery);
   },
   component: RankingPage,
   errorComponent: RouteError,
@@ -472,8 +466,7 @@ function RankingPage() {
                               <StudioRankChip rank={entry.rank} />
                             ) : (
                               <span className="text-xs font-semibold text-primary">
-                                🎖️{" "}
-                                <span className={highRank ? "rank-shimmer" : ""}>{rankLabel}</span>
+                                🎖️ <span className={highRank ? "font-bold" : ""}>{rankLabel}</span>
                               </span>
                             )}
                             <DivisionBadge code={entry.division} />

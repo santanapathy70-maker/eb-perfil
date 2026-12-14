@@ -166,27 +166,21 @@ export function AnimatedRoulette({ me, shop }: { me: Me; shop: Shop }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span
-            className={`rounded-full bg-primary/15 px-3 py-1 text-xs font-bold text-primary ${
-              me.profile.spins > 0 ? "icon-pulse" : ""
-            }`}
-          >
+          <span className="rounded-full bg-primary/15 px-3 py-1 text-xs font-bold text-primary">
             🎟️ {me.profile.spins} {me.profile.spins === 1 ? "giro" : "giros"}
           </span>
         </div>
       </div>
 
-      {/* Roda circular animada */}
+      {/* Roda circular */}
       <div className="relative mx-auto my-6 flex w-full max-w-[320px] flex-col items-center">
-        {/* Ponteiro superior vibrante */}
+        {/* Ponteiro superior */}
         <div
           aria-hidden="true"
-          className={`z-20 -mb-3 h-0 w-0 border-x-[12px] border-t-[22px] border-x-transparent border-t-primary drop-shadow-[0_2px_6px_rgba(212,160,36,0.75)] ${
-            spinning ? "animate-bounce" : ""
-          }`}
+          className="z-20 -mb-3 h-0 w-0 border-x-[12px] border-t-[22px] border-x-transparent border-t-primary"
         />
 
-        <div className="relative flex size-[290px] items-center justify-center rounded-full border-4 border-primary/60 bg-background p-1.5 shadow-[0_0_32px_rgba(212,160,36,0.18)] sm:size-[310px]">
+        <div className="relative flex size-[290px] items-center justify-center rounded-full border-4 border-primary/60 bg-background p-1.5 sm:size-[310px]">
           {/* Luzes piscantes na borda */}
           {Array.from({ length: 16 }).map((_, i) => {
             const pos = polarToCartesian(50, 50, 48.5, i * (360 / 16));

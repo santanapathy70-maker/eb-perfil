@@ -47,7 +47,12 @@ import {
   type SimulatedMemberRecord,
 } from "@/lib/simulated-army";
 import { useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
-import { useDebouncedValue } from "@/lib/performance";
+import {
+  DEFAULT_CACHE_TTL_MS,
+  DEFAULT_NETWORK_TIMEOUT_MS,
+  fetchWithCacheAndTimeout,
+  useDebouncedValue,
+} from "@/lib/performance";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -90,16 +95,10 @@ export const Route = createFileRoute("/_authenticated/militares/")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: async ({ context }) => {
-    try {
-      await Promise.allSettled([
-        context.queryClient.ensureQueryData(directoryQuery),
-        context.queryClient.ensureQueryData(meQuery),
-        context.queryClient.ensureQueryData(mapEventQuery),
-      ]);
-    } catch {
-      // Ignora erro no loader
-    }
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(directoryQuery);
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(mapEventQuery);
   },
   component: MilitaresPage,
   notFoundComponent: RouteNotFound,
@@ -175,7 +174,12 @@ function MilitaresPageInner() {
 
   useEffect(() => {
     let active = true;
-    void fetchRobloxGroupMembers()
+    void fetchWithCacheAndTimeout(`roblox_group_${GROUP_ID}`, () => fetchRobloxGroupMembers(), {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Membros do Grupo Roblox",
+      fallback: [],
+    })
       .then((groupMem) => {
         if (!active || !Array.isArray(groupMem) || groupMem.length === 0) return;
         const converted: DirectoryMember[] = groupMem.map((gm) => ({

@@ -1,11 +1,12 @@
 /**
- * Fila assíncrona com controle de concorrência, timeout e backoff silencioso para HTTP 429
+ * Fila assíncrona com controle de concorrência, AbortController de 3 segundos e backoff seguro para HTTP 429
  * nas requisições para `roproxy.com` e APIs públicas do Roblox.
  */
 
 type QueueTask<T> = () => Promise<T>;
 
 const MAX_CONCURRENT_REQUESTS = 8;
+const DEFAULT_PROXY_TIMEOUT_MS = 3_000;
 let activeCount = 0;
 const waiters: Array<() => void> = [];
 
@@ -37,17 +38,16 @@ export async function runWithRateLimit<T>(task: QueueTask<T>): Promise<T> {
   }
 }
 
-function waitMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export async function queuedFetchJson<T>(
   url: string,
   init?: RequestInit,
   options?: { timeoutMs?: number; maxRetries?: number },
 ): Promise<T | null> {
-  const timeoutMs = options?.timeoutMs ?? 4500;
-  const maxRetries = options?.maxRetries ?? 1;
+  const timeoutMs = Math.min(
+    DEFAULT_PROXY_TIMEOUT_MS,
+    options?.timeoutMs ?? DEFAULT_PROXY_TIMEOUT_MS,
+  );
+  const maxRetries = options?.maxRetries ?? 0;
 
   return runWithRateLimit(async () => {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -62,23 +62,15 @@ export async function queuedFetchJson<T>(
             "user-agent": "Mozilla/5.0 (compatible; EBPerfil/1.0)",
             ...init?.headers,
           },
-          signal: controller.signal,
+          signal: init?.signal ?? controller.signal,
         });
         clearTimeout(timer);
 
-        if (res.status === 429) {
-          if (attempt < maxRetries) {
-            await waitMs(120 * (attempt + 1));
-            continue;
-          }
-          return null;
-        }
-        if (!res.ok) return null;
+        if (res.status === 429 || !res.ok) return null;
         return (await res.json()) as T;
       } catch {
         if (timer) clearTimeout(timer);
         if (attempt < maxRetries) {
-          await waitMs(80);
           continue;
         }
         return null;

@@ -51,10 +51,11 @@ import { canAccessAdminPanel } from "@/lib/eb-autonomous-engine";
 import { safeReadJson, safeWriteJson } from "@/lib/safe-storage";
 import {
   DEFAULT_CACHE_TTL_MS,
-  isDocumentVisible,
+  DEFAULT_LIST_PAGE_SIZE,
+  DEFAULT_NETWORK_TIMEOUT_MS,
+  fetchWithCacheAndTimeout,
   ttlCacheInvalidate,
   withAbortTimeout,
-  withTtlCache,
 } from "@/lib/performance";
 
 export async function rpcCall<T = unknown>(
@@ -68,12 +69,17 @@ export async function rpcCall<T = unknown>(
       params?: Record<string, unknown>,
     ) => Promise<{ data: T; error: { code?: string; message: string } | null }>;
   };
-  const { data, error } = await withAbortTimeout(() => client.rpc(fn, args), 5_000, "A operação");
+  const { data, error } = await withAbortTimeout(
+    () => client.rpc(fn, args),
+    DEFAULT_NETWORK_TIMEOUT_MS,
+    "A operação",
+  );
   if (error) throw actionError(error, fallbackError);
   ttlCacheInvalidate([
     "me",
     "shop",
     "directory",
+    "members",
     "admin",
     "creator",
     "avisos",
@@ -81,6 +87,9 @@ export async function rpcCall<T = unknown>(
     "trade",
     "tickets",
     "audit",
+    "trainings",
+    "promotions",
+    "taf",
   ]);
   return data;
 }
@@ -126,11 +135,23 @@ async function fetchMe() {
     roleList,
   );
 
-  // Hidrata itens do Estúdio, patentes customizadas, divisões customizadas e config global.
+  // Hidrata itens do Estúdio, patentes customizadas, divisões customizadas e config global (com limit 15).
   const [studioRowsRes, customRankRes, customDivRes, globalCfgRes] = await Promise.all([
-    supabase.from("avisos_eb").select("dados").eq("tipo", "studio_item"),
-    supabase.from("avisos_eb").select("dados").eq("tipo", "custom_rank"),
-    supabase.from("avisos_eb").select("dados").eq("tipo", "custom_division"),
+    supabase
+      .from("avisos_eb")
+      .select("dados")
+      .eq("tipo", "studio_item")
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("avisos_eb")
+      .select("dados")
+      .eq("tipo", "custom_rank")
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("avisos_eb")
+      .select("dados")
+      .eq("tipo", "custom_division")
+      .limit(DEFAULT_LIST_PAGE_SIZE),
     supabase.from("avisos_eb").select("dados").eq("tipo", "global_config").limit(1),
   ]);
 
@@ -211,9 +232,11 @@ export type Me = Awaited<ReturnType<typeof fetchMe>>;
 export const meQuery = queryOptions({
   queryKey: ["me"],
   queryFn: () =>
-    withTtlCache("me", DEFAULT_CACHE_TTL_MS, () =>
-      withAbortTimeout(() => fetchMe(), 5_000, "Perfil"),
-    ),
+    fetchWithCacheAndTimeout("me", () => fetchMe(), {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Perfil",
+    }),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
@@ -225,7 +248,8 @@ async function fetchTrainings() {
       "id, title, location, starts_at, created_by, profiles(nick), training_attendance(user_id)",
     )
     .gte("starts_at", since)
-    .order("starts_at");
+    .order("starts_at")
+    .limit(DEFAULT_LIST_PAGE_SIZE);
   if (error) throw error;
   return data;
 }
@@ -233,9 +257,12 @@ export type Training = Awaited<ReturnType<typeof fetchTrainings>>[number];
 export const trainingsQuery = queryOptions({
   queryKey: ["trainings"],
   queryFn: () =>
-    withTtlCache("trainings", DEFAULT_CACHE_TTL_MS, () =>
-      withAbortTimeout(() => fetchTrainings(), 5_000, "Treinos"),
-    ),
+    fetchWithCacheAndTimeout("trainings", () => fetchTrainings(), {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Treinos",
+      fallback: [],
+    }),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
@@ -243,119 +270,155 @@ export const tafSchedulesQuery = queryOptions({
   queryKey: ["taf-schedules"],
   staleTime: DEFAULT_CACHE_TTL_MS,
   queryFn: async (): Promise<TafScheduleEntry[]> =>
-    withTtlCache("taf-schedules", DEFAULT_CACHE_TTL_MS, async () => {
-      const { data, error } = await withAbortTimeout(
-        async () =>
-          await supabase
-            .from("avisos_eb")
-            .select("id, titulo, mensagem, autor_nick, criado_em, dados")
-            .eq("tipo", "taf_schedule")
-            .order("criado_em", { ascending: false })
-            .limit(20),
-        5_000,
-        "Cronograma TAF",
-      );
-      if (error) throw error;
-      return data.map((row) => {
-        const d = (row.dados ?? {}) as Record<string, unknown>;
-        return {
-          id: row.id,
-          day: String(d["day"] ?? "A definir"),
-          title: String(d["title"] ?? row.titulo),
-          requirements: String(d["requirements"] ?? row.mensagem),
-          instructor: String(d["instructor"] ?? row.autor_nick),
-          createdAt: String(d["createdAt"] ?? row.criado_em),
-        };
-      });
-    }),
+    fetchWithCacheAndTimeout(
+      "taf-schedules",
+      async () => {
+        const { data, error } = await supabase
+          .from("avisos_eb")
+          .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+          .eq("tipo", "taf_schedule")
+          .order("criado_em", { ascending: false })
+          .limit(DEFAULT_LIST_PAGE_SIZE);
+        if (error) throw error;
+        return data.map((row) => {
+          const d = (row.dados ?? {}) as Record<string, unknown>;
+          return {
+            id: row.id,
+            day: String(d["day"] ?? "A definir"),
+            title: String(d["title"] ?? row.titulo),
+            requirements: String(d["requirements"] ?? row.mensagem),
+            instructor: String(d["instructor"] ?? row.autor_nick),
+            createdAt: String(d["createdAt"] ?? row.criado_em),
+          };
+        });
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Cronograma TAF",
+        fallback: [],
+      },
+    ),
 });
 
 export const tafEvaluationsQuery = queryOptions({
   queryKey: ["taf-evaluations"],
   staleTime: DEFAULT_CACHE_TTL_MS,
   queryFn: async (): Promise<TafEvaluation[]> =>
-    withTtlCache("taf-evaluations", DEFAULT_CACHE_TTL_MS, async () => {
-      const { data, error } = await withAbortTimeout(
-        async () =>
-          await supabase
-            .from("avisos_eb")
-            .select("id, titulo, mensagem, autor_nick, criado_em, dados")
-            .eq("tipo", "taf_eval")
-            .order("criado_em", { ascending: false })
-            .limit(20),
-        5_000,
-        "Avaliações TAF",
-      );
-      if (error) throw error;
-      return data.map((row) => {
-        const d = (row.dados ?? {}) as Record<string, unknown>;
-        const res = d["result"];
-        return {
-          id: row.id,
-          memberId: String(d["memberId"] ?? ""),
-          memberNick: String(d["memberNick"] ?? row.titulo),
-          evaluatorNick: String(d["evaluatorNick"] ?? row.autor_nick),
-          result: res === "aprovado" || res === "reprovado" ? res : "pendente",
-          score: String(d["score"] ?? ""),
-          note: String(d["note"] ?? row.mensagem),
-          createdAt: String(d["createdAt"] ?? row.criado_em),
-        };
-      });
-    }),
+    fetchWithCacheAndTimeout(
+      "taf-evaluations",
+      async () => {
+        const { data, error } = await supabase
+          .from("avisos_eb")
+          .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+          .eq("tipo", "taf_eval")
+          .order("criado_em", { ascending: false })
+          .limit(DEFAULT_LIST_PAGE_SIZE);
+        if (error) throw error;
+        return data.map((row) => {
+          const d = (row.dados ?? {}) as Record<string, unknown>;
+          const res = d["result"];
+          return {
+            id: row.id,
+            memberId: String(d["memberId"] ?? ""),
+            memberNick: String(d["memberNick"] ?? row.titulo),
+            evaluatorNick: String(d["evaluatorNick"] ?? row.autor_nick),
+            result: res === "aprovado" || res === "reprovado" ? res : "pendente",
+            score: String(d["score"] ?? ""),
+            note: String(d["note"] ?? row.mensagem),
+            createdAt: String(d["createdAt"] ?? row.criado_em),
+          };
+        });
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Avaliações TAF",
+        fallback: [],
+      },
+    ),
 });
 
 const PROMOTION_FIELDS =
   "id, kind, player_nick, player_id, old_rank, new_rank, old_division, new_division, reason, proof_path, created_at, instructor:profiles!promotions_instructor_id_fkey(nick)";
 
 async function fetchPromotions() {
-  const { data, error } = await withAbortTimeout(
-    async () =>
-      await supabase
-        .from("promotions")
-        .select(PROMOTION_FIELDS)
-        .order("created_at", { ascending: false })
-        .limit(20),
-    5_000,
-    "Promoções",
-  );
+  const { data, error } = await supabase
+    .from("promotions")
+    .select(PROMOTION_FIELDS)
+    .order("created_at", { ascending: false })
+    .limit(DEFAULT_LIST_PAGE_SIZE);
   if (error) throw error;
   return data;
 }
 export type Promotion = Awaited<ReturnType<typeof fetchPromotions>>[number];
 export const promotionsQuery = queryOptions({
   queryKey: ["promotions"],
-  queryFn: () => withTtlCache("promotions", DEFAULT_CACHE_TTL_MS, fetchPromotions),
+  queryFn: () =>
+    fetchWithCacheAndTimeout("promotions", fetchPromotions, {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Promoções",
+      fallback: [],
+    }),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
 export const myPromotionsQuery = (userId: string) =>
   queryOptions({
     queryKey: ["promotions", "mine", userId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("promotions")
-        .select(PROMOTION_FIELDS)
-        .eq("player_id", userId)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data;
-    },
+    staleTime: DEFAULT_CACHE_TTL_MS,
+    queryFn: () =>
+      fetchWithCacheAndTimeout(
+        `promotions-mine:${userId}`,
+        async () => {
+          const { data, error } = await supabase
+            .from("promotions")
+            .select(PROMOTION_FIELDS)
+            .eq("player_id", userId)
+            .order("created_at", { ascending: false })
+            .limit(DEFAULT_LIST_PAGE_SIZE);
+          if (error) throw error;
+          return data;
+        },
+        {
+          ttlMs: DEFAULT_CACHE_TTL_MS,
+          timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+          label: "Minhas Promoções",
+          fallback: [],
+        },
+      ),
   });
 
 export const membersQuery = queryOptions({
   queryKey: ["members"],
-  queryFn: async () => {
-    const [profiles, roles] = await Promise.all([
-      supabase.from("profiles").select("id, nick, rank").order("nick"),
-      supabase.from("user_roles").select("user_id, role"),
-    ]);
-    if (profiles.error) throw profiles.error;
-    if (roles.error) throw roles.error;
-    const instructors = new Set(
-      roles.data.filter((r) => r.role === "instructor").map((r) => r.user_id),
-    );
-    return profiles.data.map((p) => ({ ...p, isInstructor: instructors.has(p.id) }));
-  },
+  staleTime: DEFAULT_CACHE_TTL_MS,
+  queryFn: () =>
+    fetchWithCacheAndTimeout(
+      "members-list",
+      async () => {
+        const [profiles, roles] = await Promise.all([
+          supabase
+            .from("profiles")
+            .select("id, nick, rank")
+            .order("nick")
+            .limit(DEFAULT_LIST_PAGE_SIZE),
+          supabase.from("user_roles").select("user_id, role").limit(DEFAULT_LIST_PAGE_SIZE),
+        ]);
+        if (profiles.error) throw profiles.error;
+        if (roles.error) throw roles.error;
+        const instructors = new Set(
+          roles.data.filter((r) => r.role === "instructor").map((r) => r.user_id),
+        );
+        return profiles.data.map((p) => ({ ...p, isInstructor: instructors.has(p.id) }));
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Membros",
+        fallback: [],
+      },
+    ),
 });
 
 const DIRECTORY_FIELDS =
@@ -572,11 +635,15 @@ export function buildHybridDirectory(dbRows: DirectoryMember[]): DirectoryMember
   return Array.from(byId.values()).sort((a, b) => a.nick.localeCompare(b.nick));
 }
 
-// Aba Militares: carregamento híbrido ultra-resiliente sem nunca travar a tela por CORS ou timeout
+// Aba Militares: carregamento híbrido ultra-resiliente com limite 15 e fallback instantâneo de cache
 async function fetchDirectory(): Promise<DirectoryMember[]> {
   const cached = readCachedDirectory();
   try {
-    const { data, error } = await supabase.from("profiles").select(DIRECTORY_FIELDS).order("nick");
+    const { data, error } = await supabase
+      .from("profiles")
+      .select(DIRECTORY_FIELDS)
+      .order("nick")
+      .limit(DEFAULT_LIST_PAGE_SIZE);
     if (!error && Array.isArray(data)) {
       const merged = buildHybridDirectory(data as DirectoryMember[]);
       saveCachedDirectory(merged);
@@ -598,65 +665,71 @@ async function fetchDirectory(): Promise<DirectoryMember[]> {
 export const directoryQuery = queryOptions({
   queryKey: ["members", "directory"],
   queryFn: () =>
-    withTtlCache("directory", DEFAULT_CACHE_TTL_MS, () =>
-      withAbortTimeout(() => fetchDirectory(), 5_000, "Diretório"),
-    ),
-  refetchInterval: () => (isDocumentVisible() ? 60_000 : false),
+    fetchWithCacheAndTimeout("directory", () => fetchDirectory(), {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Diretório",
+      fallback: buildHybridDirectory(readCachedDirectory() ?? []),
+    }),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
 async function fetchAvisos() {
-  const { data, error } = await withAbortTimeout(
-    async () =>
-      await supabase
-        .from("avisos_eb")
-        .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
-        .eq("tipo", "aviso")
-        .order("criado_em", { ascending: false })
-        .limit(20),
-    5_000,
-    "Avisos",
-  );
+  const { data, error } = await supabase
+    .from("avisos_eb")
+    .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+    .eq("tipo", "aviso")
+    .order("criado_em", { ascending: false })
+    .limit(DEFAULT_LIST_PAGE_SIZE);
   if (error) throw error;
   return data;
 }
 export const avisosQuery = queryOptions({
   queryKey: ["avisos"],
-  queryFn: () => withTtlCache("avisos", DEFAULT_CACHE_TTL_MS, fetchAvisos),
+  queryFn: () =>
+    fetchWithCacheAndTimeout("avisos", fetchAvisos, {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Avisos",
+      fallback: [],
+    }),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
 export const globalAnnouncementsQuery = queryOptions({
   queryKey: ["global-announcements"],
   queryFn: async (): Promise<GlobalAnnouncement[]> =>
-    withTtlCache("global-announcements", DEFAULT_CACHE_TTL_MS, async () => {
-      const { data, error } = await withAbortTimeout(
-        async () =>
-          await supabase
-            .from("avisos_eb")
-            .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
-            .eq("tipo", "global_announcement")
-            .order("criado_em", { ascending: false })
-            .limit(10),
-        5_000,
-        "Comunicados",
-      );
-      if (error) throw error;
-      return data.map((row) => {
-        const d = (row.dados ?? {}) as Record<string, unknown>;
-        const prio = d["priority"];
-        return {
-          id: row.id,
-          title: String(d["title"] ?? row.titulo),
-          message: String(d["message"] ?? row.mensagem),
-          priority: prio === "urgent" || prio === "normal" ? prio : "zio",
-          authorNick: String(d["authorNick"] ?? row.autor_nick),
-          authorRank: String(d["authorRank"] ?? "Zio Company"),
-          createdAt: String(d["createdAt"] ?? row.criado_em),
-        };
-      });
-    }),
-  refetchInterval: () => (isDocumentVisible() ? 30_000 : false),
+    fetchWithCacheAndTimeout(
+      "global-announcements",
+      async () => {
+        const { data, error } = await supabase
+          .from("avisos_eb")
+          .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+          .eq("tipo", "global_announcement")
+          .order("criado_em", { ascending: false })
+          .limit(10);
+        if (error) throw error;
+        return data.map((row) => {
+          const d = (row.dados ?? {}) as Record<string, unknown>;
+          const prio = d["priority"];
+          return {
+            id: row.id,
+            title: String(d["title"] ?? row.titulo),
+            message: String(d["message"] ?? row.mensagem),
+            priority: prio === "urgent" || prio === "normal" ? prio : "zio",
+            authorNick: String(d["authorNick"] ?? row.autor_nick),
+            authorRank: String(d["authorRank"] ?? "Zio Company"),
+            createdAt: String(d["createdAt"] ?? row.criado_em),
+          };
+        });
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Comunicados",
+        fallback: [],
+      },
+    ),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
@@ -665,10 +738,21 @@ export const avatarQuery = (robloxId: number | null) =>
     queryKey: ["avatar", robloxId],
     queryFn: async () => {
       if (!robloxId) return null;
-      const url = await getAvatarUrl({ data: { robloxId } });
-      return url && !isBannedAvatarUrl(url) ? url : null;
+      return fetchWithCacheAndTimeout(
+        `avatar:${robloxId}`,
+        async () => {
+          const url = await getAvatarUrl({ data: { robloxId } });
+          return url && !isBannedAvatarUrl(url) ? url : null;
+        },
+        {
+          ttlMs: DEFAULT_CACHE_TTL_MS,
+          timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+          label: "Avatar Roblox",
+          fallback: null,
+        },
+      );
     },
-    staleTime: 3_600_000,
+    staleTime: DEFAULT_CACHE_TTL_MS,
   });
 
 function must<T>(res: { data: T | null; error: { message: string } | null }): T {
@@ -741,25 +825,41 @@ async function fetchStudioData() {
 }
 export const studioQuery = queryOptions({
   queryKey: ["studio"],
-  queryFn: () => withTtlCache("studio", 15_000, fetchStudioData),
-  staleTime: 20_000,
+  queryFn: () =>
+    fetchWithCacheAndTimeout("studio", fetchStudioData, {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Estúdio",
+      fallback: { items: [], approvals: [] },
+    }),
+  staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
 export const customSystemsQuery = queryOptions({
   queryKey: ["custom-systems"],
-  queryFn: async (): Promise<CustomSystemDefinition[]> => {
-    const { data, error } = await supabase
-      .from("avisos_eb")
-      .select("id, dados, criado_em")
-      .eq("tipo", "custom_system")
-      .order("criado_em", { ascending: true });
-    if (error) throw error;
-    return (data ?? [])
-      .map((r) => r.dados as unknown as CustomSystemDefinition)
-      .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.slug === "string"));
-  },
-  refetchInterval: () => (isDocumentVisible() ? 30_000 : false),
-  staleTime: 20_000,
+  queryFn: () =>
+    fetchWithCacheAndTimeout(
+      "custom-systems",
+      async (): Promise<CustomSystemDefinition[]> => {
+        const { data, error } = await supabase
+          .from("avisos_eb")
+          .select("id, dados, criado_em")
+          .eq("tipo", "custom_system")
+          .order("criado_em", { ascending: true })
+          .limit(DEFAULT_LIST_PAGE_SIZE);
+        if (error) throw error;
+        return (data ?? [])
+          .map((r) => r.dados as unknown as CustomSystemDefinition)
+          .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.slug === "string"));
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Sistemas",
+        fallback: [],
+      },
+    ),
+  staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
 async function fetchDeletedShopIds(): Promise<string[]> {
@@ -822,7 +922,7 @@ async function fetchShop(): Promise<Shop> {
         .select("id, product_name, division, amount_cents, status, created_at")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false })
-        .limit(20),
+        .limit(DEFAULT_LIST_PAGE_SIZE),
       fetchEventShopItems(),
       fetchLimitedClaims(),
       fetchStudioData(),
@@ -879,9 +979,11 @@ export type VipProduct = Shop["products"][number];
 export const shopQuery = queryOptions({
   queryKey: ["shop"],
   queryFn: () =>
-    withTtlCache("shop", DEFAULT_CACHE_TTL_MS, () =>
-      withAbortTimeout(() => fetchShop(), 5_000, "Loja"),
-    ),
+    fetchWithCacheAndTimeout("shop", () => fetchShop(), {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Loja",
+    }),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
@@ -889,28 +991,35 @@ export const mapEventQuery = queryOptions({
   queryKey: ["map-event"],
   queryFn: async (): Promise<MapEventSnapshot> => {
     ensureEventRewardsRegistered();
-    try {
-      const { data, error } = await supabase
-        .from("avisos_eb")
-        .select("dados")
-        .eq("tipo", "roblox_map_event")
-        .order("criado_em", { ascending: false })
-        .limit(1);
-      if (!error && data?.[0]?.dados && typeof data[0].dados === "object") {
-        const parsed = data[0].dados as Partial<MapEventSnapshot>;
-        if (parsed.themeKey) {
-          return {
-            ...DEFAULT_MAP_EVENT_SNAPSHOT,
-            ...parsed,
-          };
+    return fetchWithCacheAndTimeout(
+      "map-event",
+      async () => {
+        const { data, error } = await supabase
+          .from("avisos_eb")
+          .select("dados")
+          .eq("tipo", "roblox_map_event")
+          .order("criado_em", { ascending: false })
+          .limit(1);
+        if (!error && data?.[0]?.dados && typeof data[0].dados === "object") {
+          const parsed = data[0].dados as Partial<MapEventSnapshot>;
+          if (parsed.themeKey) {
+            return {
+              ...DEFAULT_MAP_EVENT_SNAPSHOT,
+              ...parsed,
+            };
+          }
         }
-      }
-    } catch {
-      // Fallback para cache local caso tabela ou conexão oscile
-    }
-    return readCachedMapEvent() ?? DEFAULT_MAP_EVENT_SNAPSHOT;
+        return readCachedMapEvent() ?? DEFAULT_MAP_EVENT_SNAPSHOT;
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Evento do Mapa",
+        fallback: readCachedMapEvent() ?? DEFAULT_MAP_EVENT_SNAPSHOT,
+      },
+    );
   },
-  staleTime: 60_000,
+  staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
 function parseTickets(
@@ -944,17 +1053,27 @@ function parseTickets(
 
 export const supportTicketsQuery = queryOptions({
   queryKey: ["support-tickets"],
-  staleTime: 15_000,
-  queryFn: async (): Promise<SupportTicket[]> => {
-    const { data, error } = await supabase
-      .from("avisos_eb")
-      .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
-      .eq("tipo", "ticket")
-      .order("criado_em", { ascending: false })
-      .limit(80);
-    if (error) throw error;
-    return parseTickets(data);
-  },
+  staleTime: DEFAULT_CACHE_TTL_MS,
+  queryFn: async (): Promise<SupportTicket[]> =>
+    fetchWithCacheAndTimeout(
+      "support-tickets",
+      async () => {
+        const { data, error } = await supabase
+          .from("avisos_eb")
+          .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+          .eq("tipo", "ticket")
+          .order("criado_em", { ascending: false })
+          .limit(DEFAULT_LIST_PAGE_SIZE);
+        if (error) throw error;
+        return parseTickets(data);
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Suporte",
+        fallback: [],
+      },
+    ),
 });
 
 const COMMUNITY_CHAT_CACHE_KEY = "eb_cached_community_chat_v2";
@@ -988,52 +1107,55 @@ function saveCachedTradeOffers(data: TradeOffer[]): void {
 export const communityChatQuery = queryOptions({
   queryKey: ["community-chat"],
   queryFn: async (): Promise<CommunityChatMessage[]> =>
-    withTtlCache("community-chat", DEFAULT_CACHE_TTL_MS, async () => {
-      try {
-        const { data, error } = await withAbortTimeout(
-          async () =>
-            await supabase
-              .from("avisos_eb")
-              .select("id, mensagem, autor_nick, criado_em, dados")
-              .eq("tipo", "community_chat")
-              .order("criado_em", { ascending: false })
-              .limit(20),
-          5_000,
-          "Chat",
-        );
-        if (!error && Array.isArray(data)) {
-          const msgs = data
-            .map((row) => {
-              const d = (row.dados ?? {}) as Record<string, unknown>;
-              const rawPalette = d["nickPalette"];
-              return {
-                id: row.id,
-                userId: String(d["userId"] ?? ""),
-                nick: String(d["nick"] ?? row.autor_nick),
-                rank: String(d["rank"] ?? "Militar"),
-                equippedTag: typeof d["equippedTag"] === "string" ? d["equippedTag"] : null,
-                equippedFrame: typeof d["equippedFrame"] === "string" ? d["equippedFrame"] : null,
-                equippedNickEffect:
-                  typeof d["equippedNickEffect"] === "string" ? d["equippedNickEffect"] : null,
-                nickPalette:
-                  rawPalette && typeof rawPalette === "object" && !Array.isArray(rawPalette)
-                    ? (parseExtraData({ nick_palette: rawPalette }).nick_palette ?? null)
-                    : null,
-                isCreatorSender: Boolean(d["isCreatorSender"]),
-                message: String(d["message"] ?? row.mensagem),
-                createdAt: String(d["createdAt"] ?? row.criado_em),
-              };
-            })
-            .reverse();
-          saveCachedCommunityChat(msgs);
-          return msgs;
+    fetchWithCacheAndTimeout(
+      "community-chat",
+      async () => {
+        try {
+          const { data, error } = await supabase
+            .from("avisos_eb")
+            .select("id, mensagem, autor_nick, criado_em, dados")
+            .eq("tipo", "community_chat")
+            .order("criado_em", { ascending: false })
+            .limit(DEFAULT_LIST_PAGE_SIZE);
+          if (!error && Array.isArray(data)) {
+            const msgs = data
+              .map((row) => {
+                const d = (row.dados ?? {}) as Record<string, unknown>;
+                const rawPalette = d["nickPalette"];
+                return {
+                  id: row.id,
+                  userId: String(d["userId"] ?? ""),
+                  nick: String(d["nick"] ?? row.autor_nick),
+                  rank: String(d["rank"] ?? "Militar"),
+                  equippedTag: typeof d["equippedTag"] === "string" ? d["equippedTag"] : null,
+                  equippedFrame: typeof d["equippedFrame"] === "string" ? d["equippedFrame"] : null,
+                  equippedNickEffect:
+                    typeof d["equippedNickEffect"] === "string" ? d["equippedNickEffect"] : null,
+                  nickPalette:
+                    rawPalette && typeof rawPalette === "object" && !Array.isArray(rawPalette)
+                      ? (parseExtraData({ nick_palette: rawPalette }).nick_palette ?? null)
+                      : null,
+                  isCreatorSender: Boolean(d["isCreatorSender"]),
+                  message: String(d["message"] ?? row.mensagem),
+                  createdAt: String(d["createdAt"] ?? row.criado_em),
+                };
+              })
+              .reverse();
+            saveCachedCommunityChat(msgs);
+            return msgs;
+          }
+        } catch (err) {
+          reportHealError("CommunityChat", err, "communityChatQuery");
         }
-      } catch (err) {
-        reportHealError("CommunityChat", err, "communityChatQuery");
-      }
-      return readCachedCommunityChat() ?? [];
-    }),
-  refetchInterval: () => (isDocumentVisible() ? 30_000 : false),
+        return readCachedCommunityChat() ?? [];
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Chat",
+        fallback: readCachedCommunityChat() ?? [],
+      },
+    ),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
@@ -1041,117 +1163,130 @@ export const communityEventsQuery = queryOptions({
   queryKey: ["community-events"],
   staleTime: DEFAULT_CACHE_TTL_MS,
   queryFn: async (): Promise<CommunityEvent[]> =>
-    withTtlCache("community-events", DEFAULT_CACHE_TTL_MS, async () => {
-      try {
-        const { data, error } = await withAbortTimeout(
-          async () =>
-            await supabase
-              .from("avisos_eb")
-              .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
-              .eq("tipo", "community_event")
-              .order("criado_em", { ascending: false })
-              .limit(20),
-          5_000,
-          "Eventos",
-        );
-        if (!error && Array.isArray(data)) {
-          const events = data.map((row) => {
-            const d = (row.dados ?? {}) as Record<string, unknown>;
-            return {
-              id: row.id,
-              title: row.titulo,
-              description: row.mensagem,
-              location: String(d["location"] ?? "Quartel General"),
-              category: String(d["category"] ?? row.categoria),
-              startsAt: String(d["startsAt"] ?? row.criado_em),
-              authorNick: row.autor_nick,
-              createdAt: row.criado_em,
-            };
-          });
-          saveCachedCommunityEvents(events);
-          return events;
+    fetchWithCacheAndTimeout(
+      "community-events",
+      async () => {
+        try {
+          const { data, error } = await supabase
+            .from("avisos_eb")
+            .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+            .eq("tipo", "community_event")
+            .order("criado_em", { ascending: false })
+            .limit(DEFAULT_LIST_PAGE_SIZE);
+          if (!error && Array.isArray(data)) {
+            const events = data.map((row) => {
+              const d = (row.dados ?? {}) as Record<string, unknown>;
+              return {
+                id: row.id,
+                title: row.titulo,
+                description: row.mensagem,
+                location: String(d["location"] ?? "Quartel General"),
+                category: String(d["category"] ?? row.categoria),
+                startsAt: String(d["startsAt"] ?? row.criado_em),
+                authorNick: row.autor_nick,
+                createdAt: row.criado_em,
+              };
+            });
+            saveCachedCommunityEvents(events);
+            return events;
+          }
+        } catch (err) {
+          reportHealError("CommunityEvents", err, "communityEventsQuery");
         }
-      } catch (err) {
-        reportHealError("CommunityEvents", err, "communityEventsQuery");
-      }
-      return readCachedCommunityEvents() ?? [];
-    }),
+        return readCachedCommunityEvents() ?? [];
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Eventos",
+        fallback: readCachedCommunityEvents() ?? [],
+      },
+    ),
 });
 
 export const tradeOffersQuery = queryOptions({
   queryKey: ["trade-offers"],
   staleTime: DEFAULT_CACHE_TTL_MS,
   queryFn: async (): Promise<TradeOffer[]> =>
-    withTtlCache("trade-offers", DEFAULT_CACHE_TTL_MS, async () => {
-      try {
-        const { data, error } = await withAbortTimeout(
-          async () =>
-            await supabase
-              .from("avisos_eb")
-              .select("id, autor_nick, criado_em, dados")
-              .eq("tipo", "trade_offer")
-              .order("criado_em", { ascending: false })
-              .limit(20),
-          5_000,
-          "Trocas",
-        );
-        if (!error && Array.isArray(data)) {
-          const trades = data.map((row) => {
-            const d = (row.dados ?? {}) as Record<string, unknown>;
-            return {
-              id: row.id,
-              fromUserId: String(d["fromUserId"] ?? ""),
-              fromNick: String(d["fromNick"] ?? row.autor_nick),
-              offerCoins: Number(d["offerCoins"] ?? 0),
-              offerItemId: typeof d["offerItemId"] === "string" ? d["offerItemId"] : null,
-              requestCoins: Number(d["requestCoins"] ?? 0),
-              requestItemId: typeof d["requestItemId"] === "string" ? d["requestItemId"] : null,
-              note: String(d["note"] ?? ""),
-              status: (d["status"] as TradeOffer["status"]) ?? "open",
-              acceptedByNick: typeof d["acceptedByNick"] === "string" ? d["acceptedByNick"] : null,
-              createdAt: String(d["createdAt"] ?? row.criado_em),
-            };
-          });
-          saveCachedTradeOffers(trades);
-          return trades;
+    fetchWithCacheAndTimeout(
+      "trade-offers",
+      async () => {
+        try {
+          const { data, error } = await supabase
+            .from("avisos_eb")
+            .select("id, autor_nick, criado_em, dados")
+            .eq("tipo", "trade_offer")
+            .order("criado_em", { ascending: false })
+            .limit(DEFAULT_LIST_PAGE_SIZE);
+          if (!error && Array.isArray(data)) {
+            const trades = data.map((row) => {
+              const d = (row.dados ?? {}) as Record<string, unknown>;
+              return {
+                id: row.id,
+                fromUserId: String(d["fromUserId"] ?? ""),
+                fromNick: String(d["fromNick"] ?? row.autor_nick),
+                offerCoins: Number(d["offerCoins"] ?? 0),
+                offerItemId: typeof d["offerItemId"] === "string" ? d["offerItemId"] : null,
+                requestCoins: Number(d["requestCoins"] ?? 0),
+                requestItemId: typeof d["requestItemId"] === "string" ? d["requestItemId"] : null,
+                note: String(d["note"] ?? ""),
+                status: (d["status"] as TradeOffer["status"]) ?? "open",
+                acceptedByNick:
+                  typeof d["acceptedByNick"] === "string" ? d["acceptedByNick"] : null,
+                createdAt: String(d["createdAt"] ?? row.criado_em),
+              };
+            });
+            saveCachedTradeOffers(trades);
+            return trades;
+          }
+        } catch (err) {
+          reportHealError("TradeOffers", err, "tradeOffersQuery");
         }
-      } catch (err) {
-        reportHealError("TradeOffers", err, "tradeOffersQuery");
-      }
-      return readCachedTradeOffers() ?? [];
-    }),
+        return readCachedTradeOffers() ?? [];
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Trocas",
+        fallback: readCachedTradeOffers() ?? [],
+      },
+    ),
 });
 
 export const auditLogsQuery = queryOptions({
   queryKey: ["audit-logs"],
   staleTime: DEFAULT_CACHE_TTL_MS,
   queryFn: async (): Promise<AuditLogEntry[]> =>
-    withTtlCache("audit-logs", DEFAULT_CACHE_TTL_MS, async () => {
-      const { data, error } = await withAbortTimeout(
-        async () =>
-          await supabase
-            .from("avisos_eb")
-            .select("id, titulo, mensagem, autor_nick, criado_em, dados")
-            .eq("tipo", "audit_log")
-            .order("criado_em", { ascending: false })
-            .limit(20),
-        5_000,
-        "Auditoria",
-      );
-      if (error) throw error;
-      return data.map((row) => {
-        const d = (row.dados ?? {}) as Record<string, unknown>;
-        return {
-          id: row.id,
-          actorId: String(d["actorId"] ?? ""),
-          actorNick: String(d["actorNick"] ?? row.autor_nick),
-          action: String(d["action"] ?? row.titulo),
-          target: String(d["target"] ?? ""),
-          details: String(d["details"] ?? row.mensagem),
-          createdAt: String(d["createdAt"] ?? row.criado_em),
-        };
-      });
-    }),
+    fetchWithCacheAndTimeout(
+      "audit-logs",
+      async () => {
+        const { data, error } = await supabase
+          .from("avisos_eb")
+          .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+          .eq("tipo", "audit_log")
+          .order("criado_em", { ascending: false })
+          .limit(DEFAULT_LIST_PAGE_SIZE);
+        if (error) throw error;
+        return data.map((row) => {
+          const d = (row.dados ?? {}) as Record<string, unknown>;
+          return {
+            id: row.id,
+            actorId: String(d["actorId"] ?? ""),
+            actorNick: String(d["actorNick"] ?? row.autor_nick),
+            action: String(d["action"] ?? row.titulo),
+            target: String(d["target"] ?? ""),
+            details: String(d["details"] ?? row.mensagem),
+            createdAt: String(d["createdAt"] ?? row.criado_em),
+          };
+        });
+      },
+      {
+        ttlMs: DEFAULT_CACHE_TTL_MS,
+        timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+        label: "Auditoria",
+        fallback: [],
+      },
+    ),
 });
 
 async function fetchAdmin() {
@@ -1164,33 +1299,41 @@ async function fetchAdmin() {
           "id, product_name, division, amount_cents, discount_pct, proof_path, created_at, buyer:profiles!pix_orders_user_id_fkey(nick)",
         )
         .eq("status", "pending")
-        .order("created_at"),
+        .order("created_at")
+        .limit(DEFAULT_LIST_PAGE_SIZE),
       supabase
         .from("bank_ledger")
         .select("id, kind, amount_cents, note, created_at")
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(DEFAULT_LIST_PAGE_SIZE),
       supabase
         .from("promo_codes")
         .select("id, code, reward_kind, coins, max_uses, uses")
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(DEFAULT_LIST_PAGE_SIZE),
       supabase
         .from("profiles")
         .select("id, nick, rank, coins, roblox_id, banned, cdp_cleared, extra_data")
-        .order("nick"),
-      supabase.from("user_roles").select("user_id, role").in("role", ["admin", "owner"]),
+        .order("nick")
+        .limit(DEFAULT_LIST_PAGE_SIZE),
+      supabase
+        .from("user_roles")
+        .select("user_id, role")
+        .in("role", ["admin", "owner"])
+        .limit(DEFAULT_LIST_PAGE_SIZE),
       fetchEventShopItems(),
       supabase
         .from("avisos_eb")
         .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
         .eq("tipo", "ticket")
         .order("criado_em", { ascending: false })
-        .limit(20),
+        .limit(DEFAULT_LIST_PAGE_SIZE),
       supabase
         .from("avisos_eb")
         .select("id, titulo, mensagem, autor_nick, criado_em, dados")
         .eq("tipo", "audit_log")
         .order("criado_em", { ascending: false })
-        .limit(20),
+        .limit(DEFAULT_LIST_PAGE_SIZE),
     ]);
   const roleRows = must(roles);
   // Creator (5858801016) nunca exibe nem salva tag "admin" no perfil.
@@ -1228,9 +1371,11 @@ export type AdminData = Awaited<ReturnType<typeof fetchAdmin>>;
 export const adminQuery = queryOptions({
   queryKey: ["admin"],
   queryFn: () =>
-    withTtlCache("admin", DEFAULT_CACHE_TTL_MS, () =>
-      withAbortTimeout(() => fetchAdmin(), 5_000, "Admin"),
-    ),
+    fetchWithCacheAndTimeout("admin", () => fetchAdmin(), {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Admin",
+    }),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });
 
@@ -1249,16 +1394,25 @@ async function fetchCreatorCommand() {
     fetchAdmin(),
     supabase.from("shop_items").select("*").order("sort"),
     supabase.from("vip_products").select("*").order("sort"),
-    supabase.from("profiles").select("*").order("nick"),
-    supabase.from("avisos_eb").select("dados").eq("tipo", "custom_rank"),
-    supabase.from("avisos_eb").select("dados").eq("tipo", "custom_division"),
+    supabase.from("profiles").select("*").order("nick").limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("avisos_eb")
+      .select("dados")
+      .eq("tipo", "custom_rank")
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("avisos_eb")
+      .select("dados")
+      .eq("tipo", "custom_division")
+      .limit(DEFAULT_LIST_PAGE_SIZE),
     supabase.from("avisos_eb").select("dados").eq("tipo", "global_config").limit(1),
     fetchStudioData(),
     supabase
       .from("avisos_eb")
       .select("dados")
       .eq("tipo", "custom_system")
-      .order("criado_em", { ascending: true }),
+      .order("criado_em", { ascending: true })
+      .limit(DEFAULT_LIST_PAGE_SIZE),
   ]);
 
   const customRanks: CustomRankRecord[] = (customRankRes.data ?? [])
@@ -1300,8 +1454,10 @@ export type CreatorCommandData = Awaited<ReturnType<typeof fetchCreatorCommand>>
 export const creatorCommandQuery = queryOptions({
   queryKey: ["creator-command"],
   queryFn: () =>
-    withTtlCache("creator-command", DEFAULT_CACHE_TTL_MS, () =>
-      withAbortTimeout(() => fetchCreatorCommand(), 5_000, "Comando Creator"),
-    ),
+    fetchWithCacheAndTimeout("creator-command", () => fetchCreatorCommand(), {
+      ttlMs: DEFAULT_CACHE_TTL_MS,
+      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      label: "Comando Creator",
+    }),
   staleTime: DEFAULT_CACHE_TTL_MS,
 });

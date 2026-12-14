@@ -244,7 +244,7 @@ function ConnectPage() {
         </p>
       </div>
 
-      <section className="rounded-xl border border-border bg-card p-5 shadow-lg">
+      <section className="rounded-xl border border-border bg-card p-5">
         <div className="flex items-center justify-between gap-2">
           <h1 className="font-display text-2xl font-bold uppercase tracking-wide">
             Conectar Conta

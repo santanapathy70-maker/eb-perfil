@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
+const LOCAL_CACHE_PREFIX = "eb_cache_5m:";
 const SESSION_PREFIX = "eb_ttl_v1:";
-const MAX_RAM_CACHE_ENTRIES = 64;
+const MAX_RAM_CACHE_ENTRIES = 120;
 
 type CacheEntry<T> = {
   value: T;
@@ -11,9 +12,9 @@ type CacheEntry<T> = {
 const ramCache = new Map<string, CacheEntry<unknown>>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
-export const DEFAULT_LIST_PAGE_SIZE = 20;
-export const DEFAULT_CACHE_TTL_MS = 45_000;
-export const DEFAULT_NETWORK_TIMEOUT_MS = 5_000;
+export const DEFAULT_LIST_PAGE_SIZE = 15;
+export const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
+export const DEFAULT_NETWORK_TIMEOUT_MS = 3_000;
 
 export async function withAbortTimeout<T>(
   task: (signal: AbortSignal) => Promise<T>,
@@ -37,7 +38,7 @@ export async function withAbortTimeout<T>(
             reject(
               new Error(
                 timedOut
-                  ? `${label} excedeu o tempo limite (${Math.round(timeoutMs / 1000)}s).`
+                  ? `${label} excedeu o tempo limite (${Math.max(1, Math.round(timeoutMs / 1000))}s).`
                   : `${label} cancelada.`,
               ),
             );
@@ -51,29 +52,50 @@ export async function withAbortTimeout<T>(
   }
 }
 
+function readStorageEntry<T>(key: string): CacheEntry<T> | null {
+  if (typeof window === "undefined") return null;
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    const prefix = storage === window.localStorage ? LOCAL_CACHE_PREFIX : SESSION_PREFIX;
+    try {
+      const raw = storage.getItem(prefix + key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as CacheEntry<T> | null;
+      if (parsed && typeof parsed.expiresAt === "number" && "value" in parsed) {
+        return parsed;
+      }
+    } catch {
+      // Ignore parse or storage errors
+    }
+  }
+  return null;
+}
+
 export function ttlCacheGet<T>(key: string, nowMs = Date.now()): T | null {
   const ramHit = ramCache.get(key);
   if (ramHit) {
     if (ramHit.expiresAt > nowMs) {
       return ramHit.value as T;
     }
-    ramCache.delete(key);
   }
 
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(SESSION_PREFIX + key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CacheEntry<T> | null;
-    if (!parsed || typeof parsed.expiresAt !== "number" || parsed.expiresAt <= nowMs) {
-      window.sessionStorage.removeItem(SESSION_PREFIX + key);
-      return null;
-    }
-    ramCache.set(key, parsed);
-    return parsed.value;
-  } catch {
+  const stored = readStorageEntry<T>(key);
+  if (stored && stored.expiresAt > nowMs) {
+    ramCache.set(key, stored);
+    return stored.value;
+  }
+
+  if (ramHit && ramHit.expiresAt <= nowMs) {
+    // Keep stale entry in RAM? No, ttlCacheGet must return null once expired.
     return null;
   }
+  return null;
+}
+
+export function ttlCacheGetStale<T>(key: string): T | null {
+  const ramHit = ramCache.get(key);
+  if (ramHit) return ramHit.value as T;
+  const stored = readStorageEntry<T>(key);
+  return stored ? stored.value : null;
 }
 
 export function ttlCacheSet<T>(
@@ -95,11 +117,33 @@ export function ttlCacheSet<T>(
   if (typeof window === "undefined") return;
   try {
     const serialized = JSON.stringify(entry);
-    if (serialized.length <= 180_000) {
-      window.sessionStorage.setItem(SESSION_PREFIX + key, serialized);
+    if (serialized.length <= 220_000) {
+      try {
+        window.localStorage.setItem(LOCAL_CACHE_PREFIX + key, serialized);
+      } catch {
+        // Evict oldest cache entries on localStorage quota overflow
+        const oldKeys: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (k?.startsWith(LOCAL_CACHE_PREFIX)) oldKeys.push(k);
+        }
+        for (const k of oldKeys.slice(0, Math.ceil(oldKeys.length / 2))) {
+          window.localStorage.removeItem(k);
+        }
+        try {
+          window.localStorage.setItem(LOCAL_CACHE_PREFIX + key, serialized);
+        } catch {
+          // Ignore quota restrictions
+        }
+      }
+      try {
+        window.sessionStorage.setItem(SESSION_PREFIX + key, serialized);
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
     }
   } catch {
-    // Ignore sessionStorage quota or private-mode restriction
+    // Ignore serialization errors
   }
 }
 
@@ -124,21 +168,26 @@ export function ttlCacheInvalidate(prefixes?: string | readonly string[]): void 
   }
 
   if (typeof window === "undefined") return;
-  try {
-    const toRemove: string[] = [];
-    for (let i = 0; i < window.sessionStorage.length; i++) {
-      const storageKey = window.sessionStorage.key(i);
-      if (!storageKey || !storageKey.startsWith(SESSION_PREFIX)) continue;
-      const cacheKey = storageKey.slice(SESSION_PREFIX.length);
-      if (!list || list.some((p) => cacheKey === p || cacheKey.startsWith(p))) {
-        toRemove.push(storageKey);
+  for (const [storage, prefix] of [
+    [window.localStorage, LOCAL_CACHE_PREFIX],
+    [window.sessionStorage, SESSION_PREFIX],
+  ] as const) {
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const storageKey = storage.key(i);
+        if (!storageKey || !storageKey.startsWith(prefix)) continue;
+        const cacheKey = storageKey.slice(prefix.length);
+        if (!list || list.some((p) => cacheKey === p || cacheKey.startsWith(p))) {
+          toRemove.push(storageKey);
+        }
       }
+      for (const k of toRemove) {
+        storage.removeItem(k);
+      }
+    } catch {
+      // Ignore storage access errors
     }
-    for (const k of toRemove) {
-      window.sessionStorage.removeItem(k);
-    }
-  } catch {
-    // Ignore storage access errors
   }
 }
 
@@ -164,6 +213,41 @@ export async function withTtlCache<T>(
 
   inFlightRequests.set(key, promise);
   return promise;
+}
+
+/**
+ * Busca com cache de 5 minutos (RAM + localStorage) + timeout máximo de 3 segundos via AbortController.
+ * Se a API demorar mais de 3s ou falhar, retorna imediatamente os dados salvos no cache sem travar a tela.
+ */
+export async function fetchWithCacheAndTimeout<T>(
+  key: string,
+  task: (signal: AbortSignal) => Promise<T>,
+  options?: {
+    ttlMs?: number;
+    timeoutMs?: number;
+    label?: string;
+    fallback?: T;
+  },
+): Promise<T> {
+  const ttlMs = options?.ttlMs ?? DEFAULT_CACHE_TTL_MS;
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_NETWORK_TIMEOUT_MS;
+  const label = options?.label ?? "Consulta";
+
+  const cached = ttlCacheGet<T>(key);
+  if (cached !== null) return cached;
+
+  try {
+    return await withTtlCache(key, ttlMs, () =>
+      withAbortTimeout((signal) => task(signal), timeoutMs, label),
+    );
+  } catch (err) {
+    const stale = ttlCacheGetStale<T>(key);
+    if (stale !== null) return stale;
+    if (options && "fallback" in options && options.fallback !== undefined) {
+      return options.fallback;
+    }
+    throw err;
+  }
 }
 
 export function useDebouncedValue<T>(value: T, delayMs = 400): T {

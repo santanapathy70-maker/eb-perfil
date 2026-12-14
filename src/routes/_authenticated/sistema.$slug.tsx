@@ -23,11 +23,10 @@ export const Route = createFileRoute("/_authenticated/sistema/$slug")({
       { property: "og:type", content: "website" },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(customSystemsQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(customSystemsQuery);
+  },
   component: DynamicSystemPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,

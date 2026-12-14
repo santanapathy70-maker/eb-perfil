@@ -109,12 +109,11 @@ export const Route = createFileRoute("/_authenticated/estudio")({
       },
     ],
   }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(meQuery),
-      context.queryClient.ensureQueryData(studioQuery),
-      context.queryClient.ensureQueryData(customSystemsQuery),
-    ]),
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(meQuery);
+    void context.queryClient.prefetchQuery(studioQuery);
+    void context.queryClient.prefetchQuery(customSystemsQuery);
+  },
   component: EstudioPage,
   errorComponent: RouteError,
   notFoundComponent: RouteNotFound,
