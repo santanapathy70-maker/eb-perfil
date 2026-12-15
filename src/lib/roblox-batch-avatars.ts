@@ -2,7 +2,6 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import {
   DEFAULT_CACHE_TTL_MS,
-  DEFAULT_NETWORK_TIMEOUT_MS,
   ttlCacheGet,
   ttlCacheSet,
   withAbortTimeout,
@@ -11,7 +10,8 @@ import { getAvatarUrlsBatch } from "@/lib/roblox.functions";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 
 const BATCH_AVATAR_CACHE_KEY = "roblox_batch_avatars_v1";
-const MAX_CACHED_AVATARS = 200;
+const MAX_CACHED_AVATARS = 250;
+const DEFAULT_BATCH_AVATAR_TIMEOUT_MS = 4_000;
 
 type CachedAvatarRecord = {
   url: string;
@@ -76,15 +76,30 @@ export function readCachedBatchAvatars(
   return hits;
 }
 
+/** Lê todos os avatares válidos salvos no localStorage/RAM em 0ms para renderização imediata. */
+export function readAllCachedBatchAvatars(now = Date.now()): Record<number, string> {
+  if (ramAvatarMap.size === 0) {
+    hydrateFromStorage(now);
+  }
+  const hits: Record<number, string> = {};
+  for (const [id, entry] of ramAvatarMap.entries()) {
+    if (entry.expiresAt > now && !isBannedAvatarUrl(entry.url)) {
+      hits[id] = entry.url;
+    }
+  }
+  return hits;
+}
+
 /**
  * Busca avatares do Roblox em LOTE ÚNICO apenas para IDs visíveis que não estão no cache de 5 minutos.
- * Nunca dispara chamadas individuais por card e aplica timeout estrito de 3s via AbortController.
+ * Nunca dispara chamadas individuais por card e aplica timeout estrito de 4s via AbortController.
  */
 export async function fetchBatchRobloxAvatars(
   robloxIds: readonly (number | null | undefined)[],
   options?: {
     queryClient?: QueryClient | undefined;
     signal?: AbortSignal | undefined;
+    timeoutMs?: number | undefined;
   },
 ): Promise<Record<number, string>> {
   const now = Date.now();
@@ -112,6 +127,8 @@ export async function fetchBatchRobloxAvatars(
     const resolved = await existing;
     return { ...cached, ...resolved };
   }
+
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_BATCH_AVATAR_TIMEOUT_MS;
 
   const task = withAbortTimeout(
     async (timeoutSignal) => {
@@ -143,7 +160,7 @@ export async function fetchBatchRobloxAvatars(
       }
       return merged;
     },
-    DEFAULT_NETWORK_TIMEOUT_MS,
+    timeoutMs,
     "Avatares Roblox em lote",
   )
     .catch(() => ({}) as Record<number, string>)

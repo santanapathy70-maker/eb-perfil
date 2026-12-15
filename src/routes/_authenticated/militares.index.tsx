@@ -40,17 +40,20 @@ import {
 import { useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
 import {
   DEFAULT_CACHE_TTL_MS,
-  DEFAULT_NETWORK_TIMEOUT_MS,
-  ttlCacheGet,
   ttlCacheGetStale,
   ttlCacheSet,
   useDebouncedValue,
   withAbortTimeout,
 } from "@/lib/performance";
-import { fetchBatchRobloxAvatars, readCachedBatchAvatars } from "@/lib/roblox-batch-avatars";
+import {
+  fetchBatchRobloxAvatars,
+  readAllCachedBatchAvatars,
+  readCachedBatchAvatars,
+} from "@/lib/roblox-batch-avatars";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { LoadMoreBar } from "@/components/load-more-bar";
 import {
   ClickableRobloxNick,
   CreatorVerifiedBadge,
@@ -66,7 +69,8 @@ import { EmptyState, RouteNotFound } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-const PAGE_SIZE = 15;
+const PAGE_SIZE = 20;
+const SWR_TIMEOUT_MS = 4_000;
 const MILITARES_DIR_CACHE_KEY = "militares_directory_5m_v1";
 const MILITARES_GROUP_CACHE_KEY = `militares_group_5m_${GROUP_ID}`;
 
@@ -95,13 +99,6 @@ export const Route = createFileRoute("/_authenticated/militares/")({
   loader: ({ context }) => {
     void context.queryClient.prefetchQuery(meQuery);
     void context.queryClient.prefetchQuery(mapEventQuery);
-    // Só dispara atualização em segundo plano se o cache local de 5 minutos expirou
-    if (ttlCacheGet<DirectoryMember[]>(MILITARES_DIR_CACHE_KEY) === null) {
-      void context.queryClient.prefetchQuery({
-        ...directoryQuery,
-        staleTime: DEFAULT_CACHE_TTL_MS,
-      });
-    }
   },
   component: MilitaresPage,
   notFoundComponent: RouteNotFound,
@@ -184,12 +181,15 @@ function MilitaresPageInner() {
   const safeQ = typeof q === "string" ? q : "";
   const navigate = Route.useNavigate();
 
-  // Passo 1 (0ms): Lê cache salvo de 5 minutos imediatamente sem bloquear a tela
+  // Stale-While-Revalidate (0ms): carrega imediatamente o último snapshot salvo no localStorage
   const [cachedRealSnapshot, setCachedRealSnapshot] = useState<DirectoryMember[]>(
     () => ttlCacheGetStale<DirectoryMember[]>(MILITARES_DIR_CACHE_KEY) ?? buildHybridDirectory([]),
   );
   const [groupSyncMembers, setGroupSyncMembers] = useState<DirectoryMember[]>(
     () => ttlCacheGetStale<DirectoryMember[]>(MILITARES_GROUP_CACHE_KEY) ?? [],
+  );
+  const [batchAvatars, setBatchAvatars] = useState<Record<number, string>>(() =>
+    readAllCachedBatchAvatars(),
   );
 
   const { data: me } = useQuery(meQuery);
@@ -202,7 +202,7 @@ function MilitaresPageInner() {
   } = useQuery({
     ...directoryQuery,
     staleTime: DEFAULT_CACHE_TTL_MS,
-    refetchOnMount: ttlCacheGet<DirectoryMember[]>(MILITARES_DIR_CACHE_KEY) === null,
+    refetchOnMount: false,
   });
 
   const autoSnap = useAutonomousSnapshot();
@@ -210,9 +210,12 @@ function MilitaresPageInner() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [searchInput, setSearchInput] = useState(safeQ);
   const debouncedQuery = useDebouncedValue(searchInput, 400);
-  const [batchAvatars, setBatchAvatars] = useState<Record<number, string>>({});
+
+  // useRef garante busca silenciosa apenas UMA vez ao abrir a aba (sem loops)
+  const hasFetchedOnMountRef = useRef(false);
   const lastBatchKeyRef = useRef("");
   const manualRefreshControllerRef = useRef<AbortController | null>(null);
+  const scrollSentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -231,7 +234,7 @@ function MilitaresPageInner() {
     }
   }, [debouncedQuery, safeQ, navigate]);
 
-  // Atualiza cache local de 5 minutos quando directoryQuery traz dados novos
+  // Persiste no localStorage sempre que chegam dados frescos sem apagar o que já estava na tela
   useEffect(() => {
     if (Array.isArray(realMembersData) && realMembersData.length > 0) {
       setCachedRealSnapshot(realMembersData);
@@ -239,40 +242,53 @@ function MilitaresPageInner() {
     }
   }, [realMembersData]);
 
-  // Só busca a 1ª página (limit=15) do grupo 739314350 em segundo plano se o cache de 5 min expirou
+  // Stale-While-Revalidate silencioso em segundo plano: executa UMA única vez ao abrir com AbortController de 4s
   useEffect(() => {
-    const freshGroup = ttlCacheGet<DirectoryMember[]>(MILITARES_GROUP_CACHE_KEY);
-    if (freshGroup !== null) {
-      return;
-    }
+    if (hasFetchedOnMountRef.current) return;
+    hasFetchedOnMountRef.current = true;
+
     let active = true;
     const controller = new AbortController();
 
-    void withAbortTimeout(
-      async (timeoutSignal) => {
-        if (controller.signal.aborted || timeoutSignal.aborted) return [];
-        return await fetchRobloxGroupMembers();
-      },
-      DEFAULT_NETWORK_TIMEOUT_MS,
-      "Membros do Grupo 739314350",
-    )
-      .then((groupMem) => {
-        if (!active || controller.signal.aborted) return;
-        const converted = convertGroupItemsToDirectory(groupMem);
-        if (converted.length > 0) {
-          ttlCacheSet(MILITARES_GROUP_CACHE_KEY, converted, DEFAULT_CACHE_TTL_MS);
-          setGroupSyncMembers(converted);
-        }
-      })
-      .catch(() => {
-        // Mantém o cache/fallback local de 0ms em caso de timeout de 3s
-      });
+    void Promise.allSettled([
+      withAbortTimeout(
+        async (timeoutSignal) => {
+          if (controller.signal.aborted || timeoutSignal.aborted) return;
+          const res = await refetch();
+          if (
+            active &&
+            !controller.signal.aborted &&
+            Array.isArray(res.data) &&
+            res.data.length > 0
+          ) {
+            setCachedRealSnapshot(res.data);
+            ttlCacheSet(MILITARES_DIR_CACHE_KEY, res.data, DEFAULT_CACHE_TTL_MS);
+          }
+        },
+        SWR_TIMEOUT_MS,
+        "Atualização silenciosa Militares",
+      ),
+      withAbortTimeout(
+        async (timeoutSignal) => {
+          if (controller.signal.aborted || timeoutSignal.aborted) return;
+          const groupMem = await fetchRobloxGroupMembers();
+          if (!active || controller.signal.aborted) return;
+          const converted = convertGroupItemsToDirectory(groupMem);
+          if (converted.length > 0) {
+            ttlCacheSet(MILITARES_GROUP_CACHE_KEY, converted, DEFAULT_CACHE_TTL_MS);
+            setGroupSyncMembers(converted);
+          }
+        },
+        SWR_TIMEOUT_MS,
+        "Membros do Grupo 739314350",
+      ),
+    ]);
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, []);
+  }, [refetch]);
 
   const meId = me?.id ?? "";
   const meRobloxId = me?.profile.roblox_id ?? null;
@@ -296,10 +312,10 @@ function MilitaresPageInner() {
     const controller = new AbortController();
     manualRefreshControllerRef.current = controller;
     void Promise.allSettled([
-      withAbortTimeout(() => refetch(), DEFAULT_NETWORK_TIMEOUT_MS, "Atualizar Militares"),
+      withAbortTimeout(() => refetch(), SWR_TIMEOUT_MS, "Atualizar Militares"),
       withAbortTimeout(
-        async () => {
-          if (controller.signal.aborted) return;
+        async (timeoutSignal) => {
+          if (controller.signal.aborted || timeoutSignal.aborted) return;
           const groupMem = await fetchRobloxGroupMembers();
           if (controller.signal.aborted) return;
           const converted = convertGroupItemsToDirectory(groupMem);
@@ -308,7 +324,7 @@ function MilitaresPageInner() {
             setGroupSyncMembers(converted);
           }
         },
-        DEFAULT_NETWORK_TIMEOUT_MS,
+        SWR_TIMEOUT_MS,
         "Grupo Roblox",
       ),
     ]);
@@ -409,14 +425,34 @@ function MilitaresPageInner() {
     );
   }, [combinedMembers, debouncedQuery]);
 
-  // Sempre volta para os 15 primeiros ao trocar filtro ou busca
+  // Volta para os primeiros 20 apenas quando muda o filtro ou a busca
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
   }, [debouncedQuery, filterTab]);
 
   const rawShown = useMemo(() => found.slice(0, visibleCount), [found, visibleCount]);
+  const hasMore = rawShown.length < found.length;
 
-  // Busca avatares em LOTE ÚNICO apenas para os IDs reais visíveis que ainda não estão no cache de 5 min
+  // Scroll Infinito automático ao rolar para baixo + botão Ver mais
+  useEffect(() => {
+    if (!hasMore || typeof IntersectionObserver === "undefined") return;
+    const target = scrollSentinelRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((c) => Math.min(found.length, c + PAGE_SIZE));
+        }
+      },
+      { rootMargin: "240px" },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, found.length]);
+
+  // Busca avatares em lote único com AbortController de 4s para IDs visíveis sem cache
   const visibleRealIds = useMemo(() => {
     const ids: number[] = [];
     const seen = new Set<number>();
@@ -460,6 +496,7 @@ function MilitaresPageInner() {
     void fetchBatchRobloxAvatars(missing.slice(0, 20), {
       queryClient,
       signal: controller.signal,
+      timeoutMs: SWR_TIMEOUT_MS,
     }).then((resolved) => {
       if (!active || controller.signal.aborted) return;
       if (Object.keys(resolved).length > 0) {
@@ -504,8 +541,6 @@ function MilitaresPageInner() {
       };
     });
   }, [rawShown, batchAvatars]);
-
-  const hasMore = shown.length < found.length;
 
   return (
     <>
@@ -627,21 +662,14 @@ function MilitaresPageInner() {
       )}
 
       {hasMore ? (
-        <div className="mt-5 flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-xs">
-          <span className="text-muted-foreground">
-            Exibindo <strong className="text-foreground">{shown.length}</strong> de{" "}
-            <strong className="text-foreground">{found.length.toLocaleString("pt-BR")}</strong>{" "}
-            militares
-          </span>
-          <Button
-            type="button"
-            variant="default"
-            size="sm"
-            onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-            className="w-full max-w-xs touch-manipulation font-bold"
-          >
-            Carregar mais 15
-          </Button>
+        <div ref={scrollSentinelRef} className="mt-3">
+          <LoadMoreBar
+            shownCount={shown.length}
+            totalCount={found.length}
+            step={PAGE_SIZE}
+            onLoadMore={() => setVisibleCount((c) => Math.min(found.length, c + PAGE_SIZE))}
+            itemLabel="militares"
+          />
         </div>
       ) : null}
     </>

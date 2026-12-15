@@ -30,14 +30,19 @@ import {
 import { getSimulatedArmySnapshot, type SimulatedMemberRecord } from "@/lib/simulated-army";
 import {
   DEFAULT_CACHE_TTL_MS,
-  ttlCacheGet,
   ttlCacheGetStale,
   ttlCacheSet,
+  withAbortTimeout,
 } from "@/lib/performance";
-import { fetchBatchRobloxAvatars, readCachedBatchAvatars } from "@/lib/roblox-batch-avatars";
+import {
+  fetchBatchRobloxAvatars,
+  readAllCachedBatchAvatars,
+  readCachedBatchAvatars,
+} from "@/lib/roblox-batch-avatars";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
+import { LoadMoreBar } from "@/components/load-more-bar";
 import {
   CreatorVerifiedBadge,
   MemberAvatar,
@@ -49,8 +54,10 @@ import { ProfileBanner } from "@/components/profile-banner";
 import { RouteError, RouteNotFound } from "@/components/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const TOP_RANKING_LIMIT = 20;
+const PAGE_SIZE = 20;
+const SWR_TIMEOUT_MS = 4_000;
 const RANKING_CACHE_PREFIX = "ranking_top20_5m_v1";
+const RANKING_DIR_CACHE_KEY = "ranking_directory_5m_v1";
 
 type RankingCategory = "patentes" | "moedas" | "missoes";
 
@@ -101,7 +108,7 @@ export const Route = createFileRoute("/_authenticated/ranking")({
       {
         name: "description",
         content:
-          "Top 20 de patentes, Emperor Coins e militares mais ativos em missões do EB Emperor.",
+          "Ranking em tempo real de patentes, Emperor Coins e militares mais ativos em missões.",
       },
       { property: "og:title", content: "Ranking & Pódio ao Vivo — EB Perfil" },
       { property: "og:type", content: "website" },
@@ -110,16 +117,6 @@ export const Route = createFileRoute("/_authenticated/ranking")({
   loader: ({ context }) => {
     void context.queryClient.prefetchQuery(meQuery);
     void context.queryClient.prefetchQuery(mapEventQuery);
-    // Só atualiza o diretório em segundo plano se o cache local de 5 minutos expirou
-    const hasFreshRanking =
-      ttlCacheGet<RankedEntry[]>(rankingCacheKey("patentes", true, "anon")) !== null ||
-      ttlCacheGet<RankedEntry[]>("ranking_top20_any_5m") !== null;
-    if (!hasFreshRanking) {
-      void context.queryClient.prefetchQuery({
-        ...directoryQuery,
-        staleTime: DEFAULT_CACHE_TTL_MS,
-      });
-    }
   },
   component: RankingPage,
   errorComponent: RouteError,
@@ -138,9 +135,118 @@ function compareCandidateDesc(a: CandidateMetric, b: CandidateMetric): number {
   return b.s1 - a.s1 || b.s2 - a.s2 || b.s3 - a.s3;
 }
 
-function insertIntoTop20(top: CandidateMetric[], candidate: CandidateMetric): void {
-  if (top.length === TOP_RANKING_LIMIT) {
-    const worst = top[TOP_RANKING_LIMIT - 1]!;
+function buildRankedEntry(item: CandidateMetric): RankedEntry {
+  const m = item.source;
+  const extra = parseExtraData(m.extra_data);
+  const simRecord = item.isSim ? (m as SimulatedMemberRecord) : null;
+  const safeFrame =
+    m.equipped_frame && isCreatorExclusiveCosmetic(m.equipped_frame) && !item.isCreator
+      ? null
+      : m.equipped_frame;
+  const safeTag =
+    m.equipped_tag && isCreatorExclusiveCosmetic(m.equipped_tag) && !item.isCreator
+      ? null
+      : m.equipped_tag;
+  const safeNickEffect =
+    extra.equipped_nick_effect &&
+    isCreatorExclusiveCosmetic(extra.equipped_nick_effect) &&
+    !item.isCreator
+      ? null
+      : extra.equipped_nick_effect;
+
+  return {
+    id: m.id,
+    nick: m.nick,
+    warName: m.war_name ?? m.nick,
+    rank: m.rank,
+    division: m.division,
+    robloxId: m.roblox_id,
+    avatarDataUrl: simRecord?.avatarDataUrl ?? null,
+    equippedFrame: safeFrame,
+    equippedTag: safeTag,
+    equippedBanner: extra.equipped_banner ?? null,
+    equippedNickEffect: safeNickEffect ?? null,
+    nickPalette: extra.nick_palette ?? null,
+    isCreator: item.isCreator,
+    isSimulated: item.isSim,
+    medalsCount: item.medalsCount,
+    rankScore: item.rankScore,
+    coinsScore: item.coinsNum,
+    coinsDisplay: item.coinsText,
+    missionsScore: item.missionsScore,
+  };
+}
+
+function computeCandidate(
+  tab: RankingCategory,
+  m: DirectoryMember | SimulatedMemberRecord,
+  isSim: boolean,
+  me: Me | undefined,
+): CandidateMetric {
+  const meId = me?.id ?? "";
+  const isCreator =
+    hasCreatorPrismaticAccess(m.roblox_id, m.rank, m.nick) ||
+    isCreatorIdentity(m.roblox_id, m.nick, m.rank);
+  const medals = readMedalsFromExtra(m.extra_data);
+  const medalsCount = medals.length;
+  const rankScore = computeRankNumericScore(m.rank, isCreator);
+
+  let coinsNum = 0;
+  let coinsText = "";
+  if (me && m.id === meId) {
+    const myBig = getProfileBigCoins(me.profile);
+    coinsNum = Number(myBig > 9_007_199_254_740_991n ? 9_007_199_254_740_991n : myBig);
+    coinsText =
+      myBig > 999_999_999n ? formatBigCoinsFull(myBig) : `${formatCompactCoins(coinsNum)} coins`;
+  } else if (isSim) {
+    coinsNum = (m as SimulatedMemberRecord).coins ?? 500;
+    coinsText = `${formatCompactCoins(coinsNum)} coins`;
+  } else if (isCreator) {
+    coinsNum = 9_999_999_999;
+    coinsText = "∞ Creator Coins";
+  } else {
+    coinsNum = rankScore * 12 + medalsCount * 450;
+    coinsText = `${formatCompactCoins(coinsNum)} pts`;
+  }
+
+  const extra = parseExtraData(m.extra_data);
+  const simRecord = isSim ? (m as SimulatedMemberRecord) : null;
+  const dailyClaimsCount = Object.values(extra.missions?.dailyClaimed ?? {}).reduce(
+    (acc, list) => acc + (Array.isArray(list) ? list.length : 0),
+    0,
+  );
+  const oneTimeClaimsCount = extra.missions?.oneTimeClaimed?.length ?? 0;
+  const missionBonus = simRecord
+    ? (simRecord.dailyAction === "event_mission" || simRecord.dailyAction === "military_mission"
+        ? 25
+        : 10) + Math.floor((simRecord.coinsEarnedToday ?? 100) / 10)
+    : (oneTimeClaimsCount + dailyClaimsCount) * 15 +
+      (me && m.id === meId ? me.attendanceCount * 12 : 0);
+
+  const missionsScore = medalsCount * 20 + missionBonus + (isCreator ? 500 : 0);
+
+  const s1 = tab === "patentes" ? rankScore : tab === "moedas" ? coinsNum : missionsScore;
+  const s2 = tab === "patentes" ? medalsCount : tab === "moedas" ? rankScore : medalsCount;
+  const s3 = tab === "patentes" ? missionsScore : tab === "moedas" ? medalsCount : rankScore;
+
+  return {
+    s1,
+    s2,
+    s3,
+    medalsCount,
+    rankScore,
+    coinsNum,
+    coinsText,
+    missionsScore,
+    isCreator,
+    isSim,
+    source: m,
+  };
+}
+
+function insertIntoTopK(top: CandidateMetric[], candidate: CandidateMetric, limit: number): void {
+  if (top.length === limit) {
+    const worst = top[limit - 1]!;
     if (compareCandidateDesc(candidate, worst) >= 0) {
       return;
     }
@@ -153,144 +259,64 @@ function insertIntoTop20(top: CandidateMetric[], candidate: CandidateMetric): vo
     }
   }
   top.splice(insertAt, 0, candidate);
-  if (top.length > TOP_RANKING_LIMIT) {
+  if (top.length > limit) {
     top.pop();
   }
 }
 
 /**
- * Seleciona e ordena EXCLUSIVAMENTE o Top 20 usando buffer parcial O(N),
- * sem nunca alocar nem ordenar 6.000+ objetos completos no celular.
+ * Na abertura (primeiros 20), faz seleção parcial O(N) para responder em 0ms sem ordenar 6.000+ itens.
+ * Quando o usuário rola a página ou clica em "Ver mais", ordena e entrega toda a lista sob demanda.
  */
-function selectTop20Ranking(
+function selectRankingSlice(
   tab: RankingCategory,
   realMembers: readonly DirectoryMember[],
   simulatedMembers: readonly SimulatedMemberRecord[],
   me: Me | undefined,
-): RankedEntry[] {
+  limit: number,
+): { entries: RankedEntry[]; totalCount: number } {
   const seenIds = new Set<string>();
-  const top: CandidateMetric[] = [];
-  const meId = me?.id ?? "";
 
-  const considerMember = (m: DirectoryMember | SimulatedMemberRecord, isSim: boolean): void => {
-    if (seenIds.has(m.id)) return;
-    seenIds.add(m.id);
-
-    const isCreator =
-      hasCreatorPrismaticAccess(m.roblox_id, m.rank, m.nick) ||
-      isCreatorIdentity(m.roblox_id, m.nick, m.rank);
-    const medals = readMedalsFromExtra(m.extra_data);
-    const medalsCount = medals.length;
-    const rankScore = computeRankNumericScore(m.rank, isCreator);
-
-    let coinsNum = 0;
-    let coinsText = "";
-    if (me && m.id === meId) {
-      const myBig = getProfileBigCoins(me.profile);
-      coinsNum = Number(myBig > 9_007_199_254_740_991n ? 9_007_199_254_740_991n : myBig);
-      coinsText =
-        myBig > 999_999_999n ? formatBigCoinsFull(myBig) : `${formatCompactCoins(coinsNum)} coins`;
-    } else if (isSim) {
-      coinsNum = (m as SimulatedMemberRecord).coins ?? 500;
-      coinsText = `${formatCompactCoins(coinsNum)} coins`;
-    } else if (isCreator) {
-      coinsNum = 9_999_999_999;
-      coinsText = "∞ Creator Coins";
-    } else {
-      coinsNum = rankScore * 12 + medalsCount * 450;
-      coinsText = `${formatCompactCoins(coinsNum)} pts`;
+  if (limit <= PAGE_SIZE) {
+    const top: CandidateMetric[] = [];
+    for (const rm of realMembers) {
+      if (seenIds.has(rm.id)) continue;
+      seenIds.add(rm.id);
+      const candidate = computeCandidate(tab, rm, false, me);
+      insertIntoTopK(top, candidate, limit);
     }
-
-    const extra = parseExtraData(m.extra_data);
-    const simRecord = isSim ? (m as SimulatedMemberRecord) : null;
-    const dailyClaimsCount = Object.values(extra.missions?.dailyClaimed ?? {}).reduce(
-      (acc, list) => acc + (Array.isArray(list) ? list.length : 0),
-      0,
-    );
-    const oneTimeClaimsCount = extra.missions?.oneTimeClaimed?.length ?? 0;
-    const missionBonus = simRecord
-      ? (simRecord.dailyAction === "event_mission" || simRecord.dailyAction === "military_mission"
-          ? 25
-          : 10) + Math.floor((simRecord.coinsEarnedToday ?? 100) / 10)
-      : (oneTimeClaimsCount + dailyClaimsCount) * 15 +
-        (me && m.id === meId ? me.attendanceCount * 12 : 0);
-
-    const missionsScore = medalsCount * 20 + missionBonus + (isCreator ? 500 : 0);
-
-    const s1 = tab === "patentes" ? rankScore : tab === "moedas" ? coinsNum : missionsScore;
-    const s2 = tab === "patentes" ? medalsCount : tab === "moedas" ? rankScore : medalsCount;
-    const s3 = tab === "patentes" ? missionsScore : tab === "moedas" ? medalsCount : rankScore;
-
-    if (top.length === TOP_RANKING_LIMIT) {
-      const worst = top[TOP_RANKING_LIMIT - 1]!;
-      if (s1 < worst.s1) return;
-      if (s1 === worst.s1 && s2 < worst.s2) return;
-      if (s1 === worst.s1 && s2 === worst.s2 && s3 <= worst.s3) return;
+    for (const sm of simulatedMembers) {
+      if (seenIds.has(sm.id)) continue;
+      seenIds.add(sm.id);
+      const candidate = computeCandidate(tab, sm, true, me);
+      if (top.length === limit) {
+        const worst = top[limit - 1]!;
+        if (compareCandidateDesc(candidate, worst) >= 0) continue;
+      }
+      insertIntoTopK(top, candidate, limit);
     }
+    return {
+      entries: top.map(buildRankedEntry),
+      totalCount: seenIds.size,
+    };
+  }
 
-    insertIntoTop20(top, {
-      s1,
-      s2,
-      s3,
-      medalsCount,
-      rankScore,
-      coinsNum,
-      coinsText,
-      missionsScore,
-      isCreator,
-      isSim,
-      source: m,
-    });
-  };
-
+  const all: CandidateMetric[] = [];
   for (const rm of realMembers) {
-    considerMember(rm, false);
+    if (seenIds.has(rm.id)) continue;
+    seenIds.add(rm.id);
+    all.push(computeCandidate(tab, rm, false, me));
   }
   for (const sm of simulatedMembers) {
-    considerMember(sm, true);
+    if (seenIds.has(sm.id)) continue;
+    seenIds.add(sm.id);
+    all.push(computeCandidate(tab, sm, true, me));
   }
-
-  return top.map((item): RankedEntry => {
-    const m = item.source;
-    const extra = parseExtraData(m.extra_data);
-    const simRecord = item.isSim ? (m as SimulatedMemberRecord) : null;
-    const safeFrame =
-      m.equipped_frame && isCreatorExclusiveCosmetic(m.equipped_frame) && !item.isCreator
-        ? null
-        : m.equipped_frame;
-    const safeTag =
-      m.equipped_tag && isCreatorExclusiveCosmetic(m.equipped_tag) && !item.isCreator
-        ? null
-        : m.equipped_tag;
-    const safeNickEffect =
-      extra.equipped_nick_effect &&
-      isCreatorExclusiveCosmetic(extra.equipped_nick_effect) &&
-      !item.isCreator
-        ? null
-        : extra.equipped_nick_effect;
-
-    return {
-      id: m.id,
-      nick: m.nick,
-      warName: m.war_name ?? m.nick,
-      rank: m.rank,
-      division: m.division,
-      robloxId: m.roblox_id,
-      avatarDataUrl: simRecord?.avatarDataUrl ?? null,
-      equippedFrame: safeFrame,
-      equippedTag: safeTag,
-      equippedBanner: extra.equipped_banner ?? null,
-      equippedNickEffect: safeNickEffect ?? null,
-      nickPalette: extra.nick_palette ?? null,
-      isCreator: item.isCreator,
-      isSimulated: item.isSim,
-      medalsCount: item.medalsCount,
-      rankScore: item.rankScore,
-      coinsScore: item.coinsNum,
-      coinsDisplay: item.coinsText,
-      missionsScore: item.missionsScore,
-    };
-  });
+  all.sort(compareCandidateDesc);
+  return {
+    entries: all.slice(0, limit).map(buildRankedEntry),
+    totalCount: all.length,
+  };
 }
 
 const PodiumCard = memo(function PodiumCard({
@@ -346,7 +372,7 @@ const PodiumCard = memo(function PodiumCard({
       </div>
 
       {canShowBanner ? (
-        <ProfileBanner bannerId={entry.equippedBanner} compact lite className="mt-1" />
+        <ProfileBanner bannerId={entry.equippedBanner} compact className="mt-1" />
       ) : null}
 
       <div className="flex items-center gap-3">
@@ -356,7 +382,6 @@ const PodiumCard = memo(function PodiumCard({
           uniqueSeed={place}
           frame={entry.equippedFrame}
           className={place === 1 ? "size-16" : "size-14"}
-          lite
           disableIndividualFetch
         />
         <div className="min-w-0 flex-1">
@@ -388,7 +413,7 @@ const PodiumCard = memo(function PodiumCard({
 
       <div className="flex items-center justify-between border-t border-border/60 pt-2 text-xs">
         <span className="font-bold text-primary">{metricLabel}</span>
-        <TagBadge tag={entry.equippedTag} lite />
+        <TagBadge tag={entry.equippedTag} />
       </div>
     </Link>
   );
@@ -476,8 +501,69 @@ const RankingRowCard = memo(function RankingRowCard({
 function RankingPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<RankingCategory>("patentes");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const { data: me } = useQuery(meQuery);
   const { data: mapEvent } = useQuery(mapEventQuery);
+
+  // Stale-While-Revalidate (0ms): lê dados e avatares salvos do localStorage na hora
+  const [cachedDirSnapshot, setCachedDirSnapshot] = useState<DirectoryMember[]>(
+    () => ttlCacheGetStale<DirectoryMember[]>(RANKING_DIR_CACHE_KEY) ?? buildHybridDirectory([]),
+  );
+  const [batchAvatars, setBatchAvatars] = useState<Record<number, string>>(() =>
+    readAllCachedBatchAvatars(),
+  );
+
+  const { data: realMembersData, refetch } = useQuery({
+    ...directoryQuery,
+    staleTime: DEFAULT_CACHE_TTL_MS,
+    refetchOnMount: false,
+  });
+
+  // useRef garante busca em segundo plano apenas UMA vez ao abrir a aba (sem loops)
+  const hasFetchedOnMountRef = useRef(false);
+  const lastBatchKeyRef = useRef("");
+  const scrollSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (Array.isArray(realMembersData) && realMembersData.length > 0) {
+      setCachedDirSnapshot(realMembersData);
+      ttlCacheSet(RANKING_DIR_CACHE_KEY, realMembersData, DEFAULT_CACHE_TTL_MS);
+    }
+  }, [realMembersData]);
+
+  // Busca silenciosa em segundo plano (Stale-While-Revalidate) com timeout de 4s via AbortController
+  useEffect(() => {
+    if (hasFetchedOnMountRef.current) return;
+    hasFetchedOnMountRef.current = true;
+
+    let active = true;
+    const controller = new AbortController();
+
+    void withAbortTimeout(
+      async (timeoutSignal) => {
+        if (controller.signal.aborted || timeoutSignal.aborted) return;
+        const res = await refetch();
+        if (
+          active &&
+          !controller.signal.aborted &&
+          Array.isArray(res.data) &&
+          res.data.length > 0
+        ) {
+          setCachedDirSnapshot(res.data);
+          ttlCacheSet(RANKING_DIR_CACHE_KEY, res.data, DEFAULT_CACHE_TTL_MS);
+        }
+      },
+      SWR_TIMEOUT_MS,
+      "Atualização silenciosa Ranking",
+    ).catch(() => {
+      // Mantém os dados salvos já exibidos na tela caso a rede exceda 4 segundos
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [refetch]);
 
   const meId = me?.id ?? "";
   const meRobloxId = me?.profile.roblox_id ?? null;
@@ -485,52 +571,60 @@ function RankingPage() {
   const themeKey = mapEvent?.themeKey ?? "nova_temporada";
   const cacheKey = rankingCacheKey(tab, simEnabled, meId);
 
-  const hasFreshTabCache = ttlCacheGet<RankedEntry[]>(cacheKey) !== null;
-  const { data: realMembersData } = useQuery({
-    ...directoryQuery,
-    staleTime: DEFAULT_CACHE_TTL_MS,
-    refetchOnMount: !hasFreshTabCache,
-  });
+  const staleCachedTop20 = useMemo(() => ttlCacheGetStale<RankedEntry[]>(cacheKey), [cacheKey]);
+  const realMembers =
+    realMembersData && realMembersData.length > 0 ? realMembersData : cachedDirSnapshot;
 
-  const [batchAvatars, setBatchAvatars] = useState<Record<number, string>>({});
-  const lastBatchKeyRef = useRef("");
-
-  // Passo 1 (0ms): Lê o Top 20 já salvo no localStorage (5 min) sem tela bloqueante
-  const staleOrCachedTop20 = useMemo(() => ttlCacheGetStale<RankedEntry[]>(cacheKey), [cacheKey]);
-
-  const realMembers = realMembersData ?? buildHybridDirectory([]);
-  const shouldUseLiveData = Boolean(realMembersData) || staleOrCachedTop20 === null;
-
-  const computedTop20 = useMemo<RankedEntry[]>(() => {
-    if (!shouldUseLiveData && staleOrCachedTop20) {
-      return staleOrCachedTop20;
-    }
+  const { entries: computedList, totalCount } = useMemo(() => {
     const simulatedMembers = getSimulatedArmySnapshot({
       enabled: simEnabled,
       activeEventTheme: themeKey,
       excludeNicks: realMembers.map((m) => m.nick),
     });
-    return selectTop20Ranking(tab, realMembers, simulatedMembers, me);
-  }, [shouldUseLiveData, staleOrCachedTop20, simEnabled, themeKey, realMembers, tab, me]);
+    return selectRankingSlice(tab, realMembers, simulatedMembers, me, visibleCount);
+  }, [simEnabled, themeKey, realMembers, tab, me, visibleCount]);
 
-  const top20 = useMemo(
-    () => (computedTop20.length > 0 ? computedTop20 : (staleOrCachedTop20 ?? [])),
-    [computedTop20, staleOrCachedTop20],
+  const shownList = useMemo(
+    () => (computedList.length > 0 ? computedList : (staleCachedTop20 ?? [])),
+    [computedList, staleCachedTop20],
   );
 
-  // Persiste Top 20 no localStorage por 5 minutos
+  // Salva os primeiros 20 no localStorage para abertura em 0ms na próxima visita
   useEffect(() => {
-    if (computedTop20.length > 0) {
-      ttlCacheSet(cacheKey, computedTop20, DEFAULT_CACHE_TTL_MS);
-      ttlCacheSet("ranking_top20_any_5m", computedTop20, DEFAULT_CACHE_TTL_MS);
+    if (computedList.length > 0) {
+      ttlCacheSet(cacheKey, computedList.slice(0, PAGE_SIZE), DEFAULT_CACHE_TTL_MS);
     }
-  }, [cacheKey, computedTop20]);
+  }, [cacheKey, computedList]);
 
-  // Busca avatares em LOTE ÚNICO apenas para os IDs reais visíveis no Top 20
+  const top3 = shownList.slice(0, 3);
+  const restList = shownList.slice(3);
+  const restTotal = Math.max(0, totalCount - 3);
+  const hasMore = shownList.length < totalCount;
+
+  // Scroll Infinito automático ao rolar para baixo + botão Ver mais
+  useEffect(() => {
+    if (!hasMore || typeof IntersectionObserver === "undefined") return;
+    const target = scrollSentinelRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((c) => Math.min(totalCount, c + PAGE_SIZE));
+        }
+      },
+      { rootMargin: "240px" },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, totalCount]);
+
+  // Busca avatares em lote único (4s AbortController) apenas para os IDs reais visíveis sem cache
   const visibleRealIds = useMemo(() => {
     const ids: number[] = [];
     const seen = new Set<number>();
-    for (const entry of top20) {
+    for (const entry of shownList) {
       const uid = entry.robloxId;
       if (!uid || seen.has(uid)) continue;
       if (entry.isSimulated) continue;
@@ -539,7 +633,7 @@ function RankingPage() {
       ids.push(uid);
     }
     return ids;
-  }, [top20]);
+  }, [shownList]);
 
   useEffect(() => {
     if (visibleRealIds.length === 0) return;
@@ -560,16 +654,17 @@ function RankingPage() {
     }
 
     if (missing.length === 0) return;
-    const batchKey = missing.slice(0, TOP_RANKING_LIMIT).join(",");
+    const batchKey = missing.slice(0, PAGE_SIZE).join(",");
     if (lastBatchKeyRef.current === batchKey) return;
     lastBatchKeyRef.current = batchKey;
 
     const controller = new AbortController();
     let active = true;
 
-    void fetchBatchRobloxAvatars(missing.slice(0, TOP_RANKING_LIMIT), {
+    void fetchBatchRobloxAvatars(missing.slice(0, PAGE_SIZE), {
       queryClient,
       signal: controller.signal,
+      timeoutMs: SWR_TIMEOUT_MS,
     }).then((resolved) => {
       if (!active || controller.signal.aborted) return;
       if (Object.keys(resolved).length > 0) {
@@ -582,9 +677,6 @@ function RankingPage() {
       controller.abort();
     };
   }, [visibleRealIds, queryClient]);
-
-  const top3 = top20.slice(0, 3);
-  const restList = top20.slice(3, TOP_RANKING_LIMIT);
 
   const resolveAvatar = useCallback(
     (entry: RankedEntry): string | null => {
@@ -613,10 +705,16 @@ function RankingPage() {
     <div className="space-y-5">
       <PageHeader
         title="🏆 Ranking & Pódio ao Vivo"
-        subtitle="Top 20 militares em Patente, Emperor Coins e Atividade em Missões."
+        subtitle="Classificação em tempo real dos militares por Patente, Emperor Coins e Atividade em Missões."
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as RankingCategory)}>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => {
+          setTab(v as RankingCategory);
+          setVisibleCount(PAGE_SIZE);
+        }}
+      >
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="patentes" className="touch-manipulation gap-1.5 text-xs font-bold">
             <Award className="size-3.5 text-amber-400" /> Top Patentes
@@ -645,14 +743,15 @@ function RankingPage() {
             ))}
           </section>
 
-          {/* Classificação Geral Top 20 */}
+          {/* Classificação Geral completa sob demanda (primeiros 20 + Scroll Infinito / Ver mais) */}
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide">
-                <Trophy className="size-4 text-primary" /> Top {top20.length} Classificação Geral
+                <Trophy className="size-4 text-primary" /> Classificação Geral (
+                {totalCount.toLocaleString("pt-BR")} militares)
               </h2>
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <Flame className="size-3.5 text-amber-400" /> Cache instantâneo · Top 20
+                <Flame className="size-3.5 text-amber-400" /> Atualizado ao vivo
               </span>
             </div>
 
@@ -669,6 +768,18 @@ function RankingPage() {
                 />
               ))}
             </ul>
+
+            {hasMore ? (
+              <div ref={scrollSentinelRef}>
+                <LoadMoreBar
+                  shownCount={restList.length}
+                  totalCount={restTotal}
+                  step={PAGE_SIZE}
+                  onLoadMore={() => setVisibleCount((c) => Math.min(totalCount, c + PAGE_SIZE))}
+                  itemLabel="militares no ranking"
+                />
+              </div>
+            ) : null}
           </section>
         </TabsContent>
       </Tabs>
