@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 import {
   ArrowRight,
   CalendarCheck2,
@@ -60,7 +60,7 @@ function DifficultyTag({ difficulty }: { difficulty: EvaluatedMission["difficult
   return <span className={cn("font-semibold", tone)}>{difficulty}</span>;
 }
 
-function MissionCard({
+const MissionCard = memo(function MissionCard({
   mission,
   claimingId,
   checkinBusy,
@@ -191,7 +191,7 @@ function MissionCard({
       </div>
     </li>
   );
-}
+});
 
 function MissoesPage() {
   const { data: me } = useSuspenseQuery(meQuery);
@@ -250,6 +250,16 @@ function MissoesPage() {
       success: () => "✅ Check-in diário registrado! Agora resgate sua recompensa.",
     },
   );
+
+  const handleClaim = useCallback(
+    (id: string) => {
+      claimReward.mutate(id);
+    },
+    [claimReward],
+  );
+  const handleDailyCheckin = useCallback(() => {
+    dailyCheckin.mutate(undefined);
+  }, [dailyCheckin]);
 
   const nowDoneCount = nowMissions.filter((m) => m.claimed).length;
   const dailyDoneCount = dailyMissions.filter((m) => m.claimed).length;
@@ -328,8 +338,8 @@ function MissoesPage() {
               mission={m}
               claimingId={claimingId}
               checkinBusy={dailyCheckin.isPending}
-              onClaim={(id) => claimReward.mutate(id)}
-              onDailyCheckin={() => dailyCheckin.mutate(undefined)}
+              onClaim={handleClaim}
+              onDailyCheckin={handleDailyCheckin}
             />
           ))}
         </ul>
@@ -353,8 +363,8 @@ function MissoesPage() {
               mission={m}
               claimingId={claimingId}
               checkinBusy={dailyCheckin.isPending}
-              onClaim={(id) => claimReward.mutate(id)}
-              onDailyCheckin={() => dailyCheckin.mutate(undefined)}
+              onClaim={handleClaim}
+              onDailyCheckin={handleDailyCheckin}
             />
           ))}
         </ul>

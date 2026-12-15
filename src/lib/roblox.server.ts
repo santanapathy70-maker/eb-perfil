@@ -380,7 +380,7 @@ export async function getRobloxGroupMembersSnapshot(
     const { approvedById, rejectedIds, avatarApiResponded } = await verifyUsersAdvancedSkinsBatch(
       candidateIds,
       thumbMap,
-      15,
+      3,
     );
 
     const usedUrls = new Set<string>();
@@ -614,12 +614,14 @@ export async function fetchRobloxMapEventSnapshot(options?: {
       // Mantém MAP_UNIVERSE_ID oficial 5950655344
     }
 
-    const [gamesRes, iconRes] = await Promise.all([
+    const [gamesSettled, iconSettled] = await Promise.allSettled([
       robloxJson(`https://games.roblox.com/v1/games?universeIds=${universeId}`),
       robloxJson(
         `https://thumbnails.roblox.com/v1/games/icons?universeIds=${universeId}&size=256x256&format=Png&isCircular=false`,
-      ).catch(() => null),
+      ),
     ]);
+    const gamesRes = gamesSettled.status === "fulfilled" ? gamesSettled.value : null;
+    const iconRes = iconSettled.status === "fulfilled" ? iconSettled.value : null;
 
     const game = (
       gamesRes as {

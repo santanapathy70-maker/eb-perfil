@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState, useEffect, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CalendarDays,
   Coins,
@@ -317,35 +317,44 @@ function ComunidadePage() {
     eventTitle: "Operação Militar",
   };
 
+  const [activeTab, setActiveTab] = useState<"chat" | "eventos" | "trocas">("chat");
   const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
-  const simChat = getSimulatedChatMessages({
-    enabled: simEnabled,
-    activeEventTheme: mapEvent.themeKey,
-    activeEventTitle: mapEvent.eventTitle,
-    viewerNick: me.profile.nick,
-  });
-  const dynamicBotMsgs = simEnabled ? readDynamicBotMessages() : [];
-  void simReplyNonce;
+  const mergedChat = useMemo(() => {
+    if (activeTab !== "chat") return [];
+    const simChat = getSimulatedChatMessages({
+      enabled: simEnabled,
+      activeEventTheme: mapEvent.themeKey,
+      activeEventTitle: mapEvent.eventTitle,
+      viewerNick: me.profile.nick,
+    });
+    const dynamicBotMsgs = simEnabled ? readDynamicBotMessages() : [];
+    const bannedUsers = readBannedUsers();
 
-  const bannedUsers = readBannedUsers();
+    const activeChat = localChat.filter(
+      (m) => !bannedUsers.has(m.userId) && !bannedUsers.has(m.nick.trim().toLowerCase()),
+    );
 
-  // Filtra mensagens de usuários banidos e unifica com simulação + respostas dinâmicas
-  const activeChat = localChat.filter(
-    (m) => !bannedUsers.has(m.userId) && !bannedUsers.has(m.nick.trim().toLowerCase()),
-  );
-
-  const dedupMap = new Map<
-    string,
-    CommunityChatMessage & { avatarDataUrl?: string; robloxId?: number | null }
-  >();
-  for (const m of [...simChat, ...dynamicBotMsgs, ...activeChat]) {
-    if (!bannedUsers.has(m.userId) && !bannedUsers.has(m.nick.trim().toLowerCase())) {
-      dedupMap.set(m.id, m);
+    const dedupMap = new Map<
+      string,
+      CommunityChatMessage & { avatarDataUrl?: string; robloxId?: number | null }
+    >();
+    for (const m of [...simChat, ...dynamicBotMsgs, ...activeChat]) {
+      if (!bannedUsers.has(m.userId) && !bannedUsers.has(m.nick.trim().toLowerCase())) {
+        dedupMap.set(m.id, m);
+      }
     }
-  }
-  const mergedChat = Array.from(dedupMap.values()).sort(
-    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-  );
+    return Array.from(dedupMap.values()).sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+    );
+  }, [
+    activeTab,
+    simEnabled,
+    mapEvent.themeKey,
+    mapEvent.eventTitle,
+    me.profile.nick,
+    localChat,
+    simReplyNonce,
+  ]);
 
   return (
     <>
@@ -354,7 +363,11 @@ function ComunidadePage() {
         subtitle="Calendário de operações, chat da tropa e central de trocas."
       />
 
-      <Tabs defaultValue="chat" className="w-full">
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as "chat" | "eventos" | "trocas")}
+        className="w-full"
+      >
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="chat">💬 Chat</TabsTrigger>
           <TabsTrigger value="eventos">📅 Eventos</TabsTrigger>
@@ -362,110 +375,116 @@ function ComunidadePage() {
         </TabsList>
 
         <TabsContent value="chat" className="mt-4">
-          <CommunityChat
-            messages={mergedChat}
-            currentNick={me.profile.nick}
-            currentRank={me.profile.rank}
-            currentRobloxId={me.profile.roblox_id}
-            currentUserId={me.id}
-            currentFrame={me.profile.equipped_frame}
-            currentTag={me.profile.equipped_tag}
-            currentExtraData={me.profile.extra_data}
-            viewerIsCreator={Boolean(
-              me.isCreator ||
-              me.profile.roblox_id === 5858801016 ||
-              me.profile.nick.trim().toLowerCase() === "rip_zio850",
-            )}
-            viewerIsAdmin={Boolean(me.isAdmin || me.isOwner || me.isCreator)}
-            simEnabled={simEnabled}
-            onBotReplied={() => setSimReplyNonce((n) => n + 1)}
-            onNewMessage={(msg) => {
-              setLocalChat((prev) => {
-                const next = [...prev, msg];
-                saveLocalChatMessages(next);
-                return next;
-              });
-            }}
-            onDeleteMessage={(msgId) => {
-              setLocalChat((prev) => {
-                const next = prev.filter((m) => m.id !== msgId);
-                saveLocalChatMessages(next);
-                return next;
-              });
-            }}
-            onBanUser={(userId, nick) => {
-              saveBannedUser(userId, nick);
-              setLocalChat((prev) => {
-                const next = prev.filter(
-                  (m) =>
-                    m.userId !== userId &&
-                    m.nick.trim().toLowerCase() !== nick.trim().toLowerCase(),
-                );
-                saveLocalChatMessages(next);
-                return next;
-              });
-            }}
-          />
+          {activeTab === "chat" ? (
+            <CommunityChat
+              messages={mergedChat}
+              currentNick={me.profile.nick}
+              currentRank={me.profile.rank}
+              currentRobloxId={me.profile.roblox_id}
+              currentUserId={me.id}
+              currentFrame={me.profile.equipped_frame}
+              currentTag={me.profile.equipped_tag}
+              currentExtraData={me.profile.extra_data}
+              viewerIsCreator={Boolean(
+                me.isCreator ||
+                me.profile.roblox_id === 5858801016 ||
+                me.profile.nick.trim().toLowerCase() === "rip_zio850",
+              )}
+              viewerIsAdmin={Boolean(me.isAdmin || me.isOwner || me.isCreator)}
+              simEnabled={simEnabled}
+              onBotReplied={() => setSimReplyNonce((n) => n + 1)}
+              onNewMessage={(msg) => {
+                setLocalChat((prev) => {
+                  const next = [...prev, msg];
+                  saveLocalChatMessages(next);
+                  return next;
+                });
+              }}
+              onDeleteMessage={(msgId) => {
+                setLocalChat((prev) => {
+                  const next = prev.filter((m) => m.id !== msgId);
+                  saveLocalChatMessages(next);
+                  return next;
+                });
+              }}
+              onBanUser={(userId, nick) => {
+                saveBannedUser(userId, nick);
+                setLocalChat((prev) => {
+                  const next = prev.filter(
+                    (m) =>
+                      m.userId !== userId &&
+                      m.nick.trim().toLowerCase() !== nick.trim().toLowerCase(),
+                  );
+                  saveLocalChatMessages(next);
+                  return next;
+                });
+              }}
+            />
+          ) : null}
         </TabsContent>
 
         <TabsContent value="eventos" className="mt-4 space-y-4">
-          <CommunityEvents
-            me={me}
-            events={localEvents}
-            onCreateEvent={(ev) => {
-              setLocalEvents((prev) => {
-                const next = [ev, ...prev];
-                saveLocalEvents(next);
-                return next;
-              });
-            }}
-            onDeleteEvent={(evId) => {
-              setLocalEvents((prev) => {
-                const next = prev.filter((e) => e.id !== evId);
-                saveLocalEvents(next);
-                return next;
-              });
-            }}
-          />
+          {activeTab === "eventos" ? (
+            <CommunityEvents
+              me={me}
+              events={localEvents}
+              onCreateEvent={(ev) => {
+                setLocalEvents((prev) => {
+                  const next = [ev, ...prev];
+                  saveLocalEvents(next);
+                  return next;
+                });
+              }}
+              onDeleteEvent={(evId) => {
+                setLocalEvents((prev) => {
+                  const next = prev.filter((e) => e.id !== evId);
+                  saveLocalEvents(next);
+                  return next;
+                });
+              }}
+            />
+          ) : null}
         </TabsContent>
 
         <TabsContent value="trocas" className="mt-4 space-y-4">
-          <TradeCenter
-            me={me}
-            trades={localTrades}
-            shop={shop}
-            onCreateTrade={(tr) => {
-              setLocalTrades((prev) => {
-                const next = [tr, ...prev];
-                saveLocalTrades(next);
-                return next;
-              });
-            }}
-            onAcceptTrade={(id) => {
-              setLocalTrades((prev) => {
-                const next = prev.map((t) =>
-                  t.id === id
-                    ? {
-                        ...t,
-                        status: "accepted" as const,
-                        acceptedByNick: me.profile.nick,
-                      }
-                    : t,
-                );
-                saveLocalTrades(next);
-                return next;
-              });
-            }}
-            onCancelTrade={(id) => {
-              setLocalTrades((prev) => {
-                const next = prev.map((t) =>
-                  t.id === id ? { ...t, status: "cancelled" as const } : t,
-                );
-                saveLocalTrades(next);
-                return next;
-              });
-            }}
-          />
+          {activeTab === "trocas" ? (
+            <TradeCenter
+              me={me}
+              trades={localTrades}
+              shop={shop}
+              onCreateTrade={(tr) => {
+                setLocalTrades((prev) => {
+                  const next = [tr, ...prev];
+                  saveLocalTrades(next);
+                  return next;
+                });
+              }}
+              onAcceptTrade={(id) => {
+                setLocalTrades((prev) => {
+                  const next = prev.map((t) =>
+                    t.id === id
+                      ? {
+                          ...t,
+                          status: "accepted" as const,
+                          acceptedByNick: me.profile.nick,
+                        }
+                      : t,
+                  );
+                  saveLocalTrades(next);
+                  return next;
+                });
+              }}
+              onCancelTrade={(id) => {
+                setLocalTrades((prev) => {
+                  const next = prev.map((t) =>
+                    t.id === id ? { ...t, status: "cancelled" as const } : t,
+                  );
+                  saveLocalTrades(next);
+                  return next;
+                });
+              }}
+            />
+          ) : null}
         </TabsContent>
       </Tabs>
     </>
@@ -581,17 +600,23 @@ function CommunityChat({
     setSending(false);
   }
 
-  function handleDeleteComment(msgId: string) {
-    onDeleteMessage(msgId);
-    toast.success("🗑️ Comentário excluído com sucesso!");
-    void rpcCall("delete_community_chat_message", { _message_id: msgId }, "").catch(() => {});
-  }
+  const handleDeleteComment = useCallback(
+    (msgId: string) => {
+      onDeleteMessage(msgId);
+      toast.success("🗑️ Comentário excluído com sucesso!");
+      void rpcCall("delete_community_chat_message", { _message_id: msgId }, "").catch(() => {});
+    },
+    [onDeleteMessage],
+  );
 
-  function handleBanAccount(userId: string, nick: string) {
-    onBanUser(userId, nick);
-    toast.success(`🛡️ Conta de @${nick} banida do aplicativo com sucesso!`);
-    void rpcCall("ban_app_account", { _user_id: userId }, "").catch(() => {});
-  }
+  const handleBanAccount = useCallback(
+    (userId: string, nick: string) => {
+      onBanUser(userId, nick);
+      toast.success(`🛡️ Conta de @${nick} banida do aplicativo com sucesso!`);
+      void rpcCall("ban_app_account", { _user_id: userId }, "").catch(() => {});
+    },
+    [onBanUser],
+  );
 
   return (
     <div className="space-y-3">
@@ -650,114 +675,16 @@ function CommunityChat({
           {visibleMessages.length === 0 ? (
             <EmptyState>Nenhuma mensagem ainda. Seja o primeiro a falar!</EmptyState>
           ) : (
-            visibleMessages.map((m) => {
-              const senderIsCreator =
-                m.isCreatorSender ||
-                m.userId === "creator_5858801016" ||
-                m.nick.trim().toLowerCase() === "rip_zio850" ||
-                m.rank.trim().toLowerCase() === "creator";
-
-              const safeFrame =
-                m.equippedFrame && isCreatorExclusiveCosmetic(m.equippedFrame) && !senderIsCreator
-                  ? null
-                  : m.equippedFrame;
-              const safeTag =
-                m.equippedTag && isCreatorExclusiveCosmetic(m.equippedTag) && !senderIsCreator
-                  ? null
-                  : m.equippedTag;
-              const safeNickEffect =
-                m.equippedNickEffect &&
-                isCreatorExclusiveCosmetic(m.equippedNickEffect) &&
-                !senderIsCreator
-                  ? null
-                  : m.equippedNickEffect;
-
-              // Regra de Ouro: Nenhum Admin pode banir nem excluir mensagens do Creator (5858801016).
-              const canModerateThisMessage =
-                (viewerIsCreator && !senderIsCreator) || (viewerIsAdmin && !senderIsCreator);
-
-              const creatorCanDeleteOwnMessage = viewerIsCreator && senderIsCreator;
-
-              return (
-                <div
-                  key={m.id}
-                  className="relative group grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3 pr-20"
-                >
-                  <MemberAvatar
-                    robloxId={m.robloxId ?? (senderIsCreator ? 5858801016 : null)}
-                    avatarDataUrl={m.avatarDataUrl ?? null}
-                    frame={safeFrame}
-                    className="size-10"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-sm">
-                        {safeNickEffect || m.nickPalette || senderIsCreator ? (
-                          <NickDisplay
-                            name={`@${m.nick}`}
-                            effectId={safeNickEffect}
-                            customPalette={m.nickPalette ?? null}
-                            allowCreatorPrismatic={Boolean(senderIsCreator)}
-                            showCreatorBadge={senderIsCreator}
-                          />
-                        ) : (
-                          <ClickableRobloxNick nick={m.nick} robloxId={m.robloxId ?? null} />
-                        )}
-                      </span>
-                      <span className="text-xs font-medium text-primary">
-                        {m.rank || "Recruta"}
-                      </span>
-                      <TagBadge tag={safeTag} />
-                      <span className="ml-auto text-[0.68rem] text-muted-foreground">
-                        {formatDateTime(m.createdAt)}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-sm text-foreground break-words">{m.message}</p>
-                  </div>
-
-                  {/* Botões de Moderação Exclusivos para Creator e Admins */}
-                  {canModerateThisMessage ? (
-                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-90 group-hover:opacity-100">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="size-7 text-destructive hover:bg-destructive/15"
-                        title="Excluir Comentário (Moderação)"
-                        onClick={() => handleDeleteComment(m.id)}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                      {!m.id.startsWith("sim_") && m.userId ? (
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="size-7 text-amber-500 hover:bg-amber-500/15"
-                          title="Banir Conta do App (Moderação)"
-                          onClick={() => handleBanAccount(m.userId, m.nick)}
-                        >
-                          <ShieldAlert className="size-3.5" />
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : creatorCanDeleteOwnMessage ? (
-                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-90 group-hover:opacity-100">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="size-7 text-destructive hover:bg-destructive/15"
-                        title="Excluir Meu Comentário (Creator)"
-                        onClick={() => handleDeleteComment(m.id)}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })
+            visibleMessages.map((m) => (
+              <ChatMessageItem
+                key={m.id}
+                message={m}
+                viewerIsCreator={viewerIsCreator}
+                viewerIsAdmin={viewerIsAdmin}
+                onDeleteComment={handleDeleteComment}
+                onBanAccount={handleBanAccount}
+              />
+            ))
           )}
         </div>
 
@@ -784,6 +711,118 @@ function CommunityChat({
     </div>
   );
 }
+
+const ChatMessageItem = memo(function ChatMessageItem({
+  message: m,
+  viewerIsCreator,
+  viewerIsAdmin,
+  onDeleteComment,
+  onBanAccount,
+}: {
+  message: CommunityChatMessage & { avatarDataUrl?: string; robloxId?: number | null };
+  viewerIsCreator: boolean;
+  viewerIsAdmin: boolean;
+  onDeleteComment: (id: string) => void;
+  onBanAccount: (userId: string, nick: string) => void;
+}) {
+  const senderIsCreator =
+    m.isCreatorSender ||
+    m.userId === "creator_5858801016" ||
+    m.nick.trim().toLowerCase() === "rip_zio850" ||
+    m.rank.trim().toLowerCase() === "creator";
+
+  const safeFrame =
+    m.equippedFrame && isCreatorExclusiveCosmetic(m.equippedFrame) && !senderIsCreator
+      ? null
+      : m.equippedFrame;
+  const safeTag =
+    m.equippedTag && isCreatorExclusiveCosmetic(m.equippedTag) && !senderIsCreator
+      ? null
+      : m.equippedTag;
+  const safeNickEffect =
+    m.equippedNickEffect && isCreatorExclusiveCosmetic(m.equippedNickEffect) && !senderIsCreator
+      ? null
+      : m.equippedNickEffect;
+
+  const canModerateThisMessage =
+    (viewerIsCreator && !senderIsCreator) || (viewerIsAdmin && !senderIsCreator);
+
+  const creatorCanDeleteOwnMessage = viewerIsCreator && senderIsCreator;
+
+  return (
+    <div className="relative group grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-lg border border-border/60 bg-background/60 p-3 pr-20">
+      <MemberAvatar
+        robloxId={m.robloxId ?? (senderIsCreator ? 5858801016 : null)}
+        avatarDataUrl={m.avatarDataUrl ?? null}
+        frame={safeFrame}
+        className="size-10"
+      />
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-semibold text-sm">
+            {safeNickEffect || m.nickPalette || senderIsCreator ? (
+              <NickDisplay
+                name={`@${m.nick}`}
+                effectId={safeNickEffect}
+                customPalette={m.nickPalette ?? null}
+                allowCreatorPrismatic={Boolean(senderIsCreator)}
+                showCreatorBadge={senderIsCreator}
+              />
+            ) : (
+              <ClickableRobloxNick nick={m.nick} robloxId={m.robloxId ?? null} />
+            )}
+          </span>
+          <span className="text-xs font-medium text-primary">{m.rank || "Recruta"}</span>
+          <TagBadge tag={safeTag} />
+          <span className="ml-auto text-[0.68rem] text-muted-foreground">
+            {formatDateTime(m.createdAt)}
+          </span>
+        </div>
+        <p className="mt-1 text-sm text-foreground break-words">{m.message}</p>
+      </div>
+
+      {canModerateThisMessage ? (
+        <div className="absolute top-2 right-2 flex items-center gap-1 opacity-90 group-hover:opacity-100">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7 text-destructive hover:bg-destructive/15"
+            title="Excluir Comentário (Moderação)"
+            onClick={() => onDeleteComment(m.id)}
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+          {!m.id.startsWith("sim_") && m.userId ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-7 text-amber-500 hover:bg-amber-500/15"
+              title="Banir Conta do App (Moderação)"
+              onClick={() => onBanAccount(m.userId, m.nick)}
+            >
+              <ShieldAlert className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
+      ) : creatorCanDeleteOwnMessage ? (
+        <div className="absolute top-2 right-2 flex items-center gap-1 opacity-90 group-hover:opacity-100">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7 text-destructive hover:bg-destructive/15"
+            title="Excluir Meu Comentário (Creator)"
+            onClick={() => onDeleteComment(m.id)}
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+});
 
 function CommunityEvents({
   me,

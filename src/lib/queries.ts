@@ -44,7 +44,7 @@ import {
   readCachedMapEvent,
   type MapEventSnapshot,
 } from "@/lib/map-events";
-import { readSavedAccounts } from "@/lib/auth-storage";
+import { clearVerifiedSession, readSavedAccounts } from "@/lib/auth-storage";
 import { reportHealError } from "@/lib/self-healing";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { canAccessAdminPanel } from "@/lib/eb-autonomous-engine";
@@ -54,9 +54,13 @@ import {
   DEFAULT_LIST_PAGE_SIZE,
   DEFAULT_NETWORK_TIMEOUT_MS,
   fetchWithCacheAndTimeout,
+  offlineSwrOptions,
   ttlCacheInvalidate,
   withAbortTimeout,
 } from "@/lib/performance";
+import { runWithRateLimit } from "@/lib/roblox-rate-queue";
+
+const DEFAULT_DB_BOOT_TIMEOUT_MS = 10_000;
 
 export async function rpcCall<T = unknown>(
   fn: string,
@@ -98,8 +102,11 @@ async function fetchMe() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) throw new Error("Sessão expirada. Entre novamente.");
-  const [profileRes, rolesRes, attendanceRes, todayAttRes] = await Promise.all([
+  if (!user) {
+    clearVerifiedSession();
+    throw new Error("Sessão expirada. Entre novamente.");
+  }
+  const [profileResS, rolesResS, attendanceResS, todayAttResS] = await Promise.allSettled([
     supabase.from("profiles").select("*").eq("id", user.id).single(),
     supabase.from("user_roles").select("role").eq("user_id", user.id),
     supabase
@@ -112,8 +119,26 @@ async function fetchMe() {
       .eq("user_id", user.id)
       .gte("created_at", `${getUtcDateKey()}T00:00:00.000Z`),
   ]);
-  if (profileRes.error) throw profileRes.error;
-  if (rolesRes.error) throw rolesRes.error;
+  const profileRes =
+    profileResS.status === "fulfilled"
+      ? profileResS.value
+      : { data: null, error: new Error("Perfil indisponível no momento.") };
+  if (profileRes.error || !profileRes.data) {
+    throw profileRes.error ?? new Error("Perfil indisponível.");
+  }
+  const rolesRes =
+    rolesResS.status === "fulfilled" && !rolesResS.value.error
+      ? rolesResS.value
+      : { data: [] as Array<{ role: string }>, error: null };
+  const attendanceRes =
+    attendanceResS.status === "fulfilled" && !attendanceResS.value.error
+      ? attendanceResS.value
+      : { count: 0 };
+  const todayAttRes =
+    todayAttResS.status === "fulfilled" && !todayAttResS.value.error
+      ? todayAttResS.value
+      : { data: [] as Array<{ id: string; created_at: string }> };
+
   const profile = profileRes.data;
   const isCreator = isCreatorAccount(profile.roblox_id, profile.nick);
   const isInstructor = isCreator || rolesRes.data.some((r) => r.role === "instructor");
@@ -136,24 +161,36 @@ async function fetchMe() {
   );
 
   // Hidrata itens do Estúdio, patentes customizadas, divisões customizadas e config global (com limit 15).
-  const [studioRowsRes, customRankRes, customDivRes, globalCfgRes] = await Promise.all([
-    supabase
-      .from("avisos_eb")
-      .select("dados")
-      .eq("tipo", "studio_item")
-      .limit(DEFAULT_LIST_PAGE_SIZE),
-    supabase
-      .from("avisos_eb")
-      .select("dados")
-      .eq("tipo", "custom_rank")
-      .limit(DEFAULT_LIST_PAGE_SIZE),
-    supabase
-      .from("avisos_eb")
-      .select("dados")
-      .eq("tipo", "custom_division")
-      .limit(DEFAULT_LIST_PAGE_SIZE),
-    supabase.from("avisos_eb").select("dados").eq("tipo", "global_config").limit(1),
-  ]);
+  const [studioSettled, customRankSettled, customDivSettled, globalCfgSettled] =
+    await Promise.allSettled([
+      supabase
+        .from("avisos_eb")
+        .select("dados")
+        .eq("tipo", "studio_item")
+        .limit(DEFAULT_LIST_PAGE_SIZE),
+      supabase
+        .from("avisos_eb")
+        .select("dados")
+        .eq("tipo", "custom_rank")
+        .limit(DEFAULT_LIST_PAGE_SIZE),
+      supabase
+        .from("avisos_eb")
+        .select("dados")
+        .eq("tipo", "custom_division")
+        .limit(DEFAULT_LIST_PAGE_SIZE),
+      supabase.from("avisos_eb").select("dados").eq("tipo", "global_config").limit(1),
+    ]);
+
+  const studioRowsRes =
+    studioSettled.status === "fulfilled" ? studioSettled.value : { data: null, error: true };
+  const customRankRes =
+    customRankSettled.status === "fulfilled"
+      ? customRankSettled.value
+      : { data: null, error: true };
+  const customDivRes =
+    customDivSettled.status === "fulfilled" ? customDivSettled.value : { data: null, error: true };
+  const globalCfgRes =
+    globalCfgSettled.status === "fulfilled" ? globalCfgSettled.value : { data: null, error: true };
 
   ensureEventRewardsRegistered();
 
@@ -234,10 +271,10 @@ export const meQuery = queryOptions({
   queryFn: () =>
     fetchWithCacheAndTimeout("me", () => fetchMe(), {
       ttlMs: DEFAULT_CACHE_TTL_MS,
-      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      timeoutMs: DEFAULT_DB_BOOT_TIMEOUT_MS,
       label: "Perfil",
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<Me>("me"),
 });
 
 async function fetchTrainings() {
@@ -263,12 +300,12 @@ export const trainingsQuery = queryOptions({
       label: "Treinos",
       fallback: [],
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<Training[]>("trainings", []),
 });
 
 export const tafSchedulesQuery = queryOptions({
   queryKey: ["taf-schedules"],
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<TafScheduleEntry[]>("taf-schedules", []),
   queryFn: async (): Promise<TafScheduleEntry[]> =>
     fetchWithCacheAndTimeout(
       "taf-schedules",
@@ -303,7 +340,7 @@ export const tafSchedulesQuery = queryOptions({
 
 export const tafEvaluationsQuery = queryOptions({
   queryKey: ["taf-evaluations"],
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<TafEvaluation[]>("taf-evaluations", []),
   queryFn: async (): Promise<TafEvaluation[]> =>
     fetchWithCacheAndTimeout(
       "taf-evaluations",
@@ -361,13 +398,13 @@ export const promotionsQuery = queryOptions({
       label: "Promoções",
       fallback: [],
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<Promotion[]>("promotions", []),
 });
 
 export const myPromotionsQuery = (userId: string) =>
   queryOptions({
     queryKey: ["promotions", "mine", userId],
-    staleTime: DEFAULT_CACHE_TTL_MS,
+    ...offlineSwrOptions<Promotion[]>(`promotions-mine:${userId}`, []),
     queryFn: () =>
       fetchWithCacheAndTimeout(
         `promotions-mine:${userId}`,
@@ -392,12 +429,15 @@ export const myPromotionsQuery = (userId: string) =>
 
 export const membersQuery = queryOptions({
   queryKey: ["members"],
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<Array<{ id: string; nick: string; rank: string; isInstructor: boolean }>>(
+    "members-list",
+    [],
+  ),
   queryFn: () =>
     fetchWithCacheAndTimeout(
       "members-list",
       async () => {
-        const [profiles, roles] = await Promise.all([
+        const [profilesRes, rolesRes] = await Promise.allSettled([
           supabase
             .from("profiles")
             .select("id, nick, rank")
@@ -405,10 +445,17 @@ export const membersQuery = queryOptions({
             .limit(DEFAULT_LIST_PAGE_SIZE),
           supabase.from("user_roles").select("user_id, role").limit(DEFAULT_LIST_PAGE_SIZE),
         ]);
-        if (profiles.error) throw profiles.error;
-        if (roles.error) throw roles.error;
+        const profiles =
+          profilesRes.status === "fulfilled"
+            ? profilesRes.value
+            : { data: null, error: new Error("Membros indisponíveis") };
+        if (profiles.error || !profiles.data) throw profiles.error ?? new Error("Erro");
+        const rolesData =
+          rolesRes.status === "fulfilled" && !rolesRes.value.error
+            ? (rolesRes.value.data ?? [])
+            : [];
         const instructors = new Set(
-          roles.data.filter((r) => r.role === "instructor").map((r) => r.user_id),
+          rolesData.filter((r) => r.role === "instructor").map((r) => r.user_id),
         );
         return profiles.data.map((p) => ({ ...p, isInstructor: instructors.has(p.id) }));
       },
@@ -671,7 +718,10 @@ export const directoryQuery = queryOptions({
       label: "Diretório",
       fallback: buildHybridDirectory(readCachedDirectory() ?? []),
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<DirectoryMember[]>(
+    "directory",
+    buildHybridDirectory(readCachedDirectory() ?? []),
+  ),
 });
 
 async function fetchAvisos() {
@@ -684,6 +734,7 @@ async function fetchAvisos() {
   if (error) throw error;
   return data;
 }
+export type AvisoRow = Awaited<ReturnType<typeof fetchAvisos>>[number];
 export const avisosQuery = queryOptions({
   queryKey: ["avisos"],
   queryFn: () =>
@@ -693,7 +744,7 @@ export const avisosQuery = queryOptions({
       label: "Avisos",
       fallback: [],
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<AvisoRow[]>("avisos", []),
 });
 
 export const globalAnnouncementsQuery = queryOptions({
@@ -730,7 +781,7 @@ export const globalAnnouncementsQuery = queryOptions({
         fallback: [],
       },
     ),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<GlobalAnnouncement[]>("global-announcements", []),
 });
 
 export const avatarQuery = (robloxId: number | null) =>
@@ -741,7 +792,7 @@ export const avatarQuery = (robloxId: number | null) =>
       return fetchWithCacheAndTimeout(
         `avatar:${robloxId}`,
         async () => {
-          const url = await getAvatarUrl({ data: { robloxId } });
+          const url = await runWithRateLimit(() => getAvatarUrl({ data: { robloxId } }));
           return url && !isBannedAvatarUrl(url) ? url : null;
         },
         {
@@ -752,13 +803,8 @@ export const avatarQuery = (robloxId: number | null) =>
         },
       );
     },
-    staleTime: DEFAULT_CACHE_TTL_MS,
+    ...offlineSwrOptions<string | null>(`avatar:${robloxId ?? 0}`, null),
   });
-
-function must<T>(res: { data: T | null; error: { message: string } | null }): T {
-  if (res.error || res.data === null) throw new Error(res.error?.message ?? "Sem dados");
-  return res.data;
-}
 
 async function fetchEventShopItems(): Promise<EventShopItem[]> {
   const { data, error } = await supabase
@@ -802,7 +848,7 @@ async function fetchLimitedClaims(): Promise<Record<string, number>> {
 }
 
 async function fetchStudioData() {
-  const [itemsRes, approvalsRes] = await Promise.all([
+  const [itemsSettled, approvalsSettled] = await Promise.allSettled([
     supabase
       .from("avisos_eb")
       .select("id, dados, criado_em")
@@ -814,6 +860,9 @@ async function fetchStudioData() {
       .eq("tipo", "studio_approval")
       .order("criado_em", { ascending: false }),
   ]);
+  const itemsRes = itemsSettled.status === "fulfilled" ? itemsSettled.value : { data: [] };
+  const approvalsRes =
+    approvalsSettled.status === "fulfilled" ? approvalsSettled.value : { data: [] };
   const items: StudioItem[] = (itemsRes.data ?? [])
     .map((r) => r.dados as unknown as StudioItem)
     .filter((d) => Boolean(d && typeof d.id === "string"));
@@ -832,7 +881,10 @@ export const studioQuery = queryOptions({
       label: "Estúdio",
       fallback: { items: [], approvals: [] },
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<{ items: StudioItem[]; approvals: StudioApprovalRequest[] }>("studio", {
+    items: [],
+    approvals: [],
+  }),
 });
 
 export const customSystemsQuery = queryOptions({
@@ -859,7 +911,7 @@ export const customSystemsQuery = queryOptions({
         fallback: [],
       },
     ),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<CustomSystemDefinition[]>("custom-systems", []),
 });
 
 async function fetchDeletedShopIds(): Promise<string[]> {
@@ -898,17 +950,17 @@ async function fetchShop(): Promise<Shop> {
       throw new Error("Sessão expirada. Entre novamente.");
     }
     const [
-      settings,
-      items,
-      owned,
-      products,
-      prizes,
-      orders,
-      eventItems,
-      limitedClaims,
-      studioData,
-      deletedShopIds,
-    ] = await Promise.all([
+      settingsS,
+      itemsS,
+      ownedS,
+      productsS,
+      prizesS,
+      ordersS,
+      eventItemsS,
+      limitedClaimsS,
+      studioDataS,
+      deletedShopIdsS,
+    ] = await Promise.allSettled([
       supabase.from("app_settings").select("coin_discount, vip_discount").single(),
       supabase.from("shop_items").select("id, kind, name, price").order("sort"),
       supabase.from("user_items").select("item_id"),
@@ -929,17 +981,49 @@ async function fetchShop(): Promise<Shop> {
       fetchDeletedShopIds(),
     ]);
     ensureEventRewardsRegistered();
+    const settingsVal =
+      settingsS.status === "fulfilled" && !settingsS.value.error && settingsS.value.data
+        ? settingsS.value.data
+        : (cached?.settings ?? { coin_discount: 0, vip_discount: 0 });
+    const itemsVal =
+      itemsS.status === "fulfilled" && !itemsS.value.error && itemsS.value.data
+        ? itemsS.value.data
+        : (cached?.items ?? []);
+    const ownedVal =
+      ownedS.status === "fulfilled" && !ownedS.value.error && ownedS.value.data
+        ? ownedS.value.data.map((o) => o.item_id)
+        : (cached?.owned ?? []);
+    const productsVal =
+      productsS.status === "fulfilled" && !productsS.value.error && productsS.value.data
+        ? productsS.value.data
+        : (cached?.products ?? []);
+    const prizesVal =
+      prizesS.status === "fulfilled" && !prizesS.value.error && prizesS.value.data
+        ? prizesS.value.data
+        : (cached?.prizes ?? []);
+    const ordersVal =
+      ordersS.status === "fulfilled" && !ordersS.value.error && ordersS.value.data
+        ? ordersS.value.data
+        : (cached?.orders ?? []);
     const result: Shop = {
-      settings: must(settings),
-      items: must(items),
-      owned: must(owned).map((o) => o.item_id),
-      products: must(products),
-      prizes: must(prizes),
-      orders: must(orders),
-      eventItems,
-      limitedClaims,
-      studioItems: studioData.items,
-      deletedShopIds,
+      settings: settingsVal,
+      items: itemsVal,
+      owned: ownedVal,
+      products: productsVal,
+      prizes: prizesVal,
+      orders: ordersVal,
+      eventItems:
+        eventItemsS.status === "fulfilled" ? eventItemsS.value : (cached?.eventItems ?? []),
+      limitedClaims:
+        limitedClaimsS.status === "fulfilled"
+          ? limitedClaimsS.value
+          : (cached?.limitedClaims ?? {}),
+      studioItems:
+        studioDataS.status === "fulfilled" ? studioDataS.value.items : (cached?.studioItems ?? []),
+      deletedShopIds:
+        deletedShopIdsS.status === "fulfilled"
+          ? deletedShopIdsS.value
+          : (cached?.deletedShopIds ?? []),
     };
     saveCachedShop(result);
     return result;
@@ -981,10 +1065,10 @@ export const shopQuery = queryOptions({
   queryFn: () =>
     fetchWithCacheAndTimeout("shop", () => fetchShop(), {
       ttlMs: DEFAULT_CACHE_TTL_MS,
-      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      timeoutMs: DEFAULT_DB_BOOT_TIMEOUT_MS,
       label: "Loja",
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<Shop>("shop", readCachedShop() ?? undefined),
 });
 
 export const mapEventQuery = queryOptions({
@@ -1019,7 +1103,10 @@ export const mapEventQuery = queryOptions({
       },
     );
   },
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<MapEventSnapshot>(
+    "map-event",
+    readCachedMapEvent() ?? DEFAULT_MAP_EVENT_SNAPSHOT,
+  ),
 });
 
 function parseTickets(
@@ -1053,7 +1140,7 @@ function parseTickets(
 
 export const supportTicketsQuery = queryOptions({
   queryKey: ["support-tickets"],
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<SupportTicket[]>("support-tickets", []),
   queryFn: async (): Promise<SupportTicket[]> =>
     fetchWithCacheAndTimeout(
       "support-tickets",
@@ -1156,12 +1243,12 @@ export const communityChatQuery = queryOptions({
         fallback: readCachedCommunityChat() ?? [],
       },
     ),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<CommunityChatMessage[]>("community-chat", readCachedCommunityChat() ?? []),
 });
 
 export const communityEventsQuery = queryOptions({
   queryKey: ["community-events"],
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<CommunityEvent[]>("community-events", readCachedCommunityEvents() ?? []),
   queryFn: async (): Promise<CommunityEvent[]> =>
     fetchWithCacheAndTimeout(
       "community-events",
@@ -1206,7 +1293,7 @@ export const communityEventsQuery = queryOptions({
 
 export const tradeOffersQuery = queryOptions({
   queryKey: ["trade-offers"],
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<TradeOffer[]>("trade-offers", readCachedTradeOffers() ?? []),
   queryFn: async (): Promise<TradeOffer[]> =>
     fetchWithCacheAndTimeout(
       "trade-offers",
@@ -1255,7 +1342,7 @@ export const tradeOffersQuery = queryOptions({
 
 export const auditLogsQuery = queryOptions({
   queryKey: ["audit-logs"],
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<AuditLogEntry[]>("audit-logs", []),
   queryFn: async (): Promise<AuditLogEntry[]> =>
     fetchWithCacheAndTimeout(
       "audit-logs",
@@ -1290,52 +1377,62 @@ export const auditLogsQuery = queryOptions({
 });
 
 async function fetchAdmin() {
-  const [settings, orders, ledger, codes, members, roles, eventItems, ticketsRes, auditRes] =
-    await Promise.all([
-      supabase.from("app_settings").select("coin_discount, vip_discount").single(),
-      supabase
-        .from("pix_orders")
-        .select(
-          "id, product_name, division, amount_cents, discount_pct, proof_path, created_at, buyer:profiles!pix_orders_user_id_fkey(nick)",
-        )
-        .eq("status", "pending")
-        .order("created_at")
-        .limit(DEFAULT_LIST_PAGE_SIZE),
-      supabase
-        .from("bank_ledger")
-        .select("id, kind, amount_cents, note, created_at")
-        .order("created_at", { ascending: false })
-        .limit(DEFAULT_LIST_PAGE_SIZE),
-      supabase
-        .from("promo_codes")
-        .select("id, code, reward_kind, coins, max_uses, uses")
-        .order("created_at", { ascending: false })
-        .limit(DEFAULT_LIST_PAGE_SIZE),
-      supabase
-        .from("profiles")
-        .select("id, nick, rank, coins, roblox_id, banned, cdp_cleared, extra_data")
-        .order("nick")
-        .limit(DEFAULT_LIST_PAGE_SIZE),
-      supabase
-        .from("user_roles")
-        .select("user_id, role")
-        .in("role", ["admin", "owner"])
-        .limit(DEFAULT_LIST_PAGE_SIZE),
-      fetchEventShopItems(),
-      supabase
-        .from("avisos_eb")
-        .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
-        .eq("tipo", "ticket")
-        .order("criado_em", { ascending: false })
-        .limit(DEFAULT_LIST_PAGE_SIZE),
-      supabase
-        .from("avisos_eb")
-        .select("id, titulo, mensagem, autor_nick, criado_em, dados")
-        .eq("tipo", "audit_log")
-        .order("criado_em", { ascending: false })
-        .limit(DEFAULT_LIST_PAGE_SIZE),
-    ]);
-  const roleRows = must(roles);
+  const [
+    settingsS,
+    ordersS,
+    ledgerS,
+    codesS,
+    membersS,
+    rolesS,
+    eventItemsS,
+    ticketsResS,
+    auditResS,
+  ] = await Promise.allSettled([
+    supabase.from("app_settings").select("coin_discount, vip_discount").single(),
+    supabase
+      .from("pix_orders")
+      .select(
+        "id, product_name, division, amount_cents, discount_pct, proof_path, created_at, buyer:profiles!pix_orders_user_id_fkey(nick)",
+      )
+      .eq("status", "pending")
+      .order("created_at")
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("bank_ledger")
+      .select("id, kind, amount_cents, note, created_at")
+      .order("created_at", { ascending: false })
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("promo_codes")
+      .select("id, code, reward_kind, coins, max_uses, uses")
+      .order("created_at", { ascending: false })
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("profiles")
+      .select("id, nick, rank, coins, roblox_id, banned, cdp_cleared, extra_data")
+      .order("nick")
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("user_roles")
+      .select("user_id, role")
+      .in("role", ["admin", "owner"])
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    fetchEventShopItems(),
+    supabase
+      .from("avisos_eb")
+      .select("id, titulo, mensagem, categoria, autor_nick, criado_em, dados")
+      .eq("tipo", "ticket")
+      .order("criado_em", { ascending: false })
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+    supabase
+      .from("avisos_eb")
+      .select("id, titulo, mensagem, autor_nick, criado_em, dados")
+      .eq("tipo", "audit_log")
+      .order("criado_em", { ascending: false })
+      .limit(DEFAULT_LIST_PAGE_SIZE),
+  ]);
+  const roleRows =
+    rolesS.status === "fulfilled" && !rolesS.value.error ? (rolesS.value.data ?? []) : [];
   // Creator (5858801016) nunca exibe nem salva tag "admin" no perfil.
   const roleOf = (id: string, robloxId: number | null) =>
     robloxId === CREATOR_ROBLOX_ID || roleRows.some((r) => r.user_id === id && r.role === "owner")
@@ -1343,8 +1440,13 @@ async function fetchAdmin() {
       : roleRows.some((r) => r.user_id === id && r.role === "admin")
         ? ("admin" as const)
         : null;
-  const tickets = parseTickets(must(ticketsRes));
-  const auditLogs: AuditLogEntry[] = must(auditRes).map((row) => {
+  const tickets =
+    ticketsResS.status === "fulfilled" && !ticketsResS.value.error && ticketsResS.value.data
+      ? parseTickets(ticketsResS.value.data)
+      : [];
+  const auditRows =
+    auditResS.status === "fulfilled" && !auditResS.value.error ? (auditResS.value.data ?? []) : [];
+  const auditLogs: AuditLogEntry[] = auditRows.map((row) => {
     const d = (row.dados ?? {}) as Record<string, unknown>;
     return {
       id: row.id,
@@ -1357,12 +1459,20 @@ async function fetchAdmin() {
     };
   });
   return {
-    settings: must(settings),
-    orders: must(orders),
-    ledger: must(ledger),
-    codes: must(codes),
-    members: must(members).map((m) => ({ ...m, adminRole: roleOf(m.id, m.roblox_id) })),
-    eventItems,
+    settings:
+      settingsS.status === "fulfilled" && !settingsS.value.error && settingsS.value.data
+        ? settingsS.value.data
+        : { coin_discount: 0, vip_discount: 0 },
+    orders:
+      ordersS.status === "fulfilled" && !ordersS.value.error ? (ordersS.value.data ?? []) : [],
+    ledger:
+      ledgerS.status === "fulfilled" && !ledgerS.value.error ? (ledgerS.value.data ?? []) : [],
+    codes: codesS.status === "fulfilled" && !codesS.value.error ? (codesS.value.data ?? []) : [],
+    members: (membersS.status === "fulfilled" && !membersS.value.error
+      ? (membersS.value.data ?? [])
+      : []
+    ).map((m) => ({ ...m, adminRole: roleOf(m.id, m.roblox_id) })),
+    eventItems: eventItemsS.status === "fulfilled" ? eventItemsS.value : [],
     tickets,
     auditLogs,
   };
@@ -1373,24 +1483,24 @@ export const adminQuery = queryOptions({
   queryFn: () =>
     fetchWithCacheAndTimeout("admin", () => fetchAdmin(), {
       ttlMs: DEFAULT_CACHE_TTL_MS,
-      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      timeoutMs: DEFAULT_DB_BOOT_TIMEOUT_MS,
       label: "Admin",
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<AdminData>("admin"),
 });
 
 async function fetchCreatorCommand() {
   const [
-    adminData,
-    shopItemsRes,
-    vipProductsRes,
-    fullProfilesRes,
-    customRankRes,
-    customDivRes,
-    globalCfgRes,
-    studioData,
-    customSysRes,
-  ] = await Promise.all([
+    adminDataS,
+    shopItemsResS,
+    vipProductsResS,
+    fullProfilesResS,
+    customRankResS,
+    customDivResS,
+    globalCfgResS,
+    studioDataS,
+    customSysResS,
+  ] = await Promise.allSettled([
     fetchAdmin(),
     supabase.from("shop_items").select("*").order("sort"),
     supabase.from("vip_products").select("*").order("sort"),
@@ -1415,33 +1525,74 @@ async function fetchCreatorCommand() {
       .limit(DEFAULT_LIST_PAGE_SIZE),
   ]);
 
-  const customRanks: CustomRankRecord[] = (customRankRes.data ?? [])
+  const adminData =
+    adminDataS.status === "fulfilled"
+      ? adminDataS.value
+      : {
+          settings: { coin_discount: 0, vip_discount: 0 },
+          orders: [],
+          ledger: [],
+          codes: [],
+          members: [],
+          eventItems: [],
+          tickets: [],
+          auditLogs: [],
+        };
+  const customRankData =
+    customRankResS.status === "fulfilled" && !customRankResS.value.error
+      ? (customRankResS.value.data ?? [])
+      : [];
+  const customDivData =
+    customDivResS.status === "fulfilled" && !customDivResS.value.error
+      ? (customDivResS.value.data ?? [])
+      : [];
+  const globalCfgData =
+    globalCfgResS.status === "fulfilled" && !globalCfgResS.value.error
+      ? (globalCfgResS.value.data ?? [])
+      : [];
+  const studioData =
+    studioDataS.status === "fulfilled" ? studioDataS.value : { items: [], approvals: [] };
+  const customSysData =
+    customSysResS.status === "fulfilled" && !customSysResS.value.error
+      ? (customSysResS.value.data ?? [])
+      : [];
+
+  const customRanks: CustomRankRecord[] = customRankData
     .map((r) => r.dados as unknown as CustomRankRecord)
     .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.name === "string"))
-    .sort((a, b) => a.sortOrder - a.sortOrder || a.level - b.level);
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.level - b.level);
   registerDynamicRanks(customRanks);
 
-  const customDivisions: CustomDivisionRecord[] = (customDivRes.data ?? [])
+  const customDivisions: CustomDivisionRecord[] = customDivData
     .map((r) => r.dados as unknown as CustomDivisionRecord)
     .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.code === "string"))
     .sort((a, b) => a.sortOrder - b.sortOrder);
   registerDynamicDivisions(customDivisions);
 
-  const rawCfg = globalCfgRes.data?.[0]?.dados as Partial<GlobalSystemConfig> | undefined;
+  const rawCfg = globalCfgData[0]?.dados as Partial<GlobalSystemConfig> | undefined;
   const globalConfig: GlobalSystemConfig = {
     ...DEFAULT_GLOBAL_CONFIG,
     ...(rawCfg && typeof rawCfg === "object" ? rawCfg : {}),
   };
 
-  const customSystems: CustomSystemDefinition[] = (customSysRes.data ?? [])
+  const customSystems: CustomSystemDefinition[] = customSysData
     .map((r) => r.dados as unknown as CustomSystemDefinition)
     .filter((d) => Boolean(d && typeof d.id === "string" && typeof d.slug === "string"));
 
   return {
     ...adminData,
-    shopItems: must(shopItemsRes),
-    vipProducts: must(vipProductsRes),
-    fullProfiles: must(fullProfilesRes),
+    shopItems:
+      shopItemsResS.status === "fulfilled" && !shopItemsResS.value.error
+        ? (shopItemsResS.value.data ?? [])
+        : [],
+    vipProducts:
+      vipProductsResS.status === "fulfilled" && !vipProductsResS.value.error
+        ? (vipProductsResS.value.data ?? [])
+        : [],
+    fullProfiles:
+      fullProfilesResS.status === "fulfilled" && !fullProfilesResS.value.error
+        ? (fullProfilesResS.value.data ?? [])
+        : [],
     customRanks,
     customDivisions,
     globalConfig,
@@ -1456,8 +1607,8 @@ export const creatorCommandQuery = queryOptions({
   queryFn: () =>
     fetchWithCacheAndTimeout("creator-command", () => fetchCreatorCommand(), {
       ttlMs: DEFAULT_CACHE_TTL_MS,
-      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
+      timeoutMs: DEFAULT_DB_BOOT_TIMEOUT_MS,
       label: "Comando Creator",
     }),
-  staleTime: DEFAULT_CACHE_TTL_MS,
+  ...offlineSwrOptions<CreatorCommandData>("creator-command"),
 });

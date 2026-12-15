@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Cpu, Crown, Flame, Shield, Sparkles, Stars, Waves, Zap } from "lucide-react";
 
 import { bannerInfo, SUPREME_CREATOR_BANNER_ID, type BannerMeta } from "@/lib/shop";
@@ -202,7 +203,7 @@ function particleColor(meta: BannerMeta): string {
 /**
  * Banner animado leve por CSS/GPU exibido na pré-visualização da loja, nos slots, no Estúdio e no topo do perfil.
  */
-export function ProfileBanner({
+export const ProfileBanner = memo(function ProfileBanner({
   bannerId,
   studioOverride,
   previewLabel,
@@ -428,8 +429,6 @@ export function ProfileBanner({
                 height: `${isSupreme ? p.size + 1 : p.size}px`,
                 animationDelay: p.delay,
                 background: particleColor(meta),
-                boxShadow:
-                  isSupreme || meta.limited || st ? `0 0 10px ${particleColor(meta)}` : undefined,
               }}
               className="banner-particle-dot"
             />
@@ -501,4 +500,4 @@ export function ProfileBanner({
   ) : (
     bannerNode
   );
-}
+});

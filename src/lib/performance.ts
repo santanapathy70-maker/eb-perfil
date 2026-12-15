@@ -7,6 +7,7 @@ const MAX_RAM_CACHE_ENTRIES = 120;
 type CacheEntry<T> = {
   value: T;
   expiresAt: number;
+  updatedAt?: number;
 };
 
 const ramCache = new Map<string, CacheEntry<unknown>>();
@@ -14,6 +15,7 @@ const inFlightRequests = new Map<string, Promise<unknown>>();
 
 export const DEFAULT_LIST_PAGE_SIZE = 15;
 export const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
+export const OFFLINE_SWR_REVALIDATE_MS = 2 * 60_000;
 export const DEFAULT_NETWORK_TIMEOUT_MS = 3_000;
 
 export async function withAbortTimeout<T>(
@@ -98,6 +100,56 @@ export function ttlCacheGetStale<T>(key: string): T | null {
   return stored ? stored.value : null;
 }
 
+export function readOfflineCacheSnapshot<T>(key: string): { value: T; updatedAt: number } | null {
+  const ramHit = ramCache.get(key) as CacheEntry<T> | undefined;
+  if (ramHit && ramHit.value !== undefined) {
+    const updatedAt =
+      typeof ramHit.updatedAt === "number"
+        ? ramHit.updatedAt
+        : Math.max(0, ramHit.expiresAt - DEFAULT_CACHE_TTL_MS);
+    return { value: ramHit.value, updatedAt };
+  }
+  const stored = readStorageEntry<T>(key);
+  if (stored && stored.value !== undefined) {
+    ramCache.set(key, stored);
+    const updatedAt =
+      typeof stored.updatedAt === "number"
+        ? stored.updatedAt
+        : Math.max(0, stored.expiresAt - DEFAULT_CACHE_TTL_MS);
+    return { value: stored.value, updatedAt };
+  }
+  return null;
+}
+
+export function offlineSwrOptions<T>(
+  key: string,
+  fallbackValue?: T,
+): {
+  staleTime: number;
+  gcTime: number;
+  refetchOnWindowFocus: false;
+  refetchOnReconnect: false;
+  initialData: () => T | undefined;
+  initialDataUpdatedAt: () => number;
+} {
+  return {
+    staleTime: OFFLINE_SWR_REVALIDATE_MS,
+    gcTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    initialData: () => {
+      const snap = readOfflineCacheSnapshot<T>(key);
+      if (snap !== null) return snap.value;
+      return fallbackValue;
+    },
+    initialDataUpdatedAt: () => {
+      const snap = readOfflineCacheSnapshot<T>(key);
+      if (snap !== null) return snap.updatedAt;
+      return 0;
+    },
+  };
+}
+
 export function ttlCacheSet<T>(
   key: string,
   value: T,
@@ -107,6 +159,7 @@ export function ttlCacheSet<T>(
   const entry: CacheEntry<T> = {
     value,
     expiresAt: nowMs + Math.max(500, ttlMs),
+    updatedAt: nowMs,
   };
   if (ramCache.size >= MAX_RAM_CACHE_ENTRIES) {
     const firstKey = ramCache.keys().next().value;
@@ -117,7 +170,7 @@ export function ttlCacheSet<T>(
   if (typeof window === "undefined") return;
   try {
     const serialized = JSON.stringify(entry);
-    if (serialized.length <= 220_000) {
+    if (serialized.length <= 512_000) {
       try {
         window.localStorage.setItem(LOCAL_CACHE_PREFIX + key, serialized);
       } catch {
@@ -233,11 +286,13 @@ export async function fetchWithCacheAndTimeout<T>(
   const timeoutMs = options?.timeoutMs ?? DEFAULT_NETWORK_TIMEOUT_MS;
   const label = options?.label ?? "Consulta";
 
-  const cached = ttlCacheGet<T>(key);
-  if (cached !== null) return cached;
+  const snap = readOfflineCacheSnapshot<T>(key);
+  if (snap !== null && Date.now() - snap.updatedAt < Math.min(ttlMs, OFFLINE_SWR_REVALIDATE_MS)) {
+    return snap.value;
+  }
 
   try {
-    return await withTtlCache(key, ttlMs, () =>
+    return await withTtlCache(key, Math.min(ttlMs, OFFLINE_SWR_REVALIDATE_MS), () =>
       withAbortTimeout((signal) => task(signal), timeoutMs, label),
     );
   } catch (err) {

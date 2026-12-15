@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import {
@@ -104,6 +104,16 @@ export const Route = createFileRoute("/_authenticated/militares/")({
   notFoundComponent: RouteNotFound,
 });
 
+type CombinedDirectoryEntry =
+  | (DirectoryMember & {
+      isSimulated: false;
+      avatarDataUrl: string | null;
+      isTeamAccount?: false;
+      teamRole?: null;
+      statusState?: MemberOnlineStatus;
+    })
+  | SimulatedMemberRecord;
+
 function StatusPill({ status }: { status: MemberOnlineStatus }) {
   if (status === "playing") {
     return (
@@ -141,7 +151,8 @@ function MilitaresPageInner() {
   const { data: realMembersData, refetch, isFetching, isError } = useQuery(directoryQuery);
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
-  const { q } = Route.useSearch();
+  const { q = "" } = Route.useSearch();
+  const safeQ = typeof q === "string" ? q : "";
   const navigate = Route.useNavigate();
   const autoSnap = useAutonomousSnapshot();
 
@@ -149,18 +160,19 @@ function MilitaresPageInner() {
   const [livePoolNonce, setLivePoolNonce] = useState(0);
   const [filterTab, setFilterTab] = useState<DirectoryFilterTab>("todos");
   const [page, setPage] = useState(1);
-  const [searchInput, setSearchInput] = useState(q);
+  const [searchInput, setSearchInput] = useState(safeQ);
   const debouncedQuery = useDebouncedValue(searchInput, 400);
 
   useEffect(() => {
-    setSearchInput(q);
-  }, [q]);
+    setSearchInput(safeQ);
+  }, [safeQ]);
 
   useEffect(() => {
-    if (debouncedQuery !== q) {
-      void navigate({ to: ".", search: { q: debouncedQuery }, replace: true });
+    const normalized = debouncedQuery ?? "";
+    if (normalized !== safeQ) {
+      void navigate({ to: ".", search: { q: normalized }, replace: true });
     }
-  }, [debouncedQuery, q, navigate]);
+  }, [debouncedQuery, safeQ, navigate]);
 
   useEffect(() => {
     let active = true;
@@ -217,6 +229,11 @@ function MilitaresPageInner() {
     { refresh: ["directory"], success: () => "Conta banida do aplicativo!" },
   );
 
+  const handleBanAccount = useCallback(
+    (id: string) => banAccountAction.mutate(id),
+    [banAccountAction],
+  );
+
   const realMembers = realMembersData ?? buildHybridDirectory([]);
   const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
 
@@ -239,16 +256,6 @@ function MilitaresPageInner() {
       }),
     };
   }, [simEnabled, mapEvent.themeKey, realMembers, groupSyncMembers, livePoolNonce, autoSnap.tick]);
-
-  type CombinedDirectoryEntry =
-    | (DirectoryMember & {
-        isSimulated: false;
-        avatarDataUrl: string | null;
-        isTeamAccount?: false;
-        teamRole?: null;
-        statusState?: MemberOnlineStatus;
-      })
-    | SimulatedMemberRecord;
 
   const combinedMembers = useMemo(() => {
     const byId = new Map<string, CombinedDirectoryEntry>();
@@ -312,11 +319,12 @@ function MilitaresPageInner() {
   }, [realMembers, groupSyncMembers, simulatedMembers, teamMembers, filterTab]);
 
   const found = useMemo(() => {
-    const query = debouncedQuery.trim().toLowerCase();
+    const safeSearch = debouncedQuery ?? "";
+    const query = safeSearch.trim().toLowerCase();
     if (!query) return combinedMembers;
     return combinedMembers.filter(
       (m) =>
-        matchesMember(m, debouncedQuery) ||
+        matchesMember(m, safeSearch) ||
         Boolean(m.teamRole && m.teamRole.toLowerCase().includes(query)),
     );
   }, [combinedMembers, debouncedQuery]);
@@ -333,14 +341,14 @@ function MilitaresPageInner() {
     const start = (safePage - 1) * PAGE_SIZE;
     const rawSlice = found.slice(start, start + PAGE_SIZE);
     const usedUrls = new Set<string>();
-    return rawSlice.map((member, index) => {
+    return rawSlice.map((member, index): CombinedDirectoryEntry => {
       const isCreator = isCreatorIdentity(member.roblox_id, member.nick, member.rank);
       if (isCreator) {
         if (member.avatarDataUrl && !isBannedAvatarUrl(member.avatarDataUrl)) {
           usedUrls.add(member.avatarDataUrl);
           return member;
         }
-        return { ...member, avatarDataUrl: null };
+        return member.isSimulated ? member : { ...member, avatarDataUrl: null };
       }
       const candidate = member.avatarDataUrl;
       if (candidate && !isBannedAvatarUrl(candidate) && !usedUrls.has(candidate)) {
@@ -462,149 +470,18 @@ function MilitaresPageInner() {
         </div>
       ) : (
         <ul className="mt-4 grid gap-2.5 md:grid-cols-2">
-          {shown.map((m, idx) => {
-            const rankLabel = visibleRankLabel(
-              m.rank || "Recruta",
-              me.profile.roblox_id,
-              m.id === me.id,
-            );
-            const extra = parseExtraData(m.extra_data);
-            const statusKey =
-              extra.training_status ?? syncTrainingStatusForRank(m.rank, m.group_role);
-            const status = TRAINING_STATUS_LABEL[statusKey] || { emoji: "🎖️", label: "Pronto" };
-            const medals = readMedalsFromExtra(m.extra_data);
-            const highRank = isHighOrSpecialRank(m.rank);
-            const { activeSlot, slots } = readSlotsFromExtra(
-              m.extra_data,
-              rankLabel,
-              m.division,
-              extra.equipped_banner,
-              m.equipped_tag,
-            );
-            const activeSlotObj = slots.find((s) => s.slot === activeSlot) ?? slots[0];
-            const memberIsCreator = hasCreatorPrismaticAccess(m.roblox_id, m.rank, m.nick);
-            const canShowBanner =
-              Boolean(extra.equipped_banner) &&
-              (extra.equipped_banner !== SUPREME_CREATOR_BANNER_ID ||
-                hasSupremeCreatorBannerAccess(m.roblox_id, m.rank, m.nick));
-            const safeFrame =
-              m.equipped_frame && isCreatorExclusiveCosmetic(m.equipped_frame) && !memberIsCreator
-                ? null
-                : m.equipped_frame;
-            const safeTag =
-              m.equipped_tag && isCreatorExclusiveCosmetic(m.equipped_tag) && !memberIsCreator
-                ? null
-                : m.equipped_tag;
-            const safeNickEffect =
-              extra.equipped_nick_effect &&
-              isCreatorExclusiveCosmetic(extra.equipped_nick_effect) &&
-              !memberIsCreator
-                ? null
-                : extra.equipped_nick_effect;
-            const statusState: MemberOnlineStatus = m.isSimulated ? m.statusState : "online";
-
-            return (
-              <li key={m.id} className="relative group">
-                <Link
-                  to="/militares/$id"
-                  params={{ id: m.id }}
-                  className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/50"
-                >
-                  {canShowBanner ? (
-                    <ProfileBanner
-                      bannerId={extra.equipped_banner}
-                      slotTitle={activeSlotObj?.title ?? null}
-                      compact
-                      lite
-                      className="mb-2.5"
-                    />
-                  ) : null}
-                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-                    <MemberAvatar
-                      robloxId={m.roblox_id}
-                      avatarDataUrl={m.avatarDataUrl}
-                      frame={safeFrame}
-                      uniqueSeed={(safePage - 1) * PAGE_SIZE + idx + 1}
-                      lite
-                      className="size-14"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="font-semibold leading-snug break-words">
-                          <NickDisplay
-                            name={m.war_name ?? m.nick}
-                            effectId={safeNickEffect}
-                            customPalette={extra.nick_palette ?? null}
-                            allowCreatorPrismatic={memberIsCreator}
-                            showCreatorBadge={
-                              isCreatorIdentity(m.roblox_id, m.nick, m.rank) || memberIsCreator
-                            }
-                          />
-                        </p>
-                        <TagBadge tag={safeTag} lite />
-                        {m.isSimulated ? <StatusPill status={statusState} /> : null}
-                        {m.isTeamAccount && m.teamRole ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                            {m.teamRole}
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                        <ClickableRobloxNick nick={m.nick} robloxId={m.roblox_id} stopPropagation />
-                        {isCreatorIdentity(m.roblox_id, m.nick, m.rank) ? (
-                          <CreatorVerifiedBadge compact />
-                        ) : null}
-                      </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        {rankInfo(m.rank).studioItem ? (
-                          <StudioRankChip rank={m.rank} />
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-xs font-semibold text-primary">
-                            🎖️{" "}
-                            <span className={highRank ? "font-bold text-amber-300" : ""}>
-                              {rankLabel}
-                            </span>
-                          </span>
-                        )}
-                        <DivisionBadge code={m.division} />
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.7rem] text-muted-foreground">
-                        <span>
-                          {status?.emoji ?? "🎖️"} {status?.label ?? "Pronto"}
-                        </span>
-                        {medals.length > 0 ? <span>🏅 {medals.length}</span> : null}
-                        {m.discord_username ? (
-                          <DiscordBadge className="px-1.5 py-0 text-[0.65rem]" />
-                        ) : null}
-                      </div>
-                    </div>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                  </div>
-                </Link>
-                {viewerIsCreator &&
-                !m.isSimulated &&
-                !isCreatorIdentity(m.roblox_id, m.nick, m.rank) ? (
-                  <div className="absolute top-3 right-3 z-20 opacity-85 group-hover:opacity-100">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-7 text-amber-500 hover:bg-amber-500/10"
-                      title="Banir Conta do App (Creator)"
-                      disabled={banAccountAction.isPending}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        banAccountAction.mutate(m.id);
-                      }}
-                    >
-                      <ShieldAlert className="size-4" />
-                    </Button>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
+          {shown.map((m, idx) => (
+            <MilitaryDirectoryCard
+              key={m.id}
+              member={m}
+              uniqueSeed={(safePage - 1) * PAGE_SIZE + idx + 1}
+              meId={me.id}
+              meRobloxId={me.profile.roblox_id}
+              viewerIsCreator={viewerIsCreator}
+              banPending={banAccountAction.isPending}
+              onBanAccount={handleBanAccount}
+            />
+          ))}
         </ul>
       )}
 
@@ -647,3 +524,156 @@ function MilitaresPageInner() {
     </>
   );
 }
+
+const MilitaryDirectoryCard = memo(function MilitaryDirectoryCard({
+  member: m,
+  uniqueSeed,
+  meId,
+  meRobloxId,
+  viewerIsCreator,
+  banPending,
+  onBanAccount,
+}: {
+  member: CombinedDirectoryEntry;
+  uniqueSeed: number;
+  meId: string;
+  meRobloxId: number | null;
+  viewerIsCreator: boolean;
+  banPending: boolean;
+  onBanAccount: (id: string) => void;
+}) {
+  const extra = parseExtraData(m.extra_data);
+  const isTargetCreator = isCreatorIdentity(m.roblox_id, m.nick, m.rank);
+  const canPrismatic = hasCreatorPrismaticAccess(m.roblox_id, m.rank, m.nick);
+  const canSupremeBanner = hasSupremeCreatorBannerAccess(m.roblox_id, m.rank, m.nick);
+  const rawBanner = extra.equipped_banner ?? null;
+  const safeBanner = rawBanner
+    ? rawBanner === SUPREME_CREATOR_BANNER_ID
+      ? canSupremeBanner
+        ? rawBanner
+        : null
+      : isCreatorExclusiveCosmetic(rawBanner) && !canPrismatic
+        ? null
+        : rawBanner
+    : null;
+  const safeFrame =
+    m.equipped_frame && isCreatorExclusiveCosmetic(m.equipped_frame) && !canPrismatic
+      ? null
+      : m.equipped_frame;
+  const safeTag =
+    m.equipped_tag && isCreatorExclusiveCosmetic(m.equipped_tag) && !canPrismatic
+      ? null
+      : m.equipped_tag;
+  const safeNickEffect =
+    extra.equipped_nick_effect &&
+    isCreatorExclusiveCosmetic(extra.equipped_nick_effect) &&
+    !canPrismatic
+      ? null
+      : (extra.equipped_nick_effect ?? null);
+
+  const medals = readMedalsFromExtra(m.extra_data);
+  const { slots } = readSlotsFromExtra(m.extra_data, m.rank, m.division);
+  const trainingStatus = extra.training_status ?? syncTrainingStatusForRank(m.rank, m.group_role);
+  const highOrSpecial = isHighOrSpecialRank(m.rank);
+  const isSelf = m.id === meId || (meRobloxId !== null && m.roblox_id === meRobloxId);
+  const rankLabel = visibleRankLabel(m.rank, meRobloxId, isSelf);
+  const canBan =
+    viewerIsCreator &&
+    !m.isSimulated &&
+    !m.id.startsWith("rbx_grp_") &&
+    !isSelf &&
+    !isTargetCreator;
+
+  return (
+    <li className="overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-primary/40">
+      {safeBanner ? <ProfileBanner bannerId={safeBanner} compact lite /> : null}
+      <div className="flex items-start justify-between gap-2 p-3">
+        <Link
+          to="/militares/$id"
+          params={{ id: m.id }}
+          className="flex min-w-0 flex-1 items-start gap-3"
+        >
+          <MemberAvatar
+            robloxId={m.roblox_id}
+            avatarDataUrl={m.avatarDataUrl}
+            uniqueSeed={uniqueSeed}
+            frame={safeFrame}
+            className="size-11 shrink-0"
+            lite
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="truncate font-display text-base font-bold leading-tight">
+                <NickDisplay
+                  name={m.war_name ?? m.nick}
+                  effectId={safeNickEffect}
+                  customPalette={extra.nick_palette ?? null}
+                  allowCreatorPrismatic={canPrismatic}
+                />
+              </p>
+              {isTargetCreator ? <CreatorVerifiedBadge /> : null}
+              {isSelf ? (
+                <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                  Você
+                </span>
+              ) : null}
+              {m.statusState ? <StatusPill status={m.statusState} /> : null}
+            </div>
+
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <ClickableRobloxNick nick={m.nick} robloxId={m.roblox_id} className="truncate" />
+              {m.teamRole ? (
+                <span className="rounded border border-primary/35 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                  {m.teamRole}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {rankInfo(m.rank).studioItem ? (
+                <StudioRankChip rank={m.rank} />
+              ) : (
+                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
+                  {rankLabel}
+                </span>
+              )}
+              {m.division ? <DivisionBadge code={m.division} /> : null}
+              {m.discord_username ? <DiscordBadge rank={rankLabel} /> : null}
+              <TagBadge tag={safeTag} lite />
+              {highOrSpecial ? (
+                <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                  {TRAINING_STATUS_LABEL[trainingStatus].emoji}{" "}
+                  {TRAINING_STATUS_LABEL[trainingStatus].label}
+                </span>
+              ) : null}
+              {medals.length > 0 ? (
+                <span className="text-[10px] font-semibold text-muted-foreground">
+                  🏅 {medals.length}
+                </span>
+              ) : null}
+              {slots.length > 1 ? (
+                <span className="text-[10px] font-semibold text-muted-foreground">
+                  {slots.length} slots
+                </span>
+              ) : null}
+            </div>
+          </div>
+          <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" />
+        </Link>
+        {canBan ? (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            disabled={banPending}
+            title="Banir conta do aplicativo"
+            onClick={() => onBanAccount(m.id)}
+            className="size-8 shrink-0 text-destructive hover:bg-destructive/15"
+          >
+            <ShieldAlert className="size-4" />
+          </Button>
+        ) : null}
+      </div>
+    </li>
+  );
+});

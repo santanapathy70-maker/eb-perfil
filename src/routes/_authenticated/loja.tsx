@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, lazy, useEffect, useState, type FormEvent } from "react";
 import {
   Coins,
   Copy,
@@ -58,8 +58,11 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
-import { AnimatedRoulette } from "@/components/roulette-wheel";
-import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { EmptyState, RouteError, RouteNotFound, TabSkeleton } from "@/components/states";
+
+const LazyAnimatedRoulette = lazy(() =>
+  import("@/components/roulette-wheel").then((m) => ({ default: m.AnimatedRoulette })),
+);
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -200,27 +203,31 @@ function LojaPage() {
         </TabsList>
 
         <TabsContent value="moedas" className="mt-4">
-          <CoinShop me={me} shop={shop} />
+          {activeTab === "moedas" ? <CoinShop me={me} shop={shop} /> : null}
         </TabsContent>
 
         <TabsContent value="limitada" className="mt-4">
-          <LimitedShop me={me} shop={shop} />
+          {activeTab === "limitada" ? <LimitedShop me={me} shop={shop} /> : null}
         </TabsContent>
 
         <TabsContent value="eventos" className="mt-4">
-          <EventShop me={me} shop={shop} />
+          {activeTab === "eventos" ? <EventShop me={me} shop={shop} /> : null}
         </TabsContent>
 
         <TabsContent value="tematicas" className="mt-4">
-          <ThemedStoresShop me={me} shop={shop} />
+          {activeTab === "tematicas" ? <ThemedStoresShop me={me} shop={shop} /> : null}
         </TabsContent>
 
         <TabsContent value="vip" className="mt-4">
-          <VipShop me={me} shop={shop} />
+          {activeTab === "vip" ? <VipShop me={me} shop={shop} /> : null}
         </TabsContent>
 
         <TabsContent value="roleta" className="mt-4">
-          <AnimatedRoulette me={me} shop={shop} />
+          {activeTab === "roleta" ? (
+            <Suspense fallback={<TabSkeleton />}>
+              <LazyAnimatedRoulette me={me} shop={shop} />
+            </Suspense>
+          ) : null}
         </TabsContent>
       </Tabs>
     </>

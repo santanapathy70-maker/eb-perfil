@@ -1,4 +1,5 @@
 import {
+  memo,
   useState,
   useEffect,
   useId,
@@ -63,7 +64,7 @@ export function isCreatorIdentity(
 }
 
 /** Selo oficial azul/dourado cintilante exibido ao lado de @rip_zio850 (5858801016). */
-export function CreatorVerifiedBadge({
+export const CreatorVerifiedBadge = memo(function CreatorVerifiedBadge({
   compact = false,
   className,
 }: {
@@ -75,7 +76,7 @@ export function CreatorVerifiedBadge({
       title="Conta Oficial Verificada · Creator do EB Emperor (5858801016)"
       aria-label="Verificado Oficial"
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/70 bg-gradient-to-r from-sky-500/25 via-blue-500/20 to-amber-400/25 font-bold text-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.45)]",
+        "inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/70 bg-gradient-to-r from-sky-500/25 via-blue-500/20 to-amber-400/25 font-bold text-sky-200",
         compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]",
         className,
       )}
@@ -104,7 +105,7 @@ export function CreatorVerifiedBadge({
       {!compact ? <span className="tracking-wide text-sky-100">Verificado</span> : null}
     </span>
   );
-}
+});
 
 /** Coroa prismática SVG brilhante exibida ao lado do Nick Prismático exclusivo do Creator. */
 function PrismaticCrownIcon({ className }: { className?: string }) {
@@ -174,7 +175,7 @@ function sanitizeOrReplaceCandidate(
 }
 
 /** Foto real do boneco 3D do Roblox com Watchdog em tempo real (zero iniciantes, zero duplicatas) e proteção anti-CORS (`/api/img-proxy`). */
-export function MemberAvatar({
+export const MemberAvatar = memo(function MemberAvatar({
   robloxId,
   avatarDataUrl,
   frame,
@@ -406,7 +407,7 @@ export function MemberAvatar({
         <span
           aria-hidden="true"
           style={studioBorder ? { borderColor: studioBorder.hex } : undefined}
-          className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 grid size-5 place-items-center rounded-full border bg-background shadow-md"
+          className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 grid size-5 place-items-center rounded-full border bg-background"
         >
           <StudioIconGlyph
             icon={studioItem.internalIcon}
@@ -425,10 +426,10 @@ export function MemberAvatar({
   ) : (
     frameNode
   );
-}
+});
 
 /** Nome/Nick do militar com suporte aos efeitos da Loja, Nick Prismático do Creator, Selo Verificado e Paleta Individual. */
-export function NickDisplay({
+export const NickDisplay = memo(function NickDisplay({
   name,
   effectId,
   studioEffectOverride,
@@ -533,7 +534,7 @@ export function NickDisplay({
               ? "overflow-visible studio-fx-outward"
               : "overflow-hidden",
             hasNickMedia
-              ? "rounded-lg border-2 px-3 py-1 shadow-md"
+              ? "rounded-lg border-2 px-3 py-1"
               : sandevistanActive
                 ? "studio-nick-sandevistan-trail px-1"
                 : "",
@@ -610,7 +611,7 @@ export function NickDisplay({
             ? "overflow-visible studio-fx-outward"
             : "overflow-hidden",
           hasNickMedia
-            ? "rounded-lg border-2 px-3 py-1 shadow-md"
+            ? "rounded-lg border-2 px-3 py-1"
             : sandevistanActive
               ? "studio-nick-sandevistan-trail px-1"
               : "",
@@ -702,12 +703,7 @@ export function NickDisplay({
     if (palette.mode === "creator_prismatic_wave" && allowCreatorPrismatic) {
       return (
         <span className={cn("inline-flex max-w-full flex-wrap items-center gap-1.5", className)}>
-          <span
-            className={cn("nick-creator-wave-text", palette.pulse ? "nick-palette-pulse" : "")}
-            style={{
-              filter: palette.glow ? "drop-shadow(0 0 10px rgba(250, 204, 21, 0.72))" : undefined,
-            }}
-          >
+          <span className={cn("nick-creator-wave-text", palette.pulse ? "nick-palette-pulse" : "")}>
             {name}
           </span>
           <span className="nick-prism-crown" title="Modo Prismático Creator">
@@ -729,7 +725,6 @@ export function NickDisplay({
             )}
             style={{
               backgroundImage: `linear-gradient(90deg, ${palette.color1}, ${palette.color2}, ${palette.color1})`,
-              filter: palette.glow ? `drop-shadow(0 0 9px ${palette.color1}99)` : undefined,
             }}
           >
             {name}
@@ -763,10 +758,10 @@ export function NickDisplay({
       {renderBadge()}
     </span>
   );
-}
+});
 
 /** Tag especial equipada, ao lado do nome, com suporte às Tags padrão, Creator Prismático e Tags do Estúdio. */
-export function TagBadge({
+export const TagBadge = memo(function TagBadge({
   tag,
   studioTagOverride,
   lite = false,
@@ -896,10 +891,16 @@ export function TagBadge({
       )}
     </span>
   );
-}
+});
 
 /** Selo mostrado ao lado do nick de quem vinculou o Discord, com cargo sincronizado. */
-export function DiscordBadge({ rank, className }: { rank?: string | null; className?: string }) {
+export const DiscordBadge = memo(function DiscordBadge({
+  rank,
+  className,
+}: {
+  rank?: string | null;
+  className?: string;
+}) {
   return (
     <span
       className={cn(
@@ -911,10 +912,10 @@ export function DiscordBadge({ rank, className }: { rank?: string | null; classN
       {rank ? `Discord · ${rank}` : "Discord Vinculado"}
     </span>
   );
-}
+});
 
 /** Nick clicável para perfil oficial do Roblox quando há robloxId válido; caso contrário texto seguro. */
-export function ClickableRobloxNick({
+export const ClickableRobloxNick = memo(function ClickableRobloxNick({
   nick,
   robloxId,
   prefix = "@",
@@ -960,4 +961,4 @@ export function ClickableRobloxNick({
       {safeNick}
     </a>
   );
-}
+});

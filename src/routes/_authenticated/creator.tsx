@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import {
   Award,
   Bot,
@@ -51,7 +51,6 @@ import { DIVISION_CODES } from "@/lib/divisions";
 import { pushLiveNotification } from "@/lib/notifications";
 import { publishFlashEvent } from "@/lib/flash-events";
 import { triggerBotInteractionsForMessage } from "@/lib/simulated-army";
-import { MechanicPanelSection } from "@/components/mechanic-panel-section";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import {
   CreatorVerifiedBadge,
@@ -60,10 +59,19 @@ import {
   TagBadge,
 } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
-import {
-  StudioAiEffectsChat,
-  type AppliedStudioEffectsPayload,
-} from "@/components/studio-ai-effects-chat";
+import type { AppliedStudioEffectsPayload } from "@/components/studio-ai-effects-chat";
+import { TabSkeleton } from "@/components/states";
+
+const LazyMechanicPanelSection = lazy(() =>
+  import("@/components/mechanic-panel-section").then((m) => ({
+    default: m.MechanicPanelSection,
+  })),
+);
+const LazyStudioAiEffectsChat = lazy(() =>
+  import("@/components/studio-ai-effects-chat").then((m) => ({
+    default: m.StudioAiEffectsChat,
+  })),
+);
 import {
   creatorCommandQuery,
   mapEventQuery,
@@ -693,8 +701,8 @@ function CreatorPanelPage() {
   if (!me.isCreator) {
     return (
       <div className="mx-auto grid min-h-[70vh] w-full max-w-md place-items-center px-4">
-        <div className="w-full rounded-2xl border border-destructive/50 bg-card p-8 text-center shadow-2xl">
-          <Lock className="mx-auto size-16 text-destructive animate-pulse" />
+        <div className="w-full rounded-2xl border border-destructive/50 bg-card p-8 text-center">
+          <Lock className="mx-auto size-16 text-destructive" />
           <h1 className="mt-4 font-display text-3xl font-bold uppercase tracking-wide text-destructive">
             Acesso Restrito ao Creator
           </h1>
@@ -1007,1302 +1015,1367 @@ function CreatorPanelPage() {
 
         {/* TAB 1: COMANDO GERAL */}
         <TabsContent value="geral" className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="rounded-2xl border border-primary/40 bg-card p-6 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Status do God Mode
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-green-500/20 px-2.5 py-0.5 text-xs font-bold text-green-400">
-                  <CheckCircle2 className="size-3.5" /> Ativo &amp; Imune
-                </span>
-              </div>
-              <h2 className="font-display text-xl font-bold">Bypass Universal</h2>
-              <p className="text-xs text-muted-foreground">
-                Zero custos em lojas, compras gratuitas de limitados, giros infinitos na roleta,
-                acesso ilimitado a todos os slots (1..10) e equipamentos exclusivos prismáticos
-                ativados.
-              </p>
-            </div>
+          {activeTab === "geral" ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <div className="rounded-2xl border border-primary/40 bg-card p-6 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Status do God Mode
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-green-500/20 px-2.5 py-0.5 text-xs font-bold text-green-400">
+                      <CheckCircle2 className="size-3.5" /> Ativo &amp; Imune
+                    </span>
+                  </div>
+                  <h2 className="font-display text-xl font-bold">Bypass Universal</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Zero custos em lojas, compras gratuitas de limitados, giros infinitos na roleta,
+                    acesso ilimitado a todos os slots (1..10) e equipamentos exclusivos prismáticos
+                    ativados.
+                  </p>
+                </div>
 
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Identificação Mestra
-                </span>
-                <Crown className="size-5 text-amber-400" />
-              </div>
-              <h2 className="flex items-center gap-2 font-display text-xl font-bold">
-                <span>rip_zio850</span>
-                <CreatorVerifiedBadge />
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                UID Roblox: <strong className="text-foreground">5858801016</strong>
-                <br />
-                Grupo Principal: <strong className="text-foreground">739314350</strong>
-                <br />
-                Privilégio: <span className="text-amber-400 font-bold">Creator Absoluto</span>
-              </p>
-            </div>
+                <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Identificação Mestra
+                    </span>
+                    <Crown className="size-5 text-amber-400" />
+                  </div>
+                  <h2 className="flex items-center gap-2 font-display text-xl font-bold">
+                    <span>rip_zio850</span>
+                    <CreatorVerifiedBadge />
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    UID Roblox: <strong className="text-foreground">5858801016</strong>
+                    <br />
+                    Grupo Principal: <strong className="text-foreground">739314350</strong>
+                    <br />
+                    Privilégio: <span className="text-amber-400 font-bold">Creator Absoluto</span>
+                  </p>
+                </div>
 
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Atalhos Rápidos
-                </span>
-                <Zap className="size-5 text-primary" />
+                <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Atalhos Rápidos
+                    </span>
+                    <Zap className="size-5 text-primary" />
+                  </div>
+                  <h2 className="font-display text-xl font-bold">Ações Instantâneas</h2>
+                  <div className="flex flex-col gap-2">
+                    <Button
+                      size="sm"
+                      className="w-full justify-start font-bold"
+                      onClick={() => setActiveTab("moedas")}
+                    >
+                      <Coins className="size-4 mr-2 text-amber-400" /> Injetar Moedas em Qualquer
+                      Jogador
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="w-full justify-start font-bold"
+                      onClick={() => setActiveTab("estudio")}
+                    >
+                      <Bot className="size-4 mr-2 text-primary" /> Gerar Conteúdo com IA Universal
+                    </Button>
+                  </div>
+                </div>
               </div>
-              <h2 className="font-display text-xl font-bold">Ações Instantâneas</h2>
-              <div className="flex flex-col gap-2">
-                <Button
-                  size="sm"
-                  className="w-full justify-start font-bold"
-                  onClick={() => setActiveTab("moedas")}
-                >
-                  <Coins className="size-4 mr-2 text-amber-400" /> Injetar Moedas em Qualquer
-                  Jogador
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="w-full justify-start font-bold"
-                  onClick={() => setActiveTab("estudio")}
-                >
-                  <Bot className="size-4 mr-2 text-primary" /> Gerar Conteúdo com IA Universal
-                </Button>
-              </div>
-            </div>
-          </div>
 
-          {/* Eventos Relâmpago: Chuva de Moedas & Quiz Militar */}
-          <div className="rounded-2xl border border-amber-500/45 bg-gradient-to-r from-amber-500/15 via-card to-primary/10 p-6 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-xl font-bold flex items-center gap-2 text-amber-300">
-                  <Zap className="size-5 text-amber-400" /> Eventos Relâmpago do Creator (Chat ao
-                  Vivo)
+              {/* Eventos Relâmpago: Chuva de Moedas & Quiz Militar */}
+              <div className="rounded-2xl border border-amber-500/45 bg-gradient-to-r from-amber-500/15 via-card to-primary/10 p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl font-bold flex items-center gap-2 text-amber-300">
+                      <Zap className="size-5 text-amber-400" /> Eventos Relâmpago do Creator (Chat
+                      ao Vivo)
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Dispare uma Chuva de Moedas ou Quiz Militar instantâneo no Chat da Comunidade
+                      com reação automática da tropa.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={triggerCoinRain}
+                      className="btn-glow gap-1.5 font-bold"
+                    >
+                      <Coins className="size-4 text-amber-300" /> Chuva de Moedas
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={triggerMilitaryQuiz}
+                      className="gap-1.5 font-bold"
+                    >
+                      <HelpCircle className="size-4 text-primary" /> Quiz Militar Automático
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Megafone do Creator / Anúncio Global em Tempo Real */}
+              <div className="rounded-2xl border border-primary/50 bg-card p-6 shadow-sm space-y-4">
+                <h2 className="font-display text-xl font-bold flex items-center gap-2">
+                  <Megaphone className="size-5 text-primary" /> Megafone do Creator · Anúncio Global
+                  em Tempo Real
                 </h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Dispare uma Chuva de Moedas ou Quiz Militar instantâneo no Chat da Comunidade com
-                  reação automática da tropa.
+                <p className="text-xs text-muted-foreground">
+                  Dispara um alerta dourado no topo da tela para todos os militares e gera 4
+                  respostas imediatas da tropa no Chat.
                 </p>
+                <BroadcastAnnouncementForm senderNick={me.profile.nick} />
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={triggerCoinRain}
-                  className="btn-glow gap-1.5 font-bold"
-                >
-                  <Coins className="size-4 text-amber-300" /> Chuva de Moedas
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={triggerMilitaryQuiz}
-                  className="gap-1.5 font-bold"
-                >
-                  <HelpCircle className="size-4 text-primary" /> Quiz Militar Automático
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          {/* Megafone do Creator / Anúncio Global em Tempo Real */}
-          <div className="rounded-2xl border border-primary/50 bg-card p-6 shadow-sm space-y-4">
-            <h2 className="font-display text-xl font-bold flex items-center gap-2">
-              <Megaphone className="size-5 text-primary" /> Megafone do Creator · Anúncio Global em
-              Tempo Real
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Dispara um alerta dourado no topo da tela para todos os militares e gera 4 respostas
-              imediatas da tropa no Chat.
-            </p>
-            <BroadcastAnnouncementForm senderNick={me.profile.nick} />
-          </div>
+            </>
+          ) : null}
         </TabsContent>
 
         {/* TAB 2: MOEDAS INFINITAS */}
         <TabsContent value="moedas" className="space-y-6">
-          <div className="rounded-2xl border border-amber-500/40 bg-card p-6 shadow-sm space-y-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-2xl font-bold flex items-center gap-2">
-                  <Coins className="size-6 text-amber-400" /> Gerenciador Supremo de Moedas (BigInt
-                  / Valores Infinitos)
-                </h2>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Adicione, defina ou remova Emperor Coins para qualquer militar sem limite numérico
-                  nem erro de estouro (suporta valores gigantes como{" "}
-                  <code className="text-amber-300">100000000000000000000000000OQ</code>).
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Selecionar Militar por Nick
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="Digite o nick exato (ex: CmdSilva)"
-                    value={targetQuery}
-                    onChange={(e) => {
-                      setTargetQuery(e.target.value);
-                      const found = profiles.find(
-                        (p) => p.nick.toLowerCase() === e.target.value.toLowerCase(),
-                      );
-                      if (found) setSelectedProfileId(found.id);
-                    }}
-                  />
-                  <select
-                    className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold"
-                    value={selectedProfileId}
-                    onChange={(e) => {
-                      setSelectedProfileId(e.target.value);
-                      const found = profiles.find((p) => p.id === e.target.value);
-                      if (found) setTargetQuery(found.nick);
-                    }}
-                  >
-                    <option value="">-- Ou escolha na lista --</option>
-                    {profiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        @{p.nick} ({p.rank})
-                      </option>
-                    ))}
-                  </select>
+          {activeTab === "moedas" ? (
+            <div className="rounded-2xl border border-amber-500/40 bg-card p-6 space-y-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="font-display text-2xl font-bold flex items-center gap-2">
+                    <Coins className="size-6 text-amber-400" /> Gerenciador Supremo de Moedas
+                    (BigInt / Valores Infinitos)
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Adicione, defina ou remova Emperor Coins para qualquer militar sem limite
+                    numérico nem erro de estouro (suporta valores gigantes como{" "}
+                    <code className="text-amber-300">100000000000000000000000000OQ</code>).
+                  </p>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-2">
-                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Modo de Operação
-                  </label>
-                  <select
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold"
-                    value={coinMode}
-                    onChange={(e) => setCoinMode(e.target.value as "add" | "set" | "remove")}
-                  >
-                    <option value="add">Adicionar (+)</option>
-                    <option value="set">Definir Saldo (=)</option>
-                    <option value="remove">Remover (-)</option>
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Predefinições Rápidas
-                  </label>
-                  <select
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold"
-                    onChange={(e) => {
-                      if (e.target.value) setCoinAmountInput(e.target.value);
-                    }}
-                  >
-                    <option value="">Escolher atalho...</option>
-                    <option value="1000000">+1M Coins</option>
-                    <option value="1000000000">+1B Coins</option>
-                    <option value="1000000000000">+1T Coins</option>
-                    <option value="100000000000000000000000000000">+100OQ Infinito</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Valor Exato em Emperor Coins (BigInt / String)
-              </label>
-              <Input
-                placeholder="Ex: 500000000000000000000000000OQ ou 1000000"
-                value={coinAmountInput}
-                onChange={(e) => setCoinAmountInput(e.target.value)}
-                className="font-mono text-sm font-bold text-amber-400"
-              />
-              <p className="text-[0.7rem] text-muted-foreground">
-                Visualização formatada:{" "}
-                <span className="font-bold text-foreground">
-                  {formatBigCoinsFull(parseBigCoinInput(coinAmountInput) ?? 0n)}
-                </span>
-              </p>
-            </div>
-
-            <Button
-              className="btn-glow w-full font-bold uppercase tracking-wider"
-              disabled={manageCoinsAction.isPending || (!selectedProfileId && !targetQuery)}
-              onClick={() => manageCoinsAction.mutate(undefined)}
-            >
-              <Coins className="size-4 mr-2" />{" "}
-              {manageCoinsAction.isPending
-                ? "Processando..."
-                : "Executar Transação Suprema de Moedas"}
-            </Button>
-          </div>
-        </TabsContent>
-
-        {/* TAB 3: PATENTES E DIVISÕES */}
-        <TabsContent value="patentes" className="space-y-6">
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-              <div>
-                <h2 className="font-display text-2xl font-bold flex items-center gap-2">
-                  <Award className="size-6 text-primary" /> Gerador Automático de Patentes e
-                  Divisões (IA)
-                </h2>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Analise o Grupo Roblox <strong className="text-foreground">739314350</strong> ou
-                  crie uma nova estrutura tática em segundos.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={aiReasoningMode === "fast" ? "default" : "ghost"}
-                    className="h-7 px-2 text-xs"
-                    onClick={() => setAiReasoningMode("fast")}
-                  >
-                    <Zap className="size-3.5" /> Rápido
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={aiReasoningMode === "balanced" ? "default" : "ghost"}
-                    className="h-7 px-2 text-xs"
-                    onClick={() => setAiReasoningMode("balanced")}
-                  >
-                    <Brain className="size-3.5" /> Balanceado
-                  </Button>
-                </div>
-                <Button
-                  className="btn-glow font-bold"
-                  disabled={generateStructureAction.isPending}
-                  onClick={() => {
-                    generateStructureAction.mutate(undefined, {
-                      onSuccess: (res) => {
-                        if (res.ranks && res.divisions) {
-                          applyAiStructureAction.mutate({
-                            ranks: res.ranks as unknown as Array<Record<string, unknown>>,
-                            divisions: res.divisions as unknown as Array<Record<string, unknown>>,
-                          });
-                        }
-                      },
-                    });
-                  }}
-                >
-                  <Sparkles className="size-4 mr-2" />{" "}
-                  {generateStructureAction.isPending
-                    ? "Gerando..."
-                    : "Gerar e Aplicar no Automático"}
-                </Button>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Diretriz ou Prompt para a IA
-              </label>
-              <Input
-                value={aiStructurePrompt}
-                onChange={(e) => setAiStructurePrompt(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
-              <h3 className="font-display text-lg font-bold flex items-center gap-2">
-                <Award className="size-5 text-primary" /> Patentes Cadastradas ({customRanks.length}
-                )
-              </h3>
-              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                {customRanks.map((r: Record<string, unknown>) => (
-                  <div
-                    key={String(r["id"])}
-                    className="flex items-center justify-between rounded-xl border border-border bg-background p-3 text-xs"
-                  >
-                    <div>
-                      <p
-                        className="font-bold text-foreground"
-                        style={{ color: String(r["colorHex"] ?? "") }}
-                      >
-                        {String(r["name"] ?? "")}{" "}
-                        <span className="text-muted-foreground">({String(r["short"] ?? "")})</span>
-                      </p>
-                      <p className="text-[0.7rem] text-muted-foreground">
-                        Nível {Number(r["level"] ?? 1)} · {String(r["group"] ?? "")}
-                      </p>
-                    </div>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      disabled={deleteRankAction.isPending}
-                      onClick={() => {
-                        if (window.confirm(`Excluir patente ${String(r["name"])}?`)) {
-                          deleteRankAction.mutate(String(r["id"]));
-                        }
-                      }}
-                    >
-                      <Trash2 className="size-3.5 mr-1" /> Excluir
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
-              <h3 className="font-display text-lg font-bold flex items-center gap-2">
-                <Palette className="size-5 text-primary" /> Divisões Cadastradas (
-                {customDivisions.length})
-              </h3>
-              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                {customDivisions.map((d: Record<string, unknown>) => (
-                  <div
-                    key={String(d["id"])}
-                    className="flex items-center justify-between rounded-xl border border-border bg-background p-3 text-xs"
-                  >
-                    <div>
-                      <p
-                        className="font-bold text-foreground"
-                        style={{ color: String(d["colorHex"] ?? "") }}
-                      >
-                        {String(d["name"] ?? "")}{" "}
-                        <span className="text-muted-foreground">[{String(d["code"] ?? "")}]</span>
-                      </p>
-                      <p className="text-[0.7rem] text-muted-foreground">
-                        {String(d["description"] ?? "")}
-                      </p>
-                    </div>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      disabled={deleteDivisionAction.isPending}
-                      onClick={() => {
-                        if (window.confirm(`Excluir divisão ${String(d["code"])}?`)) {
-                          deleteDivisionAction.mutate(String(d["id"]));
-                        }
-                      }}
-                    >
-                      <Trash2 className="size-3.5 mr-1" /> Excluir
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </TabsContent>
-
-        {/* TAB 4: ESTÚDIO & IA UNIVERSAL (PRÉVIA AO VIVO EM 2 ETAPAS + GESTÃO DE EXCLUSÃO) */}
-        <TabsContent value="estudio" className="space-y-6">
-          <div className="rounded-2xl border border-primary/50 bg-card p-6 shadow-xl space-y-5">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-primary/20 p-3 text-primary">
-                <Globe className="size-6" />
-              </div>
-              <div>
-                <h2 className="font-display text-2xl font-bold">
-                  Estúdio IA Universal · Pesquisa Real &amp; Prévia ao Vivo
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  A IA busca imagens reais no Google/Pinterest e vídeos no YouTube para montar uma
-                  Prévia ao Vivo editável antes de publicar nas lojas (estoque até
-                  100000000000000000+).
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  O que você quer criar? (Qualquer tema)
-                </label>
-                <Input
-                  placeholder="Ex: David Martinez Sandevistan, Capivara de Lava, Galáxia Quântica..."
-                  value={universalPrompt}
-                  onChange={(e) => setUniversalPrompt(e.target.value)}
-                />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Destino de Publicação
+                    Selecionar Militar por Nick
                   </label>
-                  <select
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold"
-                    value={universalDest}
-                    onChange={(e) =>
-                      setUniversalDest(
-                        e.target.value as
-                          | "coin_shop"
-                          | "limited_shop"
-                          | "real_money"
-                          | "all_shops"
-                          | "inventory_creator",
-                      )
-                    }
-                  >
-                    <option value="limited_shop">
-                      Loja de Limitados (Estoque Ilimitado 1 a 100000000000000000+)
-                    </option>
-                    <option value="coin_shop">Loja de Moedas</option>
-                    <option value="real_money">Loja de Eventos / Pix</option>
-                    <option value="all_shops">Todas as Lojas</option>
-                    <option value="inventory_creator">Inventário Exclusivo do Creator</option>
-                  </select>
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Digite o nick exato (ex: CmdSilva)"
+                      value={targetQuery}
+                      onChange={(e) => {
+                        setTargetQuery(e.target.value);
+                        const found = profiles.find(
+                          (p) => p.nick.toLowerCase() === e.target.value.toLowerCase(),
+                        );
+                        if (found) setSelectedProfileId(found.id);
+                      }}
+                    />
+                    <select
+                      className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold"
+                      value={selectedProfileId}
+                      onChange={(e) => {
+                        setSelectedProfileId(e.target.value);
+                        const found = profiles.find((p) => p.id === e.target.value);
+                        if (found) setTargetQuery(found.nick);
+                      }}
+                    >
+                      <option value="">-- Ou escolha na lista --</option>
+                      {profiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          @{p.nick} ({p.rank})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Estoque Máximo (BigInt Sem Limite)
-                  </label>
-                  <Input
-                    inputMode="numeric"
-                    placeholder="Ex: 50 ou 100000000000000000"
-                    value={universalMaxStock}
-                    onChange={(e) => setUniversalMaxStock(e.target.value.replace(/[^\d]/g, ""))}
-                  />
-                  <p className="text-[0.68rem] text-muted-foreground">
-                    Exibição na loja:{" "}
-                    <strong className="text-primary">
-                      {formatStockDisplay(parseStockBigInt(universalMaxStock, 50n))} un.
-                    </strong>
-                  </p>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Modo de Operação
+                    </label>
+                    <select
+                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold"
+                      value={coinMode}
+                      onChange={(e) => setCoinMode(e.target.value as "add" | "set" | "remove")}
+                    >
+                      <option value="add">Adicionar (+)</option>
+                      <option value="set">Definir Saldo (=)</option>
+                      <option value="remove">Remover (-)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Predefinições Rápidas
+                    </label>
+                    <select
+                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold"
+                      onChange={(e) => {
+                        if (e.target.value) setCoinAmountInput(e.target.value);
+                      }}
+                    >
+                      <option value="">Escolher atalho...</option>
+                      <option value="1000000">+1M Coins</option>
+                      <option value="1000000000">+1B Coins</option>
+                      <option value="1000000000000">+1T Coins</option>
+                      <option value="100000000000000000000000000000">+100OQ Infinito</option>
+                    </select>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Modo de Raciocínio da IA
-                </span>
-                <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={aiReasoningMode === "fast" ? "default" : "ghost"}
-                    className="h-7 px-2.5 text-xs font-semibold"
-                    onClick={() => setAiReasoningMode("fast")}
-                  >
-                    <Zap className="size-3.5" /> Raciocínio Rápido (Baixa Latência)
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={aiReasoningMode === "balanced" ? "default" : "ghost"}
-                    className="h-7 px-2.5 text-xs font-semibold"
-                    onClick={() => setAiReasoningMode("balanced")}
-                  >
-                    <Brain className="size-3.5" /> Balanceado
-                  </Button>
-                </div>
+              <div className="space-y-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Valor Exato em Emperor Coins (BigInt / String)
+                </label>
+                <Input
+                  placeholder="Ex: 500000000000000000000000000OQ ou 1000000"
+                  value={coinAmountInput}
+                  onChange={(e) => setCoinAmountInput(e.target.value)}
+                  className="font-mono text-sm font-bold text-amber-400"
+                />
+                <p className="text-[0.7rem] text-muted-foreground">
+                  Visualização formatada:{" "}
+                  <span className="font-bold text-foreground">
+                    {formatBigCoinsFull(parseBigCoinInput(coinAmountInput) ?? 0n)}
+                  </span>
+                </p>
               </div>
 
               <Button
-                className="btn-glow w-full font-bold uppercase tracking-wider py-6"
-                disabled={generateUniversalAction.isPending}
-                onClick={() => generateUniversalAction.mutate(undefined)}
+                className="btn-glow w-full font-bold uppercase tracking-wider"
+                disabled={manageCoinsAction.isPending || (!selectedProfileId && !targetQuery)}
+                onClick={() => manageCoinsAction.mutate(undefined)}
               >
-                <Eye className="size-5 mr-2" />
-                {generateUniversalAction.isPending
-                  ? "Buscando Referências Reais e Montando Prévia..."
-                  : "1. GERAR PRÉVIA AO VIVO"}
+                <Coins className="size-4 mr-2" />{" "}
+                {manageCoinsAction.isPending
+                  ? "Processando..."
+                  : "Executar Transação Suprema de Moedas"}
               </Button>
             </div>
+          ) : null}
+        </TabsContent>
 
-            {publishedBannerMsg && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs font-bold text-emerald-300 flex items-center gap-2">
-                <CheckCircle2 className="size-4 shrink-0" />
-                <span>{publishedBannerMsg}</span>
-              </div>
-            )}
-
-            {/* CAIXA GRANDE DE PRÉVIA AO VIVO COMPLETA (ESPELHADA DO CONSTRUTOR) */}
-            <section className="space-y-4 rounded-2xl border-2 border-primary/65 bg-card p-5 shadow-xl">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
-                <h3 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-primary">
-                  <Sparkles className="size-5" /> Prévia ao Vivo + Animações Automáticas
-                </h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {(Object.keys(STUDIO_AUTO_ANIM_LABELS) as StudioAutoAnimEffect[]).map((anim) => {
-                    const active = liveAutoAnimations.includes(anim);
-                    return (
-                      <button
-                        key={anim}
-                        type="button"
-                        onClick={() => toggleLiveAnim(anim)}
-                        className={`rounded border px-2 py-0.5 text-[0.68rem] font-semibold transition-colors ${
-                          active
-                            ? "border-primary/70 bg-primary/20 text-primary"
-                            : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        ✦ {STUDIO_AUTO_ANIM_LABELS[anim]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {liveKind === "banner" ? (
-                <ProfileBanner
-                  bannerId={null}
-                  studioOverride={creatorLivePreviewItem}
-                  previewLabel="EXCLUSIVO CREATOR / Prévia Ao Vivo"
-                />
-              ) : liveKind === "frame" ? (
-                <div className="flex items-center gap-4 rounded-xl border border-border/80 bg-background/70 p-4">
-                  <MemberAvatar
-                    robloxId={me.profile.roblox_id}
-                    frame={null}
-                    studioFrameOverride={creatorLivePreviewItem}
-                    className="size-24"
-                  />
-                  <div className="min-w-0">
-                    <p className="font-display text-lg font-bold uppercase tracking-wide text-foreground">
-                      {creatorLivePreviewItem.name}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Moldura animada exclusiva do Creator com mídia independente e efeito de borda.
-                    </p>
-                  </div>
-                </div>
-              ) : liveKind === "tag" ? (
-                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
-                  <TagBadge tag={null} studioTagOverride={creatorLivePreviewItem} />
-                  <span className="inline-flex items-center gap-1 text-sm font-bold text-foreground">
-                    @rip_zio850 <CreatorVerifiedBadge compact />
-                  </span>
-                </div>
-              ) : liveKind === "division" ? (
-                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
-                  <DivisionBadge code={null} studioOverride={creatorLivePreviewItem} showFullName />
-                  <DivisionBadge code={null} studioOverride={creatorLivePreviewItem} />
-                </div>
-              ) : liveKind === "rank" ? (
-                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
-                  <StudioRankChip
-                    rank={creatorLivePreviewItem.name}
-                    studioOverride={creatorLivePreviewItem}
-                  />
-                  <span className="text-xs text-muted-foreground">
-                    Patente personalizada com mídia e brilho independentes.
-                  </span>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-border/80 bg-background/70 p-4">
-                  <p className="text-[0.68rem] uppercase tracking-wider text-muted-foreground">
-                    Prévia do Nick Animado
-                  </p>
-                  <p className="mt-1 font-display text-2xl font-bold tracking-wide">
-                    <NickDisplay
-                      name="rip_zio850"
-                      studioEffectOverride={creatorLivePreviewItem}
-                      showCreatorBadge
-                    />
-                  </p>
-                </div>
-              )}
-
-              <div className="grid gap-3 pt-2 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label htmlFor="creator-live-img-url" className="text-xs font-semibold">
-                    Imagem / GIF de {STUDIO_KIND_LABELS[liveKind]} (Galeria ou Link)
-                  </Label>
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      id="creator-live-img-url"
-                      value={liveImageUrl}
-                      onChange={(e) => setLiveImageUrl(e.target.value)}
-                      placeholder="https://... (.jpg, .png, .gif, pinimg)"
-                      className="min-h-10 flex-1 text-xs"
-                    />
-                    <label className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/50 bg-primary/15 px-3 text-xs font-bold text-primary hover:bg-primary/25">
-                      <ImagePlus className="size-3.5" />
-                      {liveUploadingImage ? "..." : "Galeria / GIF"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          e.target.value = "";
-                          void handleLiveGalleryUpload(f);
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="creator-live-vid-url" className="text-xs font-semibold">
-                    Vídeo de {STUDIO_KIND_LABELS[liveKind]} (YouTube / Shorts / MP4)
-                  </Label>
-                  <Input
-                    id="creator-live-vid-url"
-                    value={liveVideoUrl}
-                    onChange={(e) => setLiveVideoUrl(e.target.value)}
-                    placeholder="https://youtube.com/watch?v=... ou /shorts/... ou .mp4"
-                    className="min-h-10 text-xs"
-                  />
-                </div>
-              </div>
-
-              <StudioAiEffectsChat
-                targetKind={liveKind}
-                currentAutoAnimations={liveAutoAnimations}
-                currentInternalEffect={liveInternalEffect}
-                currentEffectConfig={liveEffectConfig}
-                onApplyEffect={handleApplyCreatorAiEffects}
-                packageDraftCount={universalPreview?.drafts.length ?? 0}
-                onApplyToWholePackage={handleApplyCreatorAiEffectsToPackage}
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(["banner", "frame", "nick_effect", "rank", "division", "tag"] as const).map(
-                    (k) => (
-                      <Button
-                        key={k}
-                        type="button"
-                        size="sm"
-                        variant={liveKind === k ? "default" : "outline"}
-                        className="h-8 text-xs font-bold"
-                        onClick={() => setLiveKind(k)}
-                      >
-                        {STUDIO_KIND_LABELS[k]}
-                      </Button>
-                    ),
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  className="btn-glow min-h-11 font-bold uppercase tracking-wide"
-                  disabled={publishSingleLiveItemAction.isPending}
-                  onClick={() => publishSingleLiveItemAction.mutate(creatorLivePreviewItem)}
-                >
-                  <CheckCircle2 className="size-4 mr-1.5" />
-                  {publishSingleLiveItemAction.isPending
-                    ? "Publicando..."
-                    : "2. PUBLICAR AGORA NA LOJA"}
-                </Button>
-              </div>
-            </section>
-
-            {/* PACOTE GERADO PELA IA / PESQUISA UNIVERSAL */}
-            {universalPreview && (
-              <div className="mt-6 rounded-2xl border-2 border-primary/70 bg-background/90 p-5 space-y-5 shadow-2xl">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+        {/* TAB 3: PATENTES E DIVISÕES */}
+        <TabsContent value="patentes" className="space-y-6">
+          {activeTab === "patentes" ? (
+            <>
+              <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                   <div>
-                    <p className="font-display text-xl font-bold uppercase tracking-wide text-primary flex items-center gap-2">
-                      <Sparkles className="size-5" /> Prévia ao Vivo · {universalPreview.themeLabel}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {universalPreview.summary} · Modelo: {universalPreview.modelUsed}
+                    <h2 className="font-display text-2xl font-bold flex items-center gap-2">
+                      <Award className="size-6 text-primary" /> Gerador Automático de Patentes e
+                      Divisões (IA)
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Analise o Grupo Roblox <strong className="text-foreground">739314350</strong>{" "}
+                      ou crie uma nova estrutura tática em segundos.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={aiReasoningMode === "fast" ? "default" : "ghost"}
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setAiReasoningMode("fast")}
+                      >
+                        <Zap className="size-3.5" /> Rápido
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={aiReasoningMode === "balanced" ? "default" : "ghost"}
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setAiReasoningMode("balanced")}
+                      >
+                        <Brain className="size-3.5" /> Balanceado
+                      </Button>
+                    </div>
                     <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setUniversalPreview(null)}
-                    >
-                      <X className="size-3.5 mr-1" /> Descartar Prévia
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
                       className="btn-glow font-bold"
+                      disabled={generateStructureAction.isPending}
+                      onClick={() => {
+                        generateStructureAction.mutate(undefined, {
+                          onSuccess: (res) => {
+                            if (res.ranks && res.divisions) {
+                              applyAiStructureAction.mutate({
+                                ranks: res.ranks as unknown as Array<Record<string, unknown>>,
+                                divisions: res.divisions as unknown as Array<
+                                  Record<string, unknown>
+                                >,
+                              });
+                            }
+                          },
+                        });
+                      }}
+                    >
+                      <Sparkles className="size-4 mr-2" />{" "}
+                      {generateStructureAction.isPending
+                        ? "Gerando..."
+                        : "Gerar e Aplicar no Automático"}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Diretriz ou Prompt para a IA
+                  </label>
+                  <Input
+                    value={aiStructurePrompt}
+                    onChange={(e) => setAiStructurePrompt(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
+                  <h3 className="font-display text-lg font-bold flex items-center gap-2">
+                    <Award className="size-5 text-primary" /> Patentes Cadastradas (
+                    {customRanks.length})
+                  </h3>
+                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                    {customRanks.map((r: Record<string, unknown>) => (
+                      <div
+                        key={String(r["id"])}
+                        className="flex items-center justify-between rounded-xl border border-border bg-background p-3 text-xs"
+                      >
+                        <div>
+                          <p
+                            className="font-bold text-foreground"
+                            style={{ color: String(r["colorHex"] ?? "") }}
+                          >
+                            {String(r["name"] ?? "")}{" "}
+                            <span className="text-muted-foreground">
+                              ({String(r["short"] ?? "")})
+                            </span>
+                          </p>
+                          <p className="text-[0.7rem] text-muted-foreground">
+                            Nível {Number(r["level"] ?? 1)} · {String(r["group"] ?? "")}
+                          </p>
+                        </div>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          disabled={deleteRankAction.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Excluir patente ${String(r["name"])}?`)) {
+                              deleteRankAction.mutate(String(r["id"]));
+                            }
+                          }}
+                        >
+                          <Trash2 className="size-3.5 mr-1" /> Excluir
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
+                  <h3 className="font-display text-lg font-bold flex items-center gap-2">
+                    <Palette className="size-5 text-primary" /> Divisões Cadastradas (
+                    {customDivisions.length})
+                  </h3>
+                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                    {customDivisions.map((d: Record<string, unknown>) => (
+                      <div
+                        key={String(d["id"])}
+                        className="flex items-center justify-between rounded-xl border border-border bg-background p-3 text-xs"
+                      >
+                        <div>
+                          <p
+                            className="font-bold text-foreground"
+                            style={{ color: String(d["colorHex"] ?? "") }}
+                          >
+                            {String(d["name"] ?? "")}{" "}
+                            <span className="text-muted-foreground">
+                              [{String(d["code"] ?? "")}]
+                            </span>
+                          </p>
+                          <p className="text-[0.7rem] text-muted-foreground">
+                            {String(d["description"] ?? "")}
+                          </p>
+                        </div>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          disabled={deleteDivisionAction.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Excluir divisão ${String(d["code"])}?`)) {
+                              deleteDivisionAction.mutate(String(d["id"]));
+                            }
+                          }}
+                        >
+                          <Trash2 className="size-3.5 mr-1" /> Excluir
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : null}
+        </TabsContent>
+
+        {/* TAB 4: ESTÚDIO & IA UNIVERSAL (PRÉVIA AO VIVO EM 2 ETAPAS + GESTÃO DE EXCLUSÃO) */}
+        <TabsContent value="estudio" className="space-y-6">
+          {activeTab === "estudio" ? (
+            <>
+              <div className="rounded-2xl border border-primary/50 bg-card p-6 space-y-5">
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-primary/20 p-3 text-primary">
+                    <Globe className="size-6" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-2xl font-bold">
+                      Estúdio IA Universal · Pesquisa Real &amp; Prévia ao Vivo
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      A IA busca imagens reais no Google/Pinterest e vídeos no YouTube para montar
+                      uma Prévia ao Vivo editável antes de publicar nas lojas (estoque até
+                      100000000000000000+).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      O que você quer criar? (Qualquer tema)
+                    </label>
+                    <Input
+                      placeholder="Ex: David Martinez Sandevistan, Capivara de Lava, Galáxia Quântica..."
+                      value={universalPrompt}
+                      onChange={(e) => setUniversalPrompt(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Destino de Publicação
+                      </label>
+                      <select
+                        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold"
+                        value={universalDest}
+                        onChange={(e) =>
+                          setUniversalDest(
+                            e.target.value as
+                              | "coin_shop"
+                              | "limited_shop"
+                              | "real_money"
+                              | "all_shops"
+                              | "inventory_creator",
+                          )
+                        }
+                      >
+                        <option value="limited_shop">
+                          Loja de Limitados (Estoque Ilimitado 1 a 100000000000000000+)
+                        </option>
+                        <option value="coin_shop">Loja de Moedas</option>
+                        <option value="real_money">Loja de Eventos / Pix</option>
+                        <option value="all_shops">Todas as Lojas</option>
+                        <option value="inventory_creator">Inventário Exclusivo do Creator</option>
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Estoque Máximo (BigInt Sem Limite)
+                      </label>
+                      <Input
+                        inputMode="numeric"
+                        placeholder="Ex: 50 ou 100000000000000000"
+                        value={universalMaxStock}
+                        onChange={(e) => setUniversalMaxStock(e.target.value.replace(/[^\d]/g, ""))}
+                      />
+                      <p className="text-[0.68rem] text-muted-foreground">
+                        Exibição na loja:{" "}
+                        <strong className="text-primary">
+                          {formatStockDisplay(parseStockBigInt(universalMaxStock, 50n))} un.
+                        </strong>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Modo de Raciocínio da IA
+                    </span>
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={aiReasoningMode === "fast" ? "default" : "ghost"}
+                        className="h-7 px-2.5 text-xs font-semibold"
+                        onClick={() => setAiReasoningMode("fast")}
+                      >
+                        <Zap className="size-3.5" /> Raciocínio Rápido (Baixa Latência)
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={aiReasoningMode === "balanced" ? "default" : "ghost"}
+                        className="h-7 px-2.5 text-xs font-semibold"
+                        onClick={() => setAiReasoningMode("balanced")}
+                      >
+                        <Brain className="size-3.5" /> Balanceado
+                      </Button>
+                    </div>
+                  </div>
+
+                  <Button
+                    className="btn-glow w-full font-bold uppercase tracking-wider py-6"
+                    disabled={generateUniversalAction.isPending}
+                    onClick={() => generateUniversalAction.mutate(undefined)}
+                  >
+                    <Eye className="size-5 mr-2" />
+                    {generateUniversalAction.isPending
+                      ? "Buscando Referências Reais e Montando Prévia..."
+                      : "1. GERAR PRÉVIA AO VIVO"}
+                  </Button>
+                </div>
+
+                {publishedBannerMsg && (
+                  <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs font-bold text-emerald-300 flex items-center gap-2">
+                    <CheckCircle2 className="size-4 shrink-0" />
+                    <span>{publishedBannerMsg}</span>
+                  </div>
+                )}
+
+                {/* CAIXA GRANDE DE PRÉVIA AO VIVO COMPLETA (ESPELHADA DO CONSTRUTOR) */}
+                <section className="space-y-4 rounded-2xl border-2 border-primary/65 bg-card p-5 shadow-xl">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+                    <h3 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-primary">
+                      <Sparkles className="size-5" /> Prévia ao Vivo + Animações Automáticas
+                    </h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(Object.keys(STUDIO_AUTO_ANIM_LABELS) as StudioAutoAnimEffect[]).map(
+                        (anim) => {
+                          const active = liveAutoAnimations.includes(anim);
+                          return (
+                            <button
+                              key={anim}
+                              type="button"
+                              onClick={() => toggleLiveAnim(anim)}
+                              className={`rounded border px-2 py-0.5 text-[0.68rem] font-semibold transition-colors ${
+                                active
+                                  ? "border-primary/70 bg-primary/20 text-primary"
+                                  : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              ✦ {STUDIO_AUTO_ANIM_LABELS[anim]}
+                            </button>
+                          );
+                        },
+                      )}
+                    </div>
+                  </div>
+
+                  {liveKind === "banner" ? (
+                    <ProfileBanner
+                      bannerId={null}
+                      studioOverride={creatorLivePreviewItem}
+                      previewLabel="EXCLUSIVO CREATOR / Prévia Ao Vivo"
+                    />
+                  ) : liveKind === "frame" ? (
+                    <div className="flex items-center gap-4 rounded-xl border border-border/80 bg-background/70 p-4">
+                      <MemberAvatar
+                        robloxId={me.profile.roblox_id}
+                        frame={null}
+                        studioFrameOverride={creatorLivePreviewItem}
+                        className="size-24"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-display text-lg font-bold uppercase tracking-wide text-foreground">
+                          {creatorLivePreviewItem.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Moldura animada exclusiva do Creator com mídia independente e efeito de
+                          borda.
+                        </p>
+                      </div>
+                    </div>
+                  ) : liveKind === "tag" ? (
+                    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
+                      <TagBadge tag={null} studioTagOverride={creatorLivePreviewItem} />
+                      <span className="inline-flex items-center gap-1 text-sm font-bold text-foreground">
+                        @rip_zio850 <CreatorVerifiedBadge compact />
+                      </span>
+                    </div>
+                  ) : liveKind === "division" ? (
+                    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
+                      <DivisionBadge
+                        code={null}
+                        studioOverride={creatorLivePreviewItem}
+                        showFullName
+                      />
+                      <DivisionBadge code={null} studioOverride={creatorLivePreviewItem} />
+                    </div>
+                  ) : liveKind === "rank" ? (
+                    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/80 bg-background/70 p-4">
+                      <StudioRankChip
+                        rank={creatorLivePreviewItem.name}
+                        studioOverride={creatorLivePreviewItem}
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        Patente personalizada com mídia e brilho independentes.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-border/80 bg-background/70 p-4">
+                      <p className="text-[0.68rem] uppercase tracking-wider text-muted-foreground">
+                        Prévia do Nick Animado
+                      </p>
+                      <p className="mt-1 font-display text-2xl font-bold tracking-wide">
+                        <NickDisplay
+                          name="rip_zio850"
+                          studioEffectOverride={creatorLivePreviewItem}
+                          showCreatorBadge
+                        />
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 pt-2 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="creator-live-img-url" className="text-xs font-semibold">
+                        Imagem / GIF de {STUDIO_KIND_LABELS[liveKind]} (Galeria ou Link)
+                      </Label>
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          id="creator-live-img-url"
+                          value={liveImageUrl}
+                          onChange={(e) => setLiveImageUrl(e.target.value)}
+                          placeholder="https://... (.jpg, .png, .gif, pinimg)"
+                          className="min-h-10 flex-1 text-xs"
+                        />
+                        <label className="inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-primary/50 bg-primary/15 px-3 text-xs font-bold text-primary hover:bg-primary/25">
+                          <ImagePlus className="size-3.5" />
+                          {liveUploadingImage ? "..." : "Galeria / GIF"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = "";
+                              void handleLiveGalleryUpload(f);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="creator-live-vid-url" className="text-xs font-semibold">
+                        Vídeo de {STUDIO_KIND_LABELS[liveKind]} (YouTube / Shorts / MP4)
+                      </Label>
+                      <Input
+                        id="creator-live-vid-url"
+                        value={liveVideoUrl}
+                        onChange={(e) => setLiveVideoUrl(e.target.value)}
+                        placeholder="https://youtube.com/watch?v=... ou /shorts/... ou .mp4"
+                        className="min-h-10 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <Suspense fallback={<TabSkeleton rows={1} />}>
+                    <LazyStudioAiEffectsChat
+                      targetKind={liveKind}
+                      currentAutoAnimations={liveAutoAnimations}
+                      currentInternalEffect={liveInternalEffect}
+                      currentEffectConfig={liveEffectConfig}
+                      onApplyEffect={handleApplyCreatorAiEffects}
+                      packageDraftCount={universalPreview?.drafts.length ?? 0}
+                      onApplyToWholePackage={handleApplyCreatorAiEffectsToPackage}
+                    />
+                  </Suspense>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(["banner", "frame", "nick_effect", "rank", "division", "tag"] as const).map(
+                        (k) => (
+                          <Button
+                            key={k}
+                            type="button"
+                            size="sm"
+                            variant={liveKind === k ? "default" : "outline"}
+                            className="h-8 text-xs font-bold"
+                            onClick={() => setLiveKind(k)}
+                          >
+                            {STUDIO_KIND_LABELS[k]}
+                          </Button>
+                        ),
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      className="btn-glow min-h-11 font-bold uppercase tracking-wide"
+                      disabled={publishSingleLiveItemAction.isPending}
+                      onClick={() => publishSingleLiveItemAction.mutate(creatorLivePreviewItem)}
+                    >
+                      <CheckCircle2 className="size-4 mr-1.5" />
+                      {publishSingleLiveItemAction.isPending
+                        ? "Publicando..."
+                        : "2. PUBLICAR AGORA NA LOJA"}
+                    </Button>
+                  </div>
+                </section>
+
+                {/* PACOTE GERADO PELA IA / PESQUISA UNIVERSAL */}
+                {universalPreview && (
+                  <div className="mt-6 rounded-2xl border-2 border-primary/70 bg-background/90 p-5 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+                      <div>
+                        <p className="font-display text-xl font-bold uppercase tracking-wide text-primary flex items-center gap-2">
+                          <Sparkles className="size-5" /> Prévia ao Vivo ·{" "}
+                          {universalPreview.themeLabel}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {universalPreview.summary} · Modelo: {universalPreview.modelUsed}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setUniversalPreview(null)}
+                        >
+                          <X className="size-3.5 mr-1" /> Descartar Prévia
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="btn-glow font-bold"
+                          disabled={
+                            publishUniversalBatchAction.isPending ||
+                            universalPreview.drafts.length === 0
+                          }
+                          onClick={() =>
+                            publishUniversalBatchAction.mutate(universalPreview.drafts)
+                          }
+                        >
+                          <CheckCircle2 className="size-4 mr-1.5" />
+                          {publishUniversalBatchAction.isPending
+                            ? "Publicando na Loja..."
+                            : "2. PUBLICAR AGORA NA LOJA"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                      {universalPreview.drafts.map((draft, idx) => {
+                        const previewItem: StudioItem = {
+                          id: `creator_prev_${idx}`,
+                          ...draft,
+                          innerCustomHex: draft.innerCustomHex ?? null,
+                          borderCustomHex: draft.borderCustomHex ?? null,
+                          imageUrl: sanitizeStudioImageUrl(draft.imageUrl),
+                          videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
+                          autoAnimations: Array.from(
+                            new Set([
+                              ...deriveAutoAnimations({
+                                kind: draft.kind,
+                                innerColor: draft.innerColor,
+                                borderColor: draft.borderColor,
+                                hasImage: Boolean(sanitizeStudioImageUrl(draft.imageUrl)),
+                                nickTextStyle: draft.nickTextStyle,
+                              }),
+                              ...(draft.autoAnimations ?? []),
+                            ]),
+                          ),
+                          effectConfig: draft.effectConfig ?? null,
+                          paymentUrl: draft.paymentUrl ?? null,
+                          vipProductId: null,
+                          rewardValue: draft.name,
+                          protectedApproved: true,
+                          createdById: me.id,
+                          createdByNick: me.profile.nick,
+                          createdAt: new Date().toISOString(),
+                        };
+
+                        return (
+                          <div
+                            key={`${draft.name}-${idx}`}
+                            className="rounded-xl border border-border bg-card p-4 space-y-3"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate font-display text-base font-bold uppercase text-foreground">
+                                  {draft.name}
+                                </p>
+                                <p className="text-[0.7rem] text-muted-foreground">
+                                  {STUDIO_KIND_LABELS[draft.kind]} ·{" "}
+                                  {STUDIO_DESTINATION_LABELS[draft.destination]} ·{" "}
+                                  {draft.destination === "limited_shop"
+                                    ? `Estoque: ${formatStockDisplay(draft.maxStockExact ?? draft.maxStock)} un.`
+                                    : `${formatCompactCoins(draft.priceCoins)} coins`}
+                                </p>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                onClick={() =>
+                                  setUniversalPreview((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          drafts: prev.drafts.filter((_, i) => i !== idx),
+                                        }
+                                      : null,
+                                  )
+                                }
+                              >
+                                <Trash2 className="size-3.5 mr-1" /> Excluir
+                              </Button>
+                            </div>
+
+                            {draft.kind === "banner" ? (
+                              <ProfileBanner
+                                bannerId={null}
+                                studioOverride={previewItem}
+                                previewLabel="Prévia Ao Vivo"
+                              />
+                            ) : draft.kind === "frame" ? (
+                              <div className="flex items-center gap-3 rounded-lg border border-border bg-background/60 p-3">
+                                <MemberAvatar
+                                  robloxId={me.profile.roblox_id}
+                                  frame={null}
+                                  studioFrameOverride={previewItem}
+                                  className="size-22"
+                                />
+                                <span className="text-xs text-muted-foreground">
+                                  {draft.subtitle}
+                                </span>
+                              </div>
+                            ) : draft.kind === "tag" ? (
+                              <div className="flex items-center gap-2 rounded-lg border border-border bg-background/60 p-3">
+                                <TagBadge tag={null} studioTagOverride={previewItem} />
+                                <span className="inline-flex items-center gap-1 text-xs font-bold">
+                                  @rip_zio850 <CreatorVerifiedBadge compact />
+                                </span>
+                              </div>
+                            ) : draft.kind === "nick_effect" ? (
+                              <div className="rounded-lg border border-border bg-background/60 p-3 font-display text-xl font-bold">
+                                <NickDisplay
+                                  name="rip_zio850"
+                                  studioEffectOverride={previewItem}
+                                  showCreatorBadge
+                                />
+                              </div>
+                            ) : draft.kind === "division" ? (
+                              <div className="rounded-lg border border-border bg-background/60 p-3">
+                                <DivisionBadge
+                                  code={null}
+                                  studioOverride={previewItem}
+                                  showFullName
+                                />
+                              </div>
+                            ) : (
+                              <div className="rounded-lg border border-border bg-background/60 p-3">
+                                <StudioRankChip rank={draft.name} studioOverride={previewItem} />
+                              </div>
+                            )}
+
+                            <div className="grid gap-2 pt-1">
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  value={draft.imageUrl ?? ""}
+                                  onChange={(e) =>
+                                    setUniversalPreview((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            drafts: prev.drafts.map((d, i) =>
+                                              i === idx ? { ...d, imageUrl: e.target.value } : d,
+                                            ),
+                                          }
+                                        : null,
+                                    )
+                                  }
+                                  placeholder="Colar URL de Imagem/GIF Real ou usar Galeria"
+                                  className="h-9 flex-1 text-xs"
+                                />
+                                <label className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-2.5 text-xs font-bold text-primary hover:bg-primary/25">
+                                  <ImagePlus className="size-3.5" /> Galeria / GIF
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="sr-only"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = "";
+                                      void handleDraftGalleryUpload(idx, f);
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                              <Input
+                                value={draft.videoUrl ?? ""}
+                                onChange={(e) =>
+                                  setUniversalPreview((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          drafts: prev.drafts.map((d, i) =>
+                                            i === idx ? { ...d, videoUrl: e.target.value } : d,
+                                          ),
+                                        }
+                                      : null,
+                                  )
+                                }
+                                placeholder="Link YouTube / Shorts (https://youtube.com/shorts/...)"
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {universalPreview.searchSources.some((s) =>
+                      /^https?:\/\//i.test(s?.uri ?? ""),
+                    ) && (
+                      <div className="text-[0.7rem] text-muted-foreground space-y-1 pt-2 border-t border-border">
+                        <p className="font-bold text-primary">Fontes Reais da Pesquisa Google:</p>
+                        {universalPreview.searchSources
+                          .filter((s) => /^https?:\/\//i.test(s?.uri ?? ""))
+                          .map((s, i) => (
+                            <a
+                              key={i}
+                              href={s.uri}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block truncate text-primary hover:underline"
+                            >
+                              🔗 {s.title || s.uri}
+                            </a>
+                          ))}
+                      </div>
+                    )}
+
+                    <Button
+                      type="button"
+                      className="btn-glow w-full font-bold uppercase tracking-wider py-5"
                       disabled={
                         publishUniversalBatchAction.isPending ||
                         universalPreview.drafts.length === 0
                       }
                       onClick={() => publishUniversalBatchAction.mutate(universalPreview.drafts)}
                     >
-                      <CheckCircle2 className="size-4 mr-1.5" />
+                      <CheckCircle2 className="size-5 mr-2" />
                       {publishUniversalBatchAction.isPending
-                        ? "Publicando na Loja..."
+                        ? "Publicando Tudo na Loja..."
                         : "2. PUBLICAR AGORA NA LOJA"}
                     </Button>
                   </div>
-                </div>
+                )}
+              </div>
 
-                <div className="grid gap-4 md:grid-cols-2">
-                  {universalPreview.drafts.map((draft, idx) => {
-                    const previewItem: StudioItem = {
-                      id: `creator_prev_${idx}`,
-                      ...draft,
-                      innerCustomHex: draft.innerCustomHex ?? null,
-                      borderCustomHex: draft.borderCustomHex ?? null,
-                      imageUrl: sanitizeStudioImageUrl(draft.imageUrl),
-                      videoUrl: sanitizeStudioVideoUrl(draft.videoUrl),
-                      autoAnimations: Array.from(
-                        new Set([
-                          ...deriveAutoAnimations({
-                            kind: draft.kind,
-                            innerColor: draft.innerColor,
-                            borderColor: draft.borderColor,
-                            hasImage: Boolean(sanitizeStudioImageUrl(draft.imageUrl)),
-                            nickTextStyle: draft.nickTextStyle,
-                          }),
-                          ...(draft.autoAnimations ?? []),
-                        ]),
-                      ),
-                      effectConfig: draft.effectConfig ?? null,
-                      paymentUrl: draft.paymentUrl ?? null,
-                      vipProductId: null,
-                      rewardValue: draft.name,
-                      protectedApproved: true,
-                      createdById: me.id,
-                      createdByNick: me.profile.nick,
-                      createdAt: new Date().toISOString(),
-                    };
+              {/* GESTÃO DE PACOTES E ITENS PUBLICADOS (BOTÕES VERMELHOS EXCLUIR) */}
+              <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-5">
+                <h3 className="font-display text-xl font-bold uppercase tracking-wide flex items-center gap-2">
+                  <Trash2 className="size-5 text-destructive" /> Gerenciar Pacotes &amp; Itens das
+                  Lojas
+                </h3>
 
-                    return (
-                      <div
-                        key={`${draft.name}-${idx}`}
-                        className="rounded-xl border border-border bg-card p-4 space-y-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
+                {themePackages.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Pacotes &amp; Lojas Temáticas Ativas ({themePackages.length})
+                    </p>
+                    <div className="grid gap-2 md:grid-cols-2">
+                      {themePackages.map(([themeTitle, items]) => (
+                        <div
+                          key={themeTitle}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3 text-xs"
+                        >
                           <div className="min-w-0">
-                            <p className="truncate font-display text-base font-bold uppercase text-foreground">
-                              {draft.name}
-                            </p>
-                            <p className="text-[0.7rem] text-muted-foreground">
-                              {STUDIO_KIND_LABELS[draft.kind]} ·{" "}
-                              {STUDIO_DESTINATION_LABELS[draft.destination]} ·{" "}
-                              {draft.destination === "limited_shop"
-                                ? `Estoque: ${formatStockDisplay(draft.maxStockExact ?? draft.maxStock)} un.`
-                                : `${formatCompactCoins(draft.priceCoins)} coins`}
+                            <p className="truncate font-bold text-foreground">{themeTitle}</p>
+                            <p className="text-muted-foreground">
+                              {items.length} item(ns) no pacote
                             </p>
                           </div>
                           <Button
-                            type="button"
                             size="sm"
                             variant="destructive"
-                            onClick={() =>
-                              setUniversalPreview((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      drafts: prev.drafts.filter((_, i) => i !== idx),
-                                    }
-                                  : null,
-                              )
-                            }
+                            disabled={deleteThemePackageAction.isPending}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Excluir pacote inteiro "${themeTitle}" (${items.length} itens)?`,
+                                )
+                              ) {
+                                deleteThemePackageAction.mutate(themeTitle);
+                              }
+                            }}
                           >
-                            <Trash2 className="size-3.5 mr-1" /> Excluir
+                            <Trash2 className="size-3.5 mr-1" /> Excluir Pacote Inteiro
                           </Button>
                         </div>
-
-                        {draft.kind === "banner" ? (
-                          <ProfileBanner
-                            bannerId={null}
-                            studioOverride={previewItem}
-                            previewLabel="Prévia Ao Vivo"
-                          />
-                        ) : draft.kind === "frame" ? (
-                          <div className="flex items-center gap-3 rounded-lg border border-border bg-background/60 p-3">
-                            <MemberAvatar
-                              robloxId={me.profile.roblox_id}
-                              frame={null}
-                              studioFrameOverride={previewItem}
-                              className="size-22"
-                            />
-                            <span className="text-xs text-muted-foreground">{draft.subtitle}</span>
-                          </div>
-                        ) : draft.kind === "tag" ? (
-                          <div className="flex items-center gap-2 rounded-lg border border-border bg-background/60 p-3">
-                            <TagBadge tag={null} studioTagOverride={previewItem} />
-                            <span className="inline-flex items-center gap-1 text-xs font-bold">
-                              @rip_zio850 <CreatorVerifiedBadge compact />
-                            </span>
-                          </div>
-                        ) : draft.kind === "nick_effect" ? (
-                          <div className="rounded-lg border border-border bg-background/60 p-3 font-display text-xl font-bold">
-                            <NickDisplay
-                              name="rip_zio850"
-                              studioEffectOverride={previewItem}
-                              showCreatorBadge
-                            />
-                          </div>
-                        ) : draft.kind === "division" ? (
-                          <div className="rounded-lg border border-border bg-background/60 p-3">
-                            <DivisionBadge code={null} studioOverride={previewItem} showFullName />
-                          </div>
-                        ) : (
-                          <div className="rounded-lg border border-border bg-background/60 p-3">
-                            <StudioRankChip rank={draft.name} studioOverride={previewItem} />
-                          </div>
-                        )}
-
-                        <div className="grid gap-2 pt-1">
-                          <div className="flex items-center gap-2">
-                            <Input
-                              value={draft.imageUrl ?? ""}
-                              onChange={(e) =>
-                                setUniversalPreview((prev) =>
-                                  prev
-                                    ? {
-                                        ...prev,
-                                        drafts: prev.drafts.map((d, i) =>
-                                          i === idx ? { ...d, imageUrl: e.target.value } : d,
-                                        ),
-                                      }
-                                    : null,
-                                )
-                              }
-                              placeholder="Colar URL de Imagem/GIF Real ou usar Galeria"
-                              className="h-9 flex-1 text-xs"
-                            />
-                            <label className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-2.5 text-xs font-bold text-primary hover:bg-primary/25">
-                              <ImagePlus className="size-3.5" /> Galeria / GIF
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="sr-only"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  e.target.value = "";
-                                  void handleDraftGalleryUpload(idx, f);
-                                }}
-                              />
-                            </label>
-                          </div>
-                          <Input
-                            value={draft.videoUrl ?? ""}
-                            onChange={(e) =>
-                              setUniversalPreview((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      drafts: prev.drafts.map((d, i) =>
-                                        i === idx ? { ...d, videoUrl: e.target.value } : d,
-                                      ),
-                                    }
-                                  : null,
-                              )
-                            }
-                            placeholder="Link YouTube / Shorts (https://youtube.com/shorts/...)"
-                            className="h-9 text-xs"
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {universalPreview.searchSources.length > 0 && (
-                  <div className="text-[0.7rem] text-muted-foreground space-y-1 pt-2 border-t border-border">
-                    <p className="font-bold text-primary">Fontes Reais da Pesquisa Google:</p>
-                    {universalPreview.searchSources.map((s, i) => (
-                      <a
-                        key={i}
-                        href={s.uri}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block truncate text-primary hover:underline"
-                      >
-                        🔗 {s.title || s.uri}
-                      </a>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 )}
 
-                <Button
-                  type="button"
-                  className="btn-glow w-full font-bold uppercase tracking-wider py-5"
-                  disabled={
-                    publishUniversalBatchAction.isPending || universalPreview.drafts.length === 0
-                  }
-                  onClick={() => publishUniversalBatchAction.mutate(universalPreview.drafts)}
-                >
-                  <CheckCircle2 className="size-5 mr-2" />
-                  {publishUniversalBatchAction.isPending
-                    ? "Publicando Tudo na Loja..."
-                    : "2. PUBLICAR AGORA NA LOJA"}
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {/* GESTÃO DE PACOTES E ITENS PUBLICADOS (BOTÕES VERMELHOS EXCLUIR) */}
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-5">
-            <h3 className="font-display text-xl font-bold uppercase tracking-wide flex items-center gap-2">
-              <Trash2 className="size-5 text-destructive" /> Gerenciar Pacotes &amp; Itens das Lojas
-            </h3>
-
-            {themePackages.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Pacotes &amp; Lojas Temáticas Ativas ({themePackages.length})
-                </p>
-                <div className="grid gap-2 md:grid-cols-2">
-                  {themePackages.map(([themeTitle, items]) => (
-                    <div
-                      key={themeTitle}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-bold text-foreground">{themeTitle}</p>
-                        <p className="text-muted-foreground">{items.length} item(ns) no pacote</p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={deleteThemePackageAction.isPending}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              `Excluir pacote inteiro "${themeTitle}" (${items.length} itens)?`,
-                            )
-                          ) {
-                            deleteThemePackageAction.mutate(themeTitle);
-                          }
-                        }}
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Itens Publicados no Estúdio &amp; Limitados (
+                    {studioItems.length + activeLimitedBuiltins.length})
+                  </p>
+                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                    {studioItems.slice(0, studioItemsLimit).map((st) => (
+                      <div
+                        key={st.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3 text-xs"
                       >
-                        <Trash2 className="size-3.5 mr-1" /> Excluir Pacote Inteiro
-                      </Button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <p className="truncate font-bold text-foreground">{st.name}</p>
+                          <p className="text-muted-foreground">
+                            {STUDIO_KIND_LABELS[st.kind]} ·{" "}
+                            {STUDIO_DESTINATION_LABELS[st.destination]}
+                            {st.destination === "limited_shop"
+                              ? ` · Estoque: ${formatStockDisplay(st.maxStockExact ?? st.maxStock)}`
+                              : ""}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={deleteShopItemAction.isPending}
+                          onClick={() => deleteShopItemAction.mutate(st.id)}
+                        >
+                          <Trash2 className="size-3.5 mr-1" /> Excluir
+                        </Button>
+                      </div>
+                    ))}
+                    <LoadMoreBar
+                      shownCount={Math.min(studioItemsLimit, studioItems.length)}
+                      totalCount={studioItems.length}
+                      step={DEFAULT_LIST_PAGE_SIZE}
+                      onLoadMore={() => setStudioItemsLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+                      itemLabel="itens do estúdio"
+                    />
+                    {activeLimitedBuiltins.map((lim) => (
+                      <div
+                        key={lim.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-background p-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-bold text-foreground">{lim.name}</p>
+                          <p className="text-muted-foreground">
+                            {lim.tierLabel} · Estoque: {lim.maxStock}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={deleteShopItemAction.isPending}
+                          onClick={() => deleteShopItemAction.mutate(lim.id)}
+                        >
+                          <Trash2 className="size-3.5 mr-1" /> Excluir
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
-            )}
-
-            <div className="space-y-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Itens Publicados no Estúdio &amp; Limitados (
-                {studioItems.length + activeLimitedBuiltins.length})
-              </p>
-              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                {studioItems.slice(0, studioItemsLimit).map((st) => (
-                  <div
-                    key={st.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-bold text-foreground">{st.name}</p>
-                      <p className="text-muted-foreground">
-                        {STUDIO_KIND_LABELS[st.kind]} · {STUDIO_DESTINATION_LABELS[st.destination]}
-                        {st.destination === "limited_shop"
-                          ? ` · Estoque: ${formatStockDisplay(st.maxStockExact ?? st.maxStock)}`
-                          : ""}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={deleteShopItemAction.isPending}
-                      onClick={() => deleteShopItemAction.mutate(st.id)}
-                    >
-                      <Trash2 className="size-3.5 mr-1" /> Excluir
-                    </Button>
-                  </div>
-                ))}
-                <LoadMoreBar
-                  shownCount={Math.min(studioItemsLimit, studioItems.length)}
-                  totalCount={studioItems.length}
-                  step={DEFAULT_LIST_PAGE_SIZE}
-                  onLoadMore={() => setStudioItemsLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
-                  itemLabel="itens do estúdio"
-                />
-                {activeLimitedBuiltins.map((lim) => (
-                  <div
-                    key={lim.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-background p-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-bold text-foreground">{lim.name}</p>
-                      <p className="text-muted-foreground">
-                        {lim.tierLabel} · Estoque: {lim.maxStock}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={deleteShopItemAction.isPending}
-                      onClick={() => deleteShopItemAction.mutate(lim.id)}
-                    >
-                      <Trash2 className="size-3.5 mr-1" /> Excluir
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+            </>
+          ) : null}
         </TabsContent>
 
         {/* TAB 5: SLOTS GLOBAIS */}
         <TabsContent value="slots" className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Inspector */}
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
-              <h3 className="font-display text-lg font-bold flex items-center gap-2">
-                <Search className="size-5 text-primary" /> Inspecionar Slots de Militar (1..10)
-              </h3>
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Buscar Militar por Nick
-                </label>
-                <Input
-                  placeholder="Ex: SdOliveira"
-                  value={slotInspectNick}
-                  onChange={(e) => setSlotInspectNick(e.target.value)}
-                />
-              </div>
-              {debouncedSlotInspectNick.trim() && (
-                <div className="space-y-2 pt-2">
-                  {profiles
-                    .filter((p: Record<string, unknown>) =>
-                      String(p["nick"] ?? "")
-                        .toLowerCase()
-                        .includes(debouncedSlotInspectNick.trim().toLowerCase()),
-                    )
-                    .slice(0, 3)
-                    .map((p: Record<string, unknown>) => {
-                      const extra = (p["extra_data"] as Record<string, unknown> | null) ?? {};
-                      const maxSlots = Number(extra["max_slots"] ?? 1);
-                      const activeSlot = Number(extra["active_slot"] ?? 1);
-                      return (
-                        <div
-                          key={String(p["id"])}
-                          className="rounded-xl border border-border bg-background p-3 text-xs space-y-1"
-                        >
-                          <p className="font-bold text-foreground">
-                            @{String(p["nick"] ?? "")}{" "}
-                            <span className="text-muted-foreground">
-                              ({String(p["rank"] ?? "")})
-                            </span>
-                          </p>
-                          <p className="text-muted-foreground">
-                            Max Slots: {maxSlots} · Slot Ativo: {activeSlot}
-                          </p>
-                        </div>
-                      );
-                    })}
-                </div>
-              )}
-            </div>
-
-            {/* Mass Application */}
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
-              <h3 className="font-display text-lg font-bold flex items-center gap-2">
-                <Layers className="size-5 text-primary" /> Aplicação em Massa de Slots (1 Click)
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Atualize o banner, moldura ou tag de todos os militares de uma divisão ou patente
-                instantaneamente.
-              </p>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-muted-foreground">Filtro</label>
-                  <select
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold"
-                    value={massFilterType}
-                    onChange={(e) =>
-                      setMassFilterType(e.target.value as "all" | "division" | "rank")
-                    }
-                  >
-                    <option value="all">Todos os Militares</option>
-                    <option value="division">Por Divisão (Ex: FE)</option>
-                    <option value="rank">Por Patente</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-muted-foreground">Valor do Filtro</label>
+          {activeTab === "slots" ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Inspector */}
+              <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+                <h3 className="font-display text-lg font-bold flex items-center gap-2">
+                  <Search className="size-5 text-primary" /> Inspecionar Slots de Militar (1..10)
+                </h3>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Buscar Militar por Nick
+                  </label>
                   <Input
-                    placeholder="Ex: FE"
-                    value={massFilterValue}
-                    onChange={(e) => setMassFilterValue(e.target.value)}
+                    placeholder="Ex: SdOliveira"
+                    value={slotInspectNick}
+                    onChange={(e) => setSlotInspectNick(e.target.value)}
                   />
                 </div>
+                {debouncedSlotInspectNick.trim() && (
+                  <div className="space-y-2 pt-2">
+                    {profiles
+                      .filter((p: Record<string, unknown>) =>
+                        String(p["nick"] ?? "")
+                          .toLowerCase()
+                          .includes(debouncedSlotInspectNick.trim().toLowerCase()),
+                      )
+                      .slice(0, 3)
+                      .map((p: Record<string, unknown>) => {
+                        const extra = (p["extra_data"] as Record<string, unknown> | null) ?? {};
+                        const maxSlots = Number(extra["max_slots"] ?? 1);
+                        const activeSlot = Number(extra["active_slot"] ?? 1);
+                        return (
+                          <div
+                            key={String(p["id"])}
+                            className="rounded-xl border border-border bg-background p-3 text-xs space-y-1"
+                          >
+                            <p className="font-bold text-foreground">
+                              @{String(p["nick"] ?? "")}{" "}
+                              <span className="text-muted-foreground">
+                                ({String(p["rank"] ?? "")})
+                              </span>
+                            </p>
+                            <p className="text-muted-foreground">
+                              Max Slots: {maxSlots} · Slot Ativo: {activeSlot}
+                            </p>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground">
-                  Número do Slot (1 a 10)
-                </label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={massSlotNum}
-                  onChange={(e) => setMassSlotNum(Number(e.target.value) || 1)}
-                />
-              </div>
+              {/* Mass Application */}
+              <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
+                <h3 className="font-display text-lg font-bold flex items-center gap-2">
+                  <Layers className="size-5 text-primary" /> Aplicação em Massa de Slots (1 Click)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Atualize o banner, moldura ou tag de todos os militares de uma divisão ou patente
+                  instantaneamente.
+                </p>
 
-              <Button
-                className="w-full font-bold"
-                disabled={massUpdateSlotsAction.isPending}
-                onClick={() => massUpdateSlotsAction.mutate(undefined)}
-              >
-                {massUpdateSlotsAction.isPending ? "Aplicando..." : "Aplicar em Massa Agora"}
-              </Button>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-muted-foreground">Filtro</label>
+                    <select
+                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold"
+                      value={massFilterType}
+                      onChange={(e) =>
+                        setMassFilterType(e.target.value as "all" | "division" | "rank")
+                      }
+                    >
+                      <option value="all">Todos os Militares</option>
+                      <option value="division">Por Divisão (Ex: FE)</option>
+                      <option value="rank">Por Patente</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-muted-foreground">
+                      Valor do Filtro
+                    </label>
+                    <Input
+                      placeholder="Ex: FE"
+                      value={massFilterValue}
+                      onChange={(e) => setMassFilterValue(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-muted-foreground">
+                    Número do Slot (1 a 10)
+                  </label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={massSlotNum}
+                    onChange={(e) => setMassSlotNum(Number(e.target.value) || 1)}
+                  />
+                </div>
+
+                <Button
+                  className="w-full font-bold"
+                  disabled={massUpdateSlotsAction.isPending}
+                  onClick={() => massUpdateSlotsAction.mutate(undefined)}
+                >
+                  {massUpdateSlotsAction.isPending ? "Aplicando..." : "Aplicar em Massa Agora"}
+                </Button>
+              </div>
             </div>
-          </div>
+          ) : null}
         </TabsContent>
 
         {/* TAB 6: ADMIN COMPLETO */}
         <TabsContent value="admin" className="space-y-6">
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
-            <h2 className="font-display text-2xl font-bold flex items-center gap-2">
-              <ShieldAlert className="size-5 text-primary" /> Painel Administrativo Geral (Espelho)
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Acesse todas as ferramentas de moderação, aprovação Pix e gerenciamento de eventos do
-              EB Perfil diretamente por aqui.
-            </p>
-            <Button className="font-bold" onClick={() => (window.location.href = "/admin")}>
-              Abrir Painel Admin Completo
-            </Button>
-          </div>
+          {activeTab === "admin" ? (
+            <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+              <h2 className="font-display text-2xl font-bold flex items-center gap-2">
+                <ShieldAlert className="size-5 text-primary" /> Painel Administrativo Geral
+                (Espelho)
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Acesse todas as ferramentas de moderação, aprovação Pix e gerenciamento de eventos
+                do EB Perfil diretamente por aqui.
+              </p>
+              <Button className="font-bold" onClick={() => (window.location.href = "/admin")}>
+                Abrir Painel Admin Completo
+              </Button>
+            </div>
+          ) : null}
         </TabsContent>
 
         {/* TAB 7: CONFIGURAÇÕES SUPREMAS */}
         <TabsContent value="configs" className="space-y-6">
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-5">
-            <h2 className="font-display text-2xl font-bold flex items-center gap-2">
-              <Globe className="size-6 text-primary" /> Configurações Globais &amp; Modo Manutenção
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Ative o modo manutenção para bloquear novos acessos (mantendo apenas o Creator imune)
-              ou execute o piloto automático.
-            </p>
-
-            <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
-              <div>
-                <p className="font-bold text-sm">Modo Manutenção Global</p>
+          {activeTab === "configs" ? (
+            <>
+              <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
+                <h2 className="font-display text-2xl font-bold flex items-center gap-2">
+                  <Globe className="size-6 text-primary" /> Configurações Globais &amp; Modo
+                  Manutenção
+                </h2>
                 <p className="text-xs text-muted-foreground">
-                  Bloqueia o acesso de jogadores comuns com aviso personalizado.
+                  Ative o modo manutenção para bloquear novos acessos (mantendo apenas o Creator
+                  imune) ou execute o piloto automático.
                 </p>
-              </div>
-              <Button
-                variant={globalCfg?.maintenanceMode ? "destructive" : "outline"}
-                className="font-bold"
-                onClick={() => {
-                  saveGlobalConfigAction.mutate({
-                    ...globalCfg,
-                    maintenanceMode: !globalCfg?.maintenanceMode,
-                  });
-                }}
-              >
-                {globalCfg?.maintenanceMode ? "Desativar Manutenção" : "Ativar Manutenção"}
-              </Button>
-            </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
-              <div>
-                <p className="font-bold text-sm">Piloto Automático de Economia</p>
-                <p className="text-xs text-muted-foreground">
-                  Rebalanceia cotas, lojas e eventos periodicamente.
-                </p>
-              </div>
-              <Button
-                className="btn-glow font-bold"
-                disabled={runAutopilotAction.isPending}
-                onClick={() => runAutopilotAction.mutate(undefined)}
-              >
-                <RefreshCw className="size-4 mr-1.5" /> Executar Ciclo Agora
-              </Button>
-            </div>
+                <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
+                  <div>
+                    <p className="font-bold text-sm">Modo Manutenção Global</p>
+                    <p className="text-xs text-muted-foreground">
+                      Bloqueia o acesso de jogadores comuns com aviso personalizado.
+                    </p>
+                  </div>
+                  <Button
+                    variant={globalCfg?.maintenanceMode ? "destructive" : "outline"}
+                    className="font-bold"
+                    onClick={() => {
+                      saveGlobalConfigAction.mutate({
+                        ...globalCfg,
+                        maintenanceMode: !globalCfg?.maintenanceMode,
+                      });
+                    }}
+                  >
+                    {globalCfg?.maintenanceMode ? "Desativar Manutenção" : "Ativar Manutenção"}
+                  </Button>
+                </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
-              <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-2 font-bold text-sm text-emerald-300">
-                  <Users className="size-4" /> 200 Contas Online 24/7 (Simulação Realista)
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  200 militares ativos 24/7 com skins únicas, patentes 3º Sargento–Marechal (máx. 2
-                  Marechais), divisões básicas/médias, rotina diária e auto-reparo individual.
-                </p>
-              </div>
-              <Button
-                variant={globalCfg?.simulatedOnlineEnabled !== false ? "default" : "outline"}
-                className="font-bold"
-                disabled={saveGlobalConfigAction.isPending}
-                onClick={() => {
-                  saveGlobalConfigAction.mutate({
-                    ...globalCfg,
-                    simulatedOnlineEnabled: globalCfg?.simulatedOnlineEnabled === false,
-                  });
-                }}
-              >
-                {globalCfg?.simulatedOnlineEnabled !== false
-                  ? "🟢 Ativo (Desativar 200 Contas)"
-                  : "⚪ Desativado (Ativar 200 Contas)"}
-              </Button>
-            </div>
-          </div>
+                <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
+                  <div>
+                    <p className="font-bold text-sm">Piloto Automático de Economia</p>
+                    <p className="text-xs text-muted-foreground">
+                      Rebalanceia cotas, lojas e eventos periodicamente.
+                    </p>
+                  </div>
+                  <Button
+                    className="btn-glow font-bold"
+                    disabled={runAutopilotAction.isPending}
+                    onClick={() => runAutopilotAction.mutate(undefined)}
+                  >
+                    <RefreshCw className="size-4 mr-1.5" /> Executar Ciclo Agora
+                  </Button>
+                </div>
 
-          {/* Detecção Automática de Eventos do Mapa Roblox */}
-          <div className="rounded-2xl border border-primary/50 bg-card p-6 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
-                  <Gamepad2 className="size-5 text-primary" /> Evento Automático do Mapa Roblox
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Jogo vinculado: <strong className="text-foreground">{MAP_EXPERIENCE_NAME}</strong>{" "}
-                  · Universe ID <strong className="text-primary">{MAP_UNIVERSE_ID}</strong>
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-2 font-bold text-sm text-emerald-300">
+                      <Users className="size-4" /> 200 Contas Online 24/7 (Simulação Realista)
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      200 militares ativos 24/7 com skins únicas, patentes 3º Sargento–Marechal
+                      (máx. 2 Marechais), divisões básicas/médias, rotina diária e auto-reparo
+                      individual.
+                    </p>
+                  </div>
+                  <Button
+                    variant={globalCfg?.simulatedOnlineEnabled !== false ? "default" : "outline"}
+                    className="font-bold"
+                    disabled={saveGlobalConfigAction.isPending}
+                    onClick={() => {
+                      saveGlobalConfigAction.mutate({
+                        ...globalCfg,
+                        simulatedOnlineEnabled: globalCfg?.simulatedOnlineEnabled === false,
+                      });
+                    }}
+                  >
+                    {globalCfg?.simulatedOnlineEnabled !== false
+                      ? "🟢 Ativo (Desativar 200 Contas)"
+                      : "⚪ Desativado (Ativar 200 Contas)"}
+                  </Button>
+                </div>
               </div>
-              <Button
-                className="btn-glow font-bold"
-                disabled={syncMapEventNowAction.isPending}
-                onClick={() => syncMapEventNowAction.mutate(undefined)}
-              >
-                <RefreshCw
-                  className={`size-4 mr-1.5 ${syncMapEventNowAction.isPending ? "animate-spin" : ""}`}
-                />
-                Sincronizar Evento do Mapa Agora
-              </Button>
-            </div>
 
-            <div className="rounded-xl border border-border bg-background/80 p-4 text-xs space-y-1">
-              <p className="font-bold text-sm text-foreground">
-                {MAP_EVENT_THEMES[mapEvent.themeKey].badgeEmoji} {mapEvent.eventTitle}
-              </p>
-              <p className="text-muted-foreground">{mapEvent.eventSubtitle}</p>
-              <p className="text-[11px] text-primary">
-                Tema ativo na aba Updates: {MAP_EVENT_THEMES[mapEvent.themeKey].label} · Fonte:{" "}
-                {mapEvent.source}
-              </p>
-            </div>
+              {/* Detecção Automática de Eventos do Mapa Roblox */}
+              <div className="rounded-2xl border border-primary/50 bg-card p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
+                      <Gamepad2 className="size-5 text-primary" /> Evento Automático do Mapa Roblox
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Jogo vinculado:{" "}
+                      <strong className="text-foreground">{MAP_EXPERIENCE_NAME}</strong> · Universe
+                      ID <strong className="text-primary">{MAP_UNIVERSE_ID}</strong>
+                    </p>
+                  </div>
+                  <Button
+                    className="btn-glow font-bold"
+                    disabled={syncMapEventNowAction.isPending}
+                    onClick={() => syncMapEventNowAction.mutate(undefined)}
+                  >
+                    <RefreshCw
+                      className={`size-4 mr-1.5 ${syncMapEventNowAction.isPending ? "animate-spin" : ""}`}
+                    />
+                    Sincronizar Evento do Mapa Agora
+                  </Button>
+                </div>
 
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] items-end">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Forçar Tema de Evento Manualmente
-                </label>
-                <select
-                  className="h-10 w-full rounded-lg border border-border bg-background px-3 text-xs font-bold"
-                  value={manualEventTheme}
-                  onChange={(e) => setManualEventTheme(e.target.value as MapEventThemeKey)}
-                >
-                  {(Object.keys(MAP_EVENT_THEMES) as MapEventThemeKey[]).map((k) => (
-                    <option key={k} value={k}>
-                      {MAP_EVENT_THEMES[k].badgeEmoji} {MAP_EVENT_THEMES[k].label} —{" "}
-                      {MAP_EVENT_THEMES[k].eventTitle}
-                    </option>
-                  ))}
-                </select>
+                <div className="rounded-xl border border-border bg-background/80 p-4 text-xs space-y-1">
+                  <p className="font-bold text-sm text-foreground">
+                    {MAP_EVENT_THEMES[mapEvent.themeKey].badgeEmoji} {mapEvent.eventTitle}
+                  </p>
+                  <p className="text-muted-foreground">{mapEvent.eventSubtitle}</p>
+                  <p className="text-[11px] text-primary">
+                    Tema ativo na aba Updates: {MAP_EVENT_THEMES[mapEvent.themeKey].label} · Fonte:{" "}
+                    {mapEvent.source}
+                  </p>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] items-end">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Forçar Tema de Evento Manualmente
+                    </label>
+                    <select
+                      className="h-10 w-full rounded-lg border border-border bg-background px-3 text-xs font-bold"
+                      value={manualEventTheme}
+                      onChange={(e) => setManualEventTheme(e.target.value as MapEventThemeKey)}
+                    >
+                      {(Object.keys(MAP_EVENT_THEMES) as MapEventThemeKey[]).map((k) => (
+                        <option key={k} value={k}>
+                          {MAP_EVENT_THEMES[k].badgeEmoji} {MAP_EVENT_THEMES[k].label} —{" "}
+                          {MAP_EVENT_THEMES[k].eventTitle}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    className="font-bold"
+                    disabled={applyManualEventThemeAction.isPending}
+                    onClick={() => applyManualEventThemeAction.mutate(manualEventTheme)}
+                  >
+                    Aplicar Tema na Aba Updates
+                  </Button>
+                </div>
               </div>
-              <Button
-                variant="secondary"
-                className="font-bold"
-                disabled={applyManualEventThemeAction.isPending}
-                onClick={() => applyManualEventThemeAction.mutate(manualEventTheme)}
-              >
-                Aplicar Tema na Aba Updates
-              </Button>
-            </div>
-          </div>
+            </>
+          ) : null}
         </TabsContent>
 
         <TabsContent value="mecanico" className="space-y-6">
-          <MechanicPanelSection />
+          {activeTab === "mecanico" ? (
+            <Suspense fallback={<TabSkeleton />}>
+              <LazyMechanicPanelSection />
+            </Suspense>
+          ) : null}
         </TabsContent>
       </Tabs>
 

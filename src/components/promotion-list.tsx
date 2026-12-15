@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { ArrowRight, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -20,6 +20,66 @@ import {
 
 // Ações entregues pela Loja VIP ou pela Roleta não têm foto de prova.
 const STORE_PROOF = "loja";
+
+const PromotionItemCard = memo(function PromotionItemCard({
+  p,
+  isLoading,
+  onOpenProof,
+}: {
+  p: Promotion;
+  isLoading: boolean;
+  onOpenProof: (p: Promotion) => void;
+}) {
+  return (
+    <li className="rounded-xl border border-border bg-card p-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
+        <p className="flex items-center gap-1.5 truncate font-display text-xl font-bold tracking-wide">
+          <span className="truncate">{p.player_nick}</span>
+          {isCreatorIdentity(null, p.player_nick) ? <CreatorVerifiedBadge compact /> : null}
+        </p>
+        <time className="shrink-0 text-xs text-muted-foreground" dateTime={p.created_at}>
+          {formatDate(p.created_at)}
+        </time>
+      </div>
+      {p.kind === "division" ? (
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
+          <span className="text-muted-foreground">Divisão:</span>
+          {p.player_id ? (
+            <>
+              <DivisionBadge code={p.old_division} />
+              <ArrowRight className="size-3.5 text-muted-foreground" />
+            </>
+          ) : null}
+          <DivisionBadge code={p.new_division} />
+        </p>
+      ) : (
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
+          {p.old_rank ? (
+            <>
+              <span className="text-muted-foreground">{p.old_rank}</span>
+              <ArrowRight className="size-3.5 text-muted-foreground" />
+            </>
+          ) : null}
+          <span className="font-semibold text-primary">{p.new_rank}</span>
+        </p>
+      )}
+      <p className="mt-2 text-sm text-muted-foreground">{p.reason}</p>
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+        <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+          <span className="truncate">Registrado por {p.instructor?.nick ?? "instrutor"}</span>
+          {isCreatorIdentity(null, p.instructor?.nick) ? <CreatorVerifiedBadge compact /> : null}
+        </p>
+        {p.proof_path === STORE_PROOF ? (
+          <span className="shrink-0 text-xs font-semibold text-primary">Loja</span>
+        ) : (
+          <Button variant="outline" size="sm" disabled={isLoading} onClick={() => onOpenProof(p)}>
+            <ImageIcon /> Ver prova
+          </Button>
+        )}
+      </div>
+    </li>
+  );
+});
 
 export function PromotionList({ promotions }: { promotions: Promotion[] }) {
   const [proof, setProof] = useState<{ url: string; nick: string } | null>(null);
@@ -44,60 +104,12 @@ export function PromotionList({ promotions }: { promotions: Promotion[] }) {
     <>
       <ul className="space-y-3">
         {shownPromotions.map((p) => (
-          <li key={p.id} className="rounded-xl border border-border bg-card p-4">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
-              <p className="flex items-center gap-1.5 truncate font-display text-xl font-bold tracking-wide">
-                <span className="truncate">{p.player_nick}</span>
-                {isCreatorIdentity(null, p.player_nick) ? <CreatorVerifiedBadge compact /> : null}
-              </p>
-              <time className="shrink-0 text-xs text-muted-foreground" dateTime={p.created_at}>
-                {formatDate(p.created_at)}
-              </time>
-            </div>
-            {p.kind === "division" ? (
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
-                <span className="text-muted-foreground">Divisão:</span>
-                {p.player_id ? (
-                  <>
-                    <DivisionBadge code={p.old_division} />
-                    <ArrowRight className="size-3.5 text-muted-foreground" />
-                  </>
-                ) : null}
-                <DivisionBadge code={p.new_division} />
-              </p>
-            ) : (
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
-                {p.old_rank ? (
-                  <>
-                    <span className="text-muted-foreground">{p.old_rank}</span>
-                    <ArrowRight className="size-3.5 text-muted-foreground" />
-                  </>
-                ) : null}
-                <span className="font-semibold text-primary">{p.new_rank}</span>
-              </p>
-            )}
-            <p className="mt-2 text-sm text-muted-foreground">{p.reason}</p>
-            <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-              <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-                <span className="truncate">Registrado por {p.instructor?.nick ?? "instrutor"}</span>
-                {isCreatorIdentity(null, p.instructor?.nick) ? (
-                  <CreatorVerifiedBadge compact />
-                ) : null}
-              </p>
-              {p.proof_path === STORE_PROOF ? (
-                <span className="shrink-0 text-xs font-semibold text-primary">Loja</span>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={loadingId === p.id}
-                  onClick={() => void openProof(p)}
-                >
-                  <ImageIcon /> Ver prova
-                </Button>
-              )}
-            </div>
-          </li>
+          <PromotionItemCard
+            key={p.id}
+            p={p}
+            isLoading={loadingId === p.id}
+            onOpenProof={(item) => void openProof(item)}
+          />
         ))}
       </ul>
       <LoadMoreBar

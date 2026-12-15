@@ -446,7 +446,7 @@ export function StudioAiEffectsChat({
   });
 
   return (
-    <div className="space-y-3 rounded-xl border border-cyan-500/40 bg-gradient-to-br from-cyan-500/8 via-card to-purple-500/8 p-3.5 shadow-md">
+    <div className="space-y-3 rounded-xl border border-cyan-500/40 bg-gradient-to-br from-cyan-500/8 via-card to-purple-500/8 p-3.5">
       {/* Cabeçalho com Abas Principais */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
         <div className="flex items-center gap-2">

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, type FormEvent } from "react";
+import { Suspense, lazy, useState, type FormEvent } from "react";
 import {
   Award,
   Bot,
@@ -19,7 +19,12 @@ import {
   Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
-import { MechanicPanelSection } from "@/components/mechanic-panel-section";
+
+const LazyMechanicPanelSection = lazy(() =>
+  import("@/components/mechanic-panel-section").then((m) => ({
+    default: m.MechanicPanelSection,
+  })),
+);
 
 import { supabase } from "@/integrations/supabase/client";
 import { askAdminAi } from "@/lib/ai.functions";
@@ -53,7 +58,7 @@ import {
 import { PageHeader } from "@/components/brand";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { LoadMoreBar } from "@/components/load-more-bar";
-import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { EmptyState, RouteError, RouteNotFound, TabSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -98,6 +103,7 @@ const SELECT_CLASS =
 
 function AdminPage() {
   const { data: me } = useSuspenseQuery(meQuery);
+  const [activeTab, setActiveTab] = useState("cofre");
   const { data, isPending, isError } = useQuery({ ...adminQuery, enabled: me.isAdmin });
   const { data: studioData } = useQuery({ ...studioQuery, enabled: me.isCreator });
   const autoSnap = useAutonomousSnapshot();
@@ -138,17 +144,17 @@ function AdminPage() {
           </Button>
         </div>
       ) : null}
-      {isPending ? (
-        <p className="text-sm text-muted-foreground">Carregando…</p>
-      ) : isError ? (
+      {isPending && !data ? (
+        <TabSkeleton />
+      ) : isError || !data ? (
         <EmptyState>Não foi possível carregar. Verifique sua conexão e tente de novo.</EmptyState>
       ) : (
-        <Tabs defaultValue="cofre">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="flex w-full justify-start overflow-x-auto [scrollbar-width:none]">
             <TabsTrigger value="cofre" className="gap-1.5">
               🏦 Cofre
               {data.orders.length > 0 ? (
-                <span className="icon-pulse inline-flex size-4 items-center justify-center rounded-full bg-primary text-[0.65rem] font-bold text-primary-foreground">
+                <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-[0.65rem] font-bold text-primary-foreground">
                   {data.orders.length}
                 </span>
               ) : null}
@@ -157,7 +163,7 @@ function AdminPage() {
             <TabsTrigger value="suporte" className="gap-1.5">
               🎫 Suporte
               {data.tickets.filter((t) => t.status !== "resolvido").length > 0 ? (
-                <span className="icon-pulse inline-flex size-4 items-center justify-center rounded-full bg-primary text-[0.65rem] font-bold text-primary-foreground">
+                <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-[0.65rem] font-bold text-primary-foreground">
                   {data.tickets.filter((t) => t.status !== "resolvido").length}
                 </span>
               ) : null}
@@ -168,7 +174,7 @@ function AdminPage() {
             <TabsTrigger value="equipe_eb" className="gap-1.5">
               ⚡ Equipe EB
               {autoSnap.pendingProposalsCount > 0 ? (
-                <span className="icon-pulse inline-flex size-4 items-center justify-center rounded-full bg-amber-500 text-[0.65rem] font-bold text-black">
+                <span className="inline-flex size-4 items-center justify-center rounded-full bg-amber-500 text-[0.65rem] font-bold text-black">
                   {autoSnap.pendingProposalsCount}
                 </span>
               ) : null}
@@ -181,44 +187,52 @@ function AdminPage() {
           </TabsList>
 
           <TabsContent value="cofre" className="mt-4 space-y-4">
-            <Bank data={data} />
+            {activeTab === "cofre" ? <Bank data={data} /> : null}
           </TabsContent>
 
           <TabsContent value="eventos" className="mt-4 space-y-4">
-            <EventShopManager me={me} data={data} />
+            {activeTab === "eventos" ? <EventShopManager me={me} data={data} /> : null}
           </TabsContent>
 
           <TabsContent value="suporte" className="mt-4 space-y-4">
-            <SupportQueue data={data} />
+            {activeTab === "suporte" ? <SupportQueue data={data} /> : null}
           </TabsContent>
 
           <TabsContent value="membros" className="mt-4">
-            <Members me={me} data={data} />
+            {activeTab === "membros" ? <Members me={me} data={data} /> : null}
           </TabsContent>
 
           <TabsContent value="assinantes" className="mt-4 space-y-4">
-            <SubscribersPanel me={me} data={data} />
+            {activeTab === "assinantes" ? <SubscribersPanel me={me} data={data} /> : null}
           </TabsContent>
 
           <TabsContent value="auditoria" className="mt-4">
-            <AuditLogViewer data={data} />
+            {activeTab === "auditoria" ? <AuditLogViewer data={data} /> : null}
           </TabsContent>
 
           <TabsContent value="equipe_eb" className="mt-4 space-y-4">
-            <TeamOperationsPanel me={me} data={data} />
+            {activeTab === "equipe_eb" ? <TeamOperationsPanel me={me} data={data} /> : null}
           </TabsContent>
 
           <TabsContent value="ia_admin" className="mt-4">
-            <AdminAiPanel me={me} />
+            {activeTab === "ia_admin" ? <AdminAiPanel me={me} /> : null}
           </TabsContent>
 
           <TabsContent value="config" className="mt-4 space-y-4">
-            <Discounts data={data} />
-            <Codes me={me} data={data} />
+            {activeTab === "config" ? (
+              <>
+                <Discounts data={data} />
+                <Codes me={me} data={data} />
+              </>
+            ) : null}
           </TabsContent>
 
           <TabsContent value="mecanico" className="mt-4 space-y-4">
-            <MechanicPanelSection />
+            {activeTab === "mecanico" ? (
+              <Suspense fallback={<TabSkeleton />}>
+                <LazyMechanicPanelSection />
+              </Suspense>
+            ) : null}
           </TabsContent>
         </Tabs>
       )}

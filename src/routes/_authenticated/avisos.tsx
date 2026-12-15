@@ -1,7 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  Suspense,
+  lazy,
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import {
   ArrowRight,
   Award,
@@ -51,9 +61,12 @@ import {
   DEFAULT_NETWORK_TIMEOUT_MS,
   withAbortTimeout,
 } from "@/lib/performance";
-import { ConfettiBurst } from "@/components/confetti";
 import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
 import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+
+const LazyConfettiBurst = lazy(() =>
+  import("@/components/confetti").then((m) => ({ default: m.ConfettiBurst })),
+);
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -211,13 +224,30 @@ function UpdatesPage() {
     sentChatToday,
   });
 
+  const handleClaimMission = useCallback(
+    (missionId: string) => {
+      claimEventMission.mutate(missionId);
+    },
+    [claimEventMission],
+  );
+  const handleRemoveAviso = useCallback(
+    (id: string) => {
+      remove.mutate(id);
+    },
+    [remove],
+  );
+
   // Updates ficam 100% separados da aba Treinos & TAF.
   const updates = avisos.filter((a) => a.categoria === "updates");
   const shownUpdates = updates.slice(0, visibleUpdatesCount);
 
   return (
     <>
-      <ConfettiBurst active={burst} />
+      {burst ? (
+        <Suspense fallback={null}>
+          <LazyConfettiBurst active={burst} />
+        </Suspense>
+      ) : null}
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
         <PageHeader
@@ -313,54 +343,12 @@ function UpdatesPage() {
 
           <div className="grid gap-2.5 sm:grid-cols-2">
             {eventMissions.map((m) => (
-              <div
+              <EventMissionCard
                 key={m.id}
-                className="flex flex-col justify-between gap-2.5 rounded-xl border border-white/15 bg-background/95 p-3.5"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-display text-base font-bold leading-tight">{m.title}</p>
-                    {m.claimed ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                        <CheckCircle2 className="size-3" /> Resgatado
-                      </span>
-                    ) : m.completed ? (
-                      <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                        Pronto!
-                      </span>
-                    ) : (
-                      <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                        Pendente
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">{m.description}</p>
-                  <p className="inline-flex items-center gap-1 text-xs font-bold text-primary">
-                    <Award className="size-3.5 shrink-0" /> {m.rewardLabel}
-                  </p>
-                </div>
-
-                {m.claimed ? (
-                  <Button asChild size="sm" variant="outline" className="w-full text-xs">
-                    <Link to="/inventario">Ver Item no Inventário</Link>
-                  </Button>
-                ) : m.completed ? (
-                  <Button
-                    size="sm"
-                    className="btn-glow w-full font-bold"
-                    disabled={claimEventMission.isPending}
-                    onClick={() => claimEventMission.mutate(m.id)}
-                  >
-                    <Gift className="size-3.5" /> Resgatar Moedas + Item
-                  </Button>
-                ) : (
-                  <Button asChild size="sm" variant="secondary" className="w-full font-semibold">
-                    <Link to={m.actionTo}>
-                      Cumprir Objetivo <ArrowRight className="size-3.5" />
-                    </Link>
-                  </Button>
-                )}
-              </div>
+                mission={m}
+                claimPending={claimEventMission.isPending}
+                onClaim={handleClaimMission}
+              />
             ))}
           </div>
         </div>
@@ -388,51 +376,15 @@ function UpdatesPage() {
       ) : (
         <>
           <ul className="mt-4 space-y-3">
-            {shownUpdates.map((a) => {
-              const photo = avisoPhoto(a.dados);
-              return (
-                <li key={a.id} className="rounded-xl border border-border bg-card p-4">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                    <h2 className="font-display text-xl font-bold leading-tight tracking-wide break-words">
-                      {a.titulo}
-                    </h2>
-                    {canPost ? (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="-mt-1 -mr-2"
-                        aria-label={`Excluir o update ${a.titulo}`}
-                        disabled={remove.isPending}
-                        onClick={() => {
-                          if (window.confirm(`Excluir o update "${a.titulo}"?`))
-                            remove.mutate(a.id);
-                        }}
-                      >
-                        <Trash2 />
-                      </Button>
-                    ) : null}
-                  </div>
-                  {photo ? (
-                    <img
-                      src={photo}
-                      alt={`Imagem do update ${a.titulo}`}
-                      loading="lazy"
-                      decoding="async"
-                      className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
-                    />
-                  ) : null}
-                  <p className="mt-2.5 text-sm whitespace-pre-wrap break-words">{a.mensagem}</p>
-                  <p className="mt-3 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                    <span>
-                      {formatDateTime(a.criado_em)} · por @{a.autor_nick}
-                    </span>
-                    {isCreatorIdentity(null, a.autor_nick) ? (
-                      <CreatorVerifiedBadge compact />
-                    ) : null}
-                  </p>
-                </li>
-              );
-            })}
+            {shownUpdates.map((a) => (
+              <UpdateNoticeCard
+                key={a.id}
+                aviso={a}
+                canPost={canPost}
+                removePending={remove.isPending}
+                onRemove={handleRemoveAviso}
+              />
+            ))}
           </ul>
           <LoadMoreBar
             shownCount={shownUpdates.length}
@@ -445,6 +397,132 @@ function UpdatesPage() {
     </>
   );
 }
+
+const EventMissionCard = memo(function EventMissionCard({
+  mission: m,
+  claimPending,
+  onClaim,
+}: {
+  mission: {
+    id: string;
+    title: string;
+    description: string;
+    rewardLabel: string;
+    claimed: boolean;
+    completed: boolean;
+    actionTo: string;
+  };
+  claimPending: boolean;
+  onClaim: (id: string) => void;
+}) {
+  return (
+    <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-white/15 bg-background/95 p-3.5">
+      <div className="space-y-1">
+        <div className="flex items-start justify-between gap-2">
+          <p className="font-display text-base font-bold leading-tight">{m.title}</p>
+          {m.claimed ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+              <CheckCircle2 className="size-3" /> Resgatado
+            </span>
+          ) : m.completed ? (
+            <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+              Pronto!
+            </span>
+          ) : (
+            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+              Pendente
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">{m.description}</p>
+        <p className="inline-flex items-center gap-1 text-xs font-bold text-primary">
+          <Award className="size-3.5 shrink-0" /> {m.rewardLabel}
+        </p>
+      </div>
+
+      {m.claimed ? (
+        <Button asChild size="sm" variant="outline" className="w-full text-xs">
+          <Link to="/inventario">Ver Item no Inventário</Link>
+        </Button>
+      ) : m.completed ? (
+        <Button
+          size="sm"
+          className="btn-glow w-full font-bold"
+          disabled={claimPending}
+          onClick={() => onClaim(m.id)}
+        >
+          <Gift className="size-3.5" /> Resgatar Moedas + Item
+        </Button>
+      ) : (
+        <Button asChild size="sm" variant="secondary" className="w-full font-semibold">
+          <Link to={m.actionTo}>
+            Cumprir Objetivo <ArrowRight className="size-3.5" />
+          </Link>
+        </Button>
+      )}
+    </div>
+  );
+});
+
+const UpdateNoticeCard = memo(function UpdateNoticeCard({
+  aviso: a,
+  canPost,
+  removePending,
+  onRemove,
+}: {
+  aviso: {
+    id: string;
+    titulo: string;
+    mensagem: string;
+    criado_em: string;
+    autor_nick: string;
+    dados: unknown;
+  };
+  canPost: boolean;
+  removePending: boolean;
+  onRemove: (id: string) => void;
+}) {
+  const photo = avisoPhoto(a.dados);
+  return (
+    <li className="rounded-xl border border-border bg-card p-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+        <h2 className="font-display text-xl font-bold leading-tight tracking-wide break-words">
+          {a.titulo}
+        </h2>
+        {canPost ? (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="-mt-1 -mr-2"
+            aria-label={`Excluir o update ${a.titulo}`}
+            disabled={removePending}
+            onClick={() => {
+              if (window.confirm(`Excluir o update "${a.titulo}"?`)) onRemove(a.id);
+            }}
+          >
+            <Trash2 />
+          </Button>
+        ) : null}
+      </div>
+      {photo ? (
+        <img
+          src={photo}
+          alt={`Imagem do update ${a.titulo}`}
+          loading="lazy"
+          decoding="async"
+          className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
+        />
+      ) : null}
+      <p className="mt-2.5 text-sm whitespace-pre-wrap break-words">{a.mensagem}</p>
+      <p className="mt-3 flex items-center gap-1 truncate text-xs text-muted-foreground">
+        <span>
+          {formatDateTime(a.criado_em)} · por @{a.autor_nick}
+        </span>
+        {isCreatorIdentity(null, a.autor_nick) ? <CreatorVerifiedBadge compact /> : null}
+      </p>
+    </li>
+  );
+});
 
 function NewUpdateForm({ authorNick, onDone }: { authorNick: string; onDone: () => void }) {
   const [titulo, setTitulo] = useState("");

@@ -5,7 +5,8 @@
 
 type QueueTask<T> = () => Promise<T>;
 
-const MAX_CONCURRENT_REQUESTS = 8;
+const MAX_CONCURRENT_REQUESTS = 3;
+const MAX_BATCH_ITEMS = 10;
 const DEFAULT_PROXY_TIMEOUT_MS = 3_000;
 let activeCount = 0;
 const waiters: Array<() => void> = [];
@@ -36,6 +37,21 @@ export async function runWithRateLimit<T>(task: QueueTask<T>): Promise<T> {
   } finally {
     releaseSlot();
   }
+}
+
+export async function runBatchedSettled<T, R>(
+  items: readonly T[],
+  task: (item: T) => Promise<R>,
+  batchSize = MAX_BATCH_ITEMS,
+): Promise<PromiseSettledResult<R>[]> {
+  const safeBatchSize = Math.max(1, Math.min(MAX_BATCH_ITEMS, batchSize));
+  const results: PromiseSettledResult<R>[] = [];
+  for (let i = 0; i < items.length; i += safeBatchSize) {
+    const slice = items.slice(i, i + safeBatchSize);
+    const settled = await Promise.allSettled(slice.map((item) => task(item)));
+    results.push(...settled);
+  }
+  return results;
 }
 
 export async function queuedFetchJson<T>(

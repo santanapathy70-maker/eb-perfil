@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 
 import { divisionInfo } from "@/lib/divisions";
 import { rankInfo } from "@/lib/ranks";
@@ -18,7 +18,7 @@ import {
 } from "@/components/studio-glyph";
 
 /** Etiqueta colorida da divisão do militar; suporta divisões normais, especiais da loja, limitadas e do Estúdio. */
-export function DivisionBadge({
+export const DivisionBadge = memo(function DivisionBadge({
   code,
   studioOverride,
   showFullName = false,
@@ -73,9 +73,7 @@ export function DivisionBadge({
           color={border.brightHex}
           className="relative z-10 size-3.5"
         />
-        <span className="relative z-10 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-          {showFullName ? st.name : st.shortText || st.name}
-        </span>
+        <span className="relative z-10">{showFullName ? st.name : st.shortText || st.name}</span>
       </span>
     );
     return swingActive ? (
@@ -111,10 +109,10 @@ export function DivisionBadge({
       <span>{showFullName ? division.name : division.short}</span>
     </span>
   );
-}
+});
 
 /** Selo visual para patentes personalizadas criadas no Estúdio (com cores, bordas e mídia em tela cheia). */
-export function StudioRankChip({
+export const StudioRankChip = memo(function StudioRankChip({
   rank,
   studioOverride,
   className,
@@ -165,7 +163,7 @@ export function StudioRankChip({
         color={border.brightHex}
         className="relative z-10 size-3.5"
       />
-      <span className="relative z-10 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">{st.name}</span>
+      <span className="relative z-10">{st.name}</span>
     </span>
   );
   return swingActive ? (
@@ -179,4 +177,4 @@ export function StudioRankChip({
   ) : (
     chipNode
   );
-}
+});

@@ -7,8 +7,8 @@ import { Check, Copy, KeyRound, LogIn, ShieldCheck, Trash2, UserRound } from "lu
 
 import { supabase } from "@/integrations/supabase/client";
 import {
+  clearVerifiedSession,
   readSavedAccounts,
-  readVerifiedSession,
   removeSavedAccount,
   saveVerifiedSession,
   subscribeSavedAccounts,
@@ -27,13 +27,15 @@ import { Label } from "@/components/ui/label";
 export const Route = createFileRoute("/auth")({
   ssr: false,
   beforeLoad: async () => {
-    if (readVerifiedSession()) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user) {
       throw redirect({ to: "/painel", replace: true });
     }
     const { data } = await supabase.auth.getUser();
     if (data.user) {
       throw redirect({ to: "/painel", replace: true });
     }
+    clearVerifiedSession();
   },
   head: () => ({
     meta: [
@@ -235,7 +237,7 @@ function ConnectPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-5 py-10 animate-fade-in">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-5 py-10">
       <div className="mb-8 flex flex-col items-center text-center">
         <BrandMark className="size-20" />
         <p className="mt-4 font-display text-4xl font-bold uppercase tracking-wider">EB Perfil</p>
@@ -354,7 +356,7 @@ function ConnectPage() {
       </section>
 
       {savedAccounts.length > 0 && profile === null ? (
-        <section className="mt-5 rounded-xl border border-primary/30 bg-card/90 p-4 shadow-md">
+        <section className="mt-5 rounded-xl border border-primary/30 bg-card/90 p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold uppercase tracking-wide text-primary">
               Suas Contas Verificadas (Entrar Direto)

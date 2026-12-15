@@ -6,7 +6,7 @@ import {
   markStarterAvatarUrlBanned,
   type RobloxAvatarDetailsInput,
 } from "./roblox-avatar-filter";
-import { queuedFetchJson } from "./roblox-rate-queue";
+import { queuedFetchJson, runBatchedSettled } from "./roblox-rate-queue";
 
 const PRIMARY_EB_GROUP_ID = 739314350;
 
@@ -222,48 +222,47 @@ async function fetchRoProxyThumbnailsMap(
     if (chunk.length > 0) chunks.push(chunk);
   }
 
-  for (let b = 0; b < chunks.length; b += 4) {
-    const batch = chunks.slice(b, b + 4);
-    await Promise.all(
-      batch.map(async (chunk) => {
-        const idsCsv = chunk.join(",");
-        const endpoint =
-          mode === "headshot"
-            ? `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`
-            : mode === "bust"
-              ? `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
-              : `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`;
-        const backupEndpoint =
-          mode === "headshot"
-            ? `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`
-            : mode === "bust"
-              ? `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
-              : `https://thumbnails.roblox.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`;
+  await runBatchedSettled(
+    chunks,
+    async (chunk) => {
+      const idsCsv = chunk.join(",");
+      const endpoint =
+        mode === "headshot"
+          ? `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`
+          : mode === "bust"
+            ? `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
+            : `https://thumbnails.roproxy.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`;
+      const backupEndpoint =
+        mode === "headshot"
+          ? `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`
+          : mode === "bust"
+            ? `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${idsCsv}&size=420x420&format=Png&isCircular=false`
+            : `https://thumbnails.roblox.com/v1/users/avatar?userIds=${idsCsv}&size=352x352&format=Png&isCircular=false`;
 
-        const json =
-          (await fetchJsonWithTimeout<{
-            data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-          }>(endpoint, undefined, 3_000)) ??
-          (await fetchJsonWithTimeout<{
-            data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-          }>(backupEndpoint, undefined, 3_000));
+      const json =
+        (await fetchJsonWithTimeout<{
+          data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
+        }>(endpoint, undefined, 3_000)) ??
+        (await fetchJsonWithTimeout<{
+          data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
+        }>(backupEndpoint, undefined, 3_000));
 
-        for (const item of json?.data ?? []) {
-          if (
-            item.state === "Completed" &&
-            typeof item.targetId === "number" &&
-            !EXCLUDED_USER_IDS.has(item.targetId) &&
-            typeof item.imageUrl === "string" &&
-            (item.imageUrl.startsWith("https://tr.rbxcdn.com/") ||
-              item.imageUrl.startsWith("https://thumbnails.roproxy.com/")) &&
-            !isBannedAvatarUrl(item.imageUrl)
-          ) {
-            result.set(item.targetId, item.imageUrl);
-          }
+      for (const item of json?.data ?? []) {
+        if (
+          item.state === "Completed" &&
+          typeof item.targetId === "number" &&
+          !EXCLUDED_USER_IDS.has(item.targetId) &&
+          typeof item.imageUrl === "string" &&
+          (item.imageUrl.startsWith("https://tr.rbxcdn.com/") ||
+            item.imageUrl.startsWith("https://thumbnails.roproxy.com/")) &&
+          !isBannedAvatarUrl(item.imageUrl)
+        ) {
+          result.set(item.targetId, item.imageUrl);
         }
-      }),
-    );
-  }
+      }
+    },
+    3,
+  );
   return result;
 }
 
@@ -285,7 +284,7 @@ export async function fetchRobloxAvatarDetails(
 export async function verifyUsersAdvancedSkinsBatch(
   userIds: number[],
   thumbMap: Map<number, string>,
-  concurrency = 18,
+  concurrency = 3,
 ): Promise<{
   approvedById: Map<number, { itemCount: number; styleTag: "military" | "anime" | "advanced" }>;
   rejectedIds: Set<number>;
@@ -299,44 +298,44 @@ export async function verifyUsersAdvancedSkinsBatch(
   let avatarApiResponded = false;
 
   const queue = Array.from(new Set(userIds.filter((uid) => thumbMap.has(uid))));
-  let cursor = 0;
+  const maxBatch = Math.max(1, Math.min(10, concurrency > 3 ? 10 : concurrency));
 
-  async function worker() {
-    while (cursor < queue.length) {
-      const idx = cursor++;
-      const uid = queue[idx]!;
-      const thumb = thumbMap.get(uid);
-      const [details, userInfo] = await Promise.all([
-        fetchRobloxAvatarDetails(uid),
-        fetchJsonWithTimeout<{ created?: string | null }>(
-          `https://users.roproxy.com/v1/users/${uid}`,
-          undefined,
-          2600,
-        ),
-      ]);
-      if (userInfo?.created && !isAccountOlderThanMinDays(userInfo.created, 90)) {
-        rejectedIds.add(uid);
-        if (thumb) markStarterAvatarUrlBanned(thumb);
-        continue;
-      }
-      if (details && Array.isArray(details.assets)) {
-        avatarApiResponded = true;
-        const quality = evaluateRobloxAvatarQuality(details);
-        if (quality.approved) {
-          approvedById.set(uid, {
-            itemCount: quality.itemCount,
-            styleTag: quality.styleTag,
-          });
-        } else {
+  for (let i = 0; i < queue.length; i += maxBatch) {
+    const slice = queue.slice(i, i + maxBatch);
+    await Promise.allSettled(
+      slice.map(async (uid) => {
+        const thumb = thumbMap.get(uid);
+        const [detailsRes, userInfoRes] = await Promise.allSettled([
+          fetchRobloxAvatarDetails(uid),
+          fetchJsonWithTimeout<{ created?: string | null }>(
+            `https://users.roproxy.com/v1/users/${uid}`,
+            undefined,
+            3_000,
+          ),
+        ]);
+        const details = detailsRes.status === "fulfilled" ? detailsRes.value : null;
+        const userInfo = userInfoRes.status === "fulfilled" ? userInfoRes.value : null;
+        if (userInfo?.created && !isAccountOlderThanMinDays(userInfo.created, 90)) {
           rejectedIds.add(uid);
           if (thumb) markStarterAvatarUrlBanned(thumb);
+          return;
         }
-      }
-    }
+        if (details && Array.isArray(details.assets)) {
+          avatarApiResponded = true;
+          const quality = evaluateRobloxAvatarQuality(details);
+          if (quality.approved) {
+            approvedById.set(uid, {
+              itemCount: quality.itemCount,
+              styleTag: quality.styleTag,
+            });
+          } else {
+            rejectedIds.add(uid);
+            if (thumb) markStarterAvatarUrlBanned(thumb);
+          }
+        }
+      }),
+    );
   }
-
-  const workerCount = Math.min(concurrency, Math.max(1, queue.length));
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
   return { approvedById, rejectedIds, avatarApiResponded };
 }
@@ -360,21 +359,29 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
 
   const excludedUrls = await fetchExcludedCreatorAndProtectedUrls();
 
-  // 1. Busca paginada completa (nextPageCursor) de TODOS os membros do Grupo Oficial EB Emperor (739314350) via RoProxy
-  const primaryGroupUsers = await fetchRoProxyGroupUsersPaginated(PRIMARY_EB_GROUP_ID, 15);
+  // 1. Busca paginada (máx 6 páginas com limite seguro) dos membros do Grupo Oficial EB Emperor (739314350) via RoProxy
+  const primaryGroupUsers = await fetchRoProxyGroupUsersPaginated(PRIMARY_EB_GROUP_ID, 6);
 
-  // 2. Complementa com outros grupos ativos via RoProxy caso ainda faltem candidatos para completar o pool de 260+
+  // 2. Complementa em lote paralelo limitado caso ainda faltem candidatos
   const candidateMap = new Map<number, RawGroupMemberCandidate>();
   for (const row of primaryGroupUsers) {
     candidateMap.set(row.userId, row);
   }
-  for (const groupId of PUBLIC_MILITARY_AND_POPULAR_GROUPS.slice(1)) {
-    if (candidateMap.size >= 340) break;
-    const { rows } = await fetchRoProxyGroupUsersPage(groupId, 100);
-    for (const row of rows) {
-      if (!candidateMap.has(row.userId)) {
-        candidateMap.set(row.userId, row);
+  if (candidateMap.size < 340) {
+    const extraGroups = await runBatchedSettled(
+      PUBLIC_MILITARY_AND_POPULAR_GROUPS.slice(1),
+      (groupId) => fetchRoProxyGroupUsersPage(groupId, 100),
+      10,
+    );
+    for (const res of extraGroups) {
+      if (res.status !== "fulfilled") continue;
+      for (const row of res.value.rows) {
+        if (!candidateMap.has(row.userId)) {
+          candidateMap.set(row.userId, row);
+        }
+        if (candidateMap.size >= 340) break;
       }
+      if (candidateMap.size >= 340) break;
     }
   }
 
@@ -416,11 +423,11 @@ export async function getLiveRobloxAvatarsPool(): Promise<{
     return (urlCounts.get(url) ?? 0) === 1 && !excludedUrls.has(url) && !isBannedAvatarUrl(url);
   });
 
-  // 6. Inspeção de qualidade em tempo real via avatar.roproxy.com/v1/users/${userId}/avatar em TODAS as contas
+  // 6. Inspeção de qualidade com fila controlada (máx 3 simultâneas / limite seguro de 45 perfis frios)
   const { approvedById, rejectedIds, avatarApiResponded } = await verifyUsersAdvancedSkinsBatch(
-    uniqueThumbUserIds,
+    uniqueThumbUserIds.slice(0, 45),
     headshotMap,
-    24,
+    3,
   );
 
   const uniqueSet = new Set<string>();

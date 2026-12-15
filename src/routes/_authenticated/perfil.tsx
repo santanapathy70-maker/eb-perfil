@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { Suspense, lazy, useState, type FormEvent, type ReactNode } from "react";
 import {
   Award,
   CheckCircle2,
@@ -67,14 +67,23 @@ import {
   TagBadge,
   isCreatorIdentity,
 } from "@/components/member-avatar";
-import { NickPaletteEditor } from "@/components/nick-palette-editor";
 import { ProfileBanner } from "@/components/profile-banner";
 import { newDiscordCode, normalizeDiscord, syncedDiscordRole } from "@/lib/discord";
 import { GROUP_ID, GROUP_NAME, GROUP_URL, PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { PromotionList } from "@/components/promotion-list";
-import { AccountVerificationDialog } from "@/components/account-verification-dialog";
-import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { EmptyState, RouteError, RouteNotFound, TabSkeleton } from "@/components/states";
+
+const LazyNickPaletteEditor = lazy(() =>
+  import("@/components/nick-palette-editor").then((m) => ({
+    default: m.NickPaletteEditor,
+  })),
+);
+const LazyAccountVerificationDialog = lazy(() =>
+  import("@/components/account-verification-dialog").then((m) => ({
+    default: m.AccountVerificationDialog,
+  })),
+);
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -558,12 +567,14 @@ function PerfilPage() {
 
       {/* Paleta de Cores Individual do Nick */}
       <section className="mt-6">
-        <NickPaletteEditor
-          nick={me.profile.war_name ?? me.profile.nick}
-          currentPalette={extra.nick_palette ?? null}
-          isCreator={isCreator}
-          hasActiveShopEffect={Boolean(safeNickEffect)}
-        />
+        <Suspense fallback={<TabSkeleton rows={1} />}>
+          <LazyNickPaletteEditor
+            nick={me.profile.war_name ?? me.profile.nick}
+            currentPalette={extra.nick_palette ?? null}
+            isCreator={isCreator}
+            hasActiveShopEffect={Boolean(safeNickEffect)}
+          />
+        </Suspense>
       </section>
 
       {/* Medalhas */}
@@ -640,16 +651,20 @@ function PerfilPage() {
         <LogOut /> Sair da conta
       </Button>
 
-      <AccountVerificationDialog
-        open={exitVerifyOpen}
-        onOpenChange={setExitVerifyOpen}
-        mode="exit"
-        targetNick={me.profile.nick}
-        targetDisplayName={me.profile.display_name}
-        targetRank={me.profile.rank}
-        targetRobloxId={me.profile.roblox_id}
-        onVerified={completeSignOut}
-      />
+      {exitVerifyOpen ? (
+        <Suspense fallback={null}>
+          <LazyAccountVerificationDialog
+            open={exitVerifyOpen}
+            onOpenChange={setExitVerifyOpen}
+            mode="exit"
+            targetNick={me.profile.nick}
+            targetDisplayName={me.profile.display_name}
+            targetRank={me.profile.rank}
+            targetRobloxId={me.profile.roblox_id}
+            onVerified={completeSignOut}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }
@@ -1021,8 +1036,8 @@ function InstructorManager({ me }: { me: Me }) {
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
-      {isPending ? (
-        <p className="mt-3 text-sm text-muted-foreground">Carregando…</p>
+      {isPending && !members ? (
+        <TabSkeleton rows={2} />
       ) : isError ? (
         <p className="mt-3 text-sm text-muted-foreground">Não foi possível carregar a lista.</p>
       ) : shown.length === 0 ? (

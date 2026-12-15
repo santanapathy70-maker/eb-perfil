@@ -34,7 +34,7 @@ import { ALL_TAGS_LIST } from "@/lib/shop";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { TagBadge } from "@/components/member-avatar";
-import { EmptyState, RouteError, RouteNotFound } from "@/components/states";
+import { EmptyState, RouteError, RouteNotFound, TabSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -67,6 +67,7 @@ const SELECT_CLASS =
 
 function ZioCommandsPage() {
   const { data: me } = useSuspenseQuery(meQuery);
+  const [activeTab, setActiveTab] = useState("anuncio");
   const { data: adminData, isPending } = useQuery({
     ...adminQuery,
     enabled: me.isZioAccess,
@@ -96,10 +97,10 @@ function ZioCommandsPage() {
         subtitle="Poderes acima de HeadAdmin e Admin (hierarquia estritamente abaixo de Creator e Sub-Creator)."
       />
 
-      {isPending ? (
-        <p className="text-sm text-muted-foreground">Carregando sistema global…</p>
+      {isPending && !adminData ? (
+        <TabSkeleton />
       ) : (
-        <Tabs defaultValue="anuncio" className="space-y-4">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
           <TabsList className="flex w-full justify-start overflow-x-auto [scrollbar-width:none]">
             <TabsTrigger value="anuncio" className="gap-1.5">
               <Megaphone className="size-3.5" /> Anúncio Global
@@ -119,23 +120,25 @@ function ZioCommandsPage() {
           </TabsList>
 
           <TabsContent value="anuncio">
-            <GlobalAnnouncementTab announcements={announcements} />
+            {activeTab === "anuncio" ? (
+              <GlobalAnnouncementTab announcements={announcements} />
+            ) : null}
           </TabsContent>
 
           <TabsContent value="coins">
-            <ZioCoinsTab me={me} members={members} />
+            {activeTab === "coins" ? <ZioCoinsTab me={me} members={members} /> : null}
           </TabsContent>
 
           <TabsContent value="patentes">
-            <ZioRankDivisionTab me={me} members={members} />
+            {activeTab === "patentes" ? <ZioRankDivisionTab me={me} members={members} /> : null}
           </TabsContent>
 
           <TabsContent value="slots">
-            <ZioSlotsTagsTab me={me} members={members} />
+            {activeTab === "slots" ? <ZioSlotsTagsTab me={me} members={members} /> : null}
           </TabsContent>
 
           <TabsContent value="disciplina">
-            <ZioDisciplineTab me={me} members={members} />
+            {activeTab === "disciplina" ? <ZioDisciplineTab me={me} members={members} /> : null}
           </TabsContent>
         </Tabs>
       )}

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { Suspense, lazy, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   CheckCircle2,
   CheckSquare,
@@ -79,12 +79,15 @@ import { CustomSystemIcon, CustomSystemInteractiveView } from "@/components/cust
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
 import { ProfileBanner } from "@/components/profile-banner";
-import {
-  StudioAiEffectsChat,
-  type AppliedStudioEffectsPayload,
-} from "@/components/studio-ai-effects-chat";
+import type { AppliedStudioEffectsPayload } from "@/components/studio-ai-effects-chat";
 import { StudioIconGlyph } from "@/components/studio-glyph";
-import { RouteError, RouteNotFound } from "@/components/states";
+import { RouteError, RouteNotFound, TabSkeleton } from "@/components/states";
+
+const LazyStudioAiEffectsChat = lazy(() =>
+  import("@/components/studio-ai-effects-chat").then((m) => ({
+    default: m.StudioAiEffectsChat,
+  })),
+);
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -1028,7 +1031,7 @@ function EstudioPage() {
           {creationType === "system" && !editingItemId ? (
             <div className="space-y-4">
               {/* Construtor Inteligente de Sistemas Completos (Sem API Externa) */}
-              <section className="space-y-3 rounded-xl border border-primary/45 bg-card p-4 shadow-sm">
+              <section className="space-y-3 rounded-xl border border-primary/45 bg-card p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-primary">
@@ -1426,7 +1429,7 @@ function EstudioPage() {
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 {/* Caixa Grande de Prévia ao Vivo */}
-                <section className="space-y-3 rounded-xl border-2 border-primary/55 bg-card p-4 shadow-md">
+                <section className="space-y-3 rounded-xl border-2 border-primary/55 bg-card p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-primary">
                       <Sparkles className="size-4" /> Prévia ao Vivo + Animações Automáticas
@@ -1500,15 +1503,17 @@ function EstudioPage() {
                     </div>
                   </div>
 
-                  <StudioAiEffectsChat
-                    targetKind={kind}
-                    currentAutoAnimations={autoAnimations}
-                    currentInternalEffect={internalEffect}
-                    currentEffectConfig={effectConfig}
-                    onApplyEffect={handleApplyAiEffects}
-                    packageDraftCount={generatedPreview?.drafts.length ?? 0}
-                    onApplyToWholePackage={handleApplyAiEffectsToPackage}
-                  />
+                  <Suspense fallback={<TabSkeleton rows={1} />}>
+                    <LazyStudioAiEffectsChat
+                      targetKind={kind}
+                      currentAutoAnimations={autoAnimations}
+                      currentInternalEffect={internalEffect}
+                      currentEffectConfig={effectConfig}
+                      onApplyEffect={handleApplyAiEffects}
+                      packageDraftCount={generatedPreview?.drafts.length ?? 0}
+                      onApplyToWholePackage={handleApplyAiEffectsToPackage}
+                    />
+                  </Suspense>
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                     <Button
@@ -2207,7 +2212,7 @@ function EstudioPage() {
                 <div
                   key={item.id}
                   className={cn(
-                    "space-y-3 rounded-xl border bg-card p-4 shadow-sm transition",
+                    "space-y-3 rounded-xl border bg-card p-4 transition",
                     isSelected ? "border-destructive/60" : "border-border",
                   )}
                 >

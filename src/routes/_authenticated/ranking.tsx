@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Award, Coins, Crown, Flame, Medal, Target, Trophy } from "lucide-react";
@@ -101,7 +101,7 @@ function computeRankNumericScore(rank: string, isCreator: boolean): number {
   return Math.max(1, numericRank) * 100;
 }
 
-function PodiumCard({
+const PodiumCard = memo(function PodiumCard({
   place,
   entry,
   metricLabel,
@@ -116,7 +116,7 @@ function PodiumCard({
 }) {
   const crownColors =
     place === 1
-      ? "border-amber-400/80 bg-gradient-to-b from-amber-500/20 via-card to-card shadow-[0_0_24px_rgba(250,204,21,0.2)]"
+      ? "border-amber-400/80 bg-gradient-to-b from-amber-500/20 via-card to-card"
       : place === 2
         ? "border-slate-300/60 bg-gradient-to-b from-slate-400/15 via-card to-card"
         : "border-orange-500/60 bg-gradient-to-b from-orange-500/15 via-card to-card";
@@ -195,7 +195,82 @@ function PodiumCard({
       </div>
     </Link>
   );
-}
+});
+
+const RankingRowCard = memo(function RankingRowCard({
+  pos,
+  entry,
+  metricLabel,
+  meRobloxId,
+  meId,
+}: {
+  pos: number;
+  entry: RankedEntry;
+  metricLabel: string;
+  meRobloxId: number | null;
+  meId: string;
+}) {
+  const rankLabel = visibleRankLabel(entry.rank, meRobloxId, entry.id === meId);
+  const highRank = isHighOrSpecialRank(entry.rank);
+  const canShowBanner =
+    Boolean(entry.equippedBanner) &&
+    (entry.equippedBanner !== SUPREME_CREATOR_BANNER_ID ||
+      hasSupremeCreatorBannerAccess(entry.robloxId, entry.rank, entry.nick));
+
+  return (
+    <li>
+      <Link
+        to="/militares/$id"
+        params={{ id: entry.id }}
+        className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/50"
+      >
+        {canShowBanner ? (
+          <ProfileBanner bannerId={entry.equippedBanner} compact lite className="mb-2" />
+        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-background/80 font-display text-sm font-bold text-primary">
+            #{pos}
+          </span>
+          <MemberAvatar
+            robloxId={entry.robloxId}
+            avatarDataUrl={entry.avatarDataUrl}
+            frame={entry.equippedFrame}
+            lite
+            className="size-12"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="font-semibold leading-snug break-words">
+                <NickDisplay
+                  name={entry.warName}
+                  effectId={entry.equippedNickEffect}
+                  customPalette={entry.nickPalette ?? null}
+                  allowCreatorPrismatic={entry.isCreator}
+                  showCreatorBadge={entry.isCreator}
+                />
+              </p>
+              <span className="text-xs text-muted-foreground">@{entry.nick}</span>
+              <TagBadge tag={entry.equippedTag} lite />
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              {rankInfo(entry.rank).studioItem ? (
+                <StudioRankChip rank={entry.rank} />
+              ) : (
+                <span className="text-xs font-semibold text-primary">
+                  🎖️ <span className={highRank ? "font-bold" : ""}>{rankLabel}</span>
+                </span>
+              )}
+              <DivisionBadge code={entry.division} />
+            </div>
+          </div>
+          <span className="shrink-0 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
+            {metricLabel}
+          </span>
+        </div>
+      </Link>
+    </li>
+  );
+});
 
 function RankingPage() {
   const { data: realMembersData } = useQuery(directoryQuery);
@@ -350,15 +425,18 @@ function RankingPage() {
   const restTotal = Math.max(0, sorted.length - 3);
   const restList = sorted.slice(3, 3 + visibleRestCount);
 
-  const formatMetric = (entry: RankedEntry): string => {
-    if (tab === "patentes") {
-      return `${visibleRankLabel(entry.rank, me.profile.roblox_id, entry.id === me.id)} · ${entry.medalsCount} medalhas`;
-    }
-    if (tab === "moedas") {
-      return `🪙 ${entry.coinsDisplay}`;
-    }
-    return `🎯 ${entry.missionsScore} pts de missão`;
-  };
+  const formatMetric = useCallback(
+    (entry: RankedEntry): string => {
+      if (tab === "patentes") {
+        return `${visibleRankLabel(entry.rank, me.profile.roblox_id, entry.id === me.id)} · ${entry.medalsCount} medalhas`;
+      }
+      if (tab === "moedas") {
+        return `🪙 ${entry.coinsDisplay}`;
+      }
+      return `🎯 ${entry.missionsScore} pts de missão`;
+    },
+    [tab, me.profile.roblox_id, me.id],
+  );
 
   return (
     <div className="space-y-5">
@@ -414,72 +492,16 @@ function RankingPage() {
             </div>
 
             <ul className="space-y-2.5">
-              {restList.map((entry, idx) => {
-                const pos = idx + 4;
-                const rankLabel = visibleRankLabel(
-                  entry.rank,
-                  me.profile.roblox_id,
-                  entry.id === me.id,
-                );
-                const highRank = isHighOrSpecialRank(entry.rank);
-                const canShowBanner =
-                  Boolean(entry.equippedBanner) &&
-                  (entry.equippedBanner !== SUPREME_CREATOR_BANNER_ID ||
-                    hasSupremeCreatorBannerAccess(entry.robloxId, entry.rank, entry.nick));
-
-                return (
-                  <li key={entry.id}>
-                    <Link
-                      to="/militares/$id"
-                      params={{ id: entry.id }}
-                      className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/50"
-                    >
-                      {canShowBanner ? (
-                        <ProfileBanner bannerId={entry.equippedBanner} compact className="mb-2" />
-                      ) : null}
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-background/80 font-display text-sm font-bold text-primary">
-                          #{pos}
-                        </span>
-                        <MemberAvatar
-                          robloxId={entry.robloxId}
-                          avatarDataUrl={entry.avatarDataUrl}
-                          frame={entry.equippedFrame}
-                          className="size-12"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="font-semibold leading-snug break-words">
-                              <NickDisplay
-                                name={entry.warName}
-                                effectId={entry.equippedNickEffect}
-                                customPalette={entry.nickPalette ?? null}
-                                allowCreatorPrismatic={entry.isCreator}
-                                showCreatorBadge={entry.isCreator}
-                              />
-                            </p>
-                            <span className="text-xs text-muted-foreground">@{entry.nick}</span>
-                            <TagBadge tag={entry.equippedTag} />
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            {rankInfo(entry.rank).studioItem ? (
-                              <StudioRankChip rank={entry.rank} />
-                            ) : (
-                              <span className="text-xs font-semibold text-primary">
-                                🎖️ <span className={highRank ? "font-bold" : ""}>{rankLabel}</span>
-                              </span>
-                            )}
-                            <DivisionBadge code={entry.division} />
-                          </div>
-                        </div>
-                        <span className="shrink-0 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
-                          {formatMetric(entry)}
-                        </span>
-                      </div>
-                    </Link>
-                  </li>
-                );
-              })}
+              {restList.map((entry, idx) => (
+                <RankingRowCard
+                  key={entry.id}
+                  pos={idx + 4}
+                  entry={entry}
+                  metricLabel={formatMetric(entry)}
+                  meRobloxId={me.profile.roblox_id}
+                  meId={me.id}
+                />
+              ))}
             </ul>
             <LoadMoreBar
               shownCount={restList.length}

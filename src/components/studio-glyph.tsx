@@ -143,7 +143,7 @@ export function StudioIconGlyph({
   if (!icon || icon === "none") return null;
   const props = {
     className: cn("size-4 shrink-0", className),
-    style: color ? { color, filter: `drop-shadow(0 0 6px ${color})` } : undefined,
+    style: color ? { color } : undefined,
     "aria-hidden": true as const,
   };
   switch (icon) {

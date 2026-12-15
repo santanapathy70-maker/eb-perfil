@@ -264,7 +264,7 @@ export function AnimatedRoulette({ me, shop }: { me: Me; shop: Shop }) {
             <Sparkles className="size-5 animate-spin" /> Girando a roleta…
           </p>
         ) : result ? (
-          <div className="animate-fade-in">
+          <div>
             <p className="font-display text-3xl font-bold uppercase tracking-wide text-primary">
               {result.rank}
             </p>

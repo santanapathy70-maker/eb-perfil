@@ -1087,165 +1087,156 @@ function buildArmyAndTeamSnapshot(options?: {
   const bucketKey = `${dateKey}:${options?.activeEventTheme ?? "padrao"}:${Math.floor(nowMs / 60_000)}`;
 
   if (
-    !options?.excludeAvatarUrls &&
-    !options?.excludeNicks &&
-    ramCacheKey === bucketKey &&
-    ramArmyList.length === SIMULATED_ARMY_COUNT &&
-    ramTeamList.length === TEAM_ACCOUNTS_COUNT
+    ramCacheKey !== bucketKey ||
+    ramArmyList.length !== SIMULATED_ARMY_COUNT ||
+    ramTeamList.length !== TEAM_ACCOUNTS_COUNT
   ) {
-    return { army: ramArmyList, team: ramTeamList };
-  }
+    const nowIso = now.toISOString();
+    const pool = getCachedRobloxAvatarPool();
+    const approvedAccounts = getCachedApprovedRobloxAccounts();
+    const usedAvatars = new Set<string>();
+    const usedNicks = new Set<string>(["rip_zio850", "allyfgamers67"]);
 
-  const nowIso = now.toISOString();
-  const pool = getCachedRobloxAvatarPool();
-  const approvedAccounts = getCachedApprovedRobloxAccounts();
-  const usedAvatars = new Set<string>(options?.excludeAvatarUrls ?? []);
-  const usedNicks = new Set<string>(
-    Array.from(options?.excludeNicks ?? []).map((n) => n.trim().toLowerCase()),
-  );
-  usedNicks.add("rip_zio850");
-  usedNicks.add("allyfgamers67");
+    const army: SimulatedMemberRecord[] = [];
+    const team: SimulatedMemberRecord[] = [];
 
-  const army: SimulatedMemberRecord[] = [];
-  const team: SimulatedMemberRecord[] = [];
+    for (let i = 0; i < SIMULATED_ARMY_COUNT; i++) {
+      const realAcc = i < approvedAccounts.length ? approvedAccounts[i] : null;
+      const identity = makeBrazilianIdentity(i + TEAM_PROFILES_SEED.length);
+      let nick = realAcc ? sanitizeBotNick(realAcc.username, i) : identity.nick;
+      if (usedNicks.has(nick.toLowerCase())) {
+        nick = `${nick}_${i + 1}`;
+      }
+      usedNicks.add(nick.toLowerCase());
 
-  for (let i = 0; i < SIMULATED_ARMY_COUNT; i++) {
-    const realAcc = i < approvedAccounts.length ? approvedAccounts[i] : null;
-    const identity = makeBrazilianIdentity(i + TEAM_PROFILES_SEED.length);
-    let nick = realAcc ? sanitizeBotNick(realAcc.username, i) : identity.nick;
-    if (usedNicks.has(nick.toLowerCase())) {
-      nick = `${nick}_${i + 1}`;
+      const warTitle = realAcc?.displayName
+        ? sanitizeBotNick(realAcc.displayName, i)
+        : identity.fullName;
+      const rank = pickRankForBot(i);
+      const division =
+        SIMULATED_ALLOWED_DIVISIONS[(i * 5 + 2) % SIMULATED_ALLOWED_DIVISIONS.length] ?? "INF";
+      const activity = computeSimulatedDailyActivity(i, dateKey, options?.activeEventTheme);
+      const baseCoins = 600 + ((i * 197) % 14_500);
+      const coins = baseCoins + activity.coinsEarned;
+      const trainingStatus: TrainingStatus =
+        i % 6 === 0 ? "concluido" : i % 3 === 0 ? "aprovado" : "pendente";
+
+      const joinedMs = Date.UTC(2024 + (i % 2), i % 12, (i % 27) + 1);
+      const rankSinceMs = Date.UTC(2026, (i * 2) % 11, ((i * 3) % 27) + 1);
+      const shiftConfig = createShiftConfig(i + 17);
+      const statusState = computeRawOnlineStatus(shiftConfig, nowMs, i);
+      const frameCandidate =
+        i % 3 === 0 ? SIMULATED_ALLOWED_FRAMES[i % SIMULATED_ALLOWED_FRAMES.length]! : null;
+      const tagCandidate =
+        i % 5 === 0 ? SIMULATED_ALLOWED_TAGS[i % SIMULATED_ALLOWED_TAGS.length]! : null;
+
+      const stats: SimulatedMemberStats = {
+        wins1v1: (i * 3 + (activity.actionType === "duel_1v1" ? 4 : 0)) % 85,
+        missions: 4 + ((i * 7) % 120),
+        xp: 350 + ((i * 313) % 28_000),
+      };
+
+      const rawRecord: SimulatedMemberRecord = {
+        id: `sim_eb_${String(i + 1).padStart(4, "0")}`,
+        nick,
+        war_name: warTitle,
+        rank,
+        division,
+        rank_since: new Date(rankSinceMs).toISOString(),
+        created_at: new Date(joinedMs).toISOString(),
+        roblox_id: realAcc?.userId ?? null,
+        discord_username: i % 4 === 0 ? `${nick.toLowerCase()}#eb` : null,
+        display_name: warTitle,
+        group_role: rank,
+        equipped_frame: frameCandidate,
+        equipped_tag: tagCandidate,
+        coins,
+        isSimulated: true,
+        simIndex: i,
+        dailyAction: activity.actionType,
+        coinsEarnedToday: activity.coinsEarned,
+        avatarDataUrl: realAcc?.avatarUrl ?? "",
+        stats,
+        statusState,
+        shiftConfig,
+        isTeamAccount: false,
+        teamSector: null,
+        teamRole: null,
+        extra_data: {
+          last_seen: nowIso,
+          training_status: trainingStatus,
+          equipped_banner: activity.boughtBanner,
+          medals: i % 4 === 0 ? ["Mérito Tático EB"] : [],
+          sim_online_24_7: statusState !== "resting",
+          sim_status_state: statusState,
+          sim_daily_action: activity.actionLabel,
+          sim_stats: stats,
+        },
+      };
+
+      army.push(selfHealAccount(rawRecord, usedAvatars, pool));
     }
-    usedNicks.add(nick.toLowerCase());
 
-    const warTitle = realAcc?.displayName
-      ? sanitizeBotNick(realAcc.displayName, i)
-      : identity.fullName;
-    const rank = pickRankForBot(i);
-    const division =
-      SIMULATED_ALLOWED_DIVISIONS[(i * 5 + 2) % SIMULATED_ALLOWED_DIVISIONS.length] ?? "INF";
-    const activity = computeSimulatedDailyActivity(i, dateKey, options?.activeEventTheme);
-    const baseCoins = 600 + ((i * 197) % 14_500);
-    const coins = baseCoins + activity.coinsEarned;
-    const trainingStatus: TrainingStatus =
-      i % 6 === 0 ? "concluido" : i % 3 === 0 ? "aprovado" : "pendente";
+    for (let t = 0; t < TEAM_PROFILES_SEED.length; t++) {
+      const spec = TEAM_PROFILES_SEED[t]!;
+      const simIdx = SIMULATED_ARMY_COUNT + t;
+      const shiftConfig = createShiftConfig(simIdx * 13);
+      const frameCandidate = SIMULATED_ALLOWED_FRAMES[t % (SIMULATED_ALLOWED_FRAMES.length - 1)]!;
+      const tagCandidate = SIMULATED_ALLOWED_TAGS[t % (SIMULATED_ALLOWED_TAGS.length - 1)]!;
+      const bannerCandidate =
+        SIMULATED_ALLOWED_BANNERS[t % (SIMULATED_ALLOWED_BANNERS.length - 1)]!;
 
-    const joinedMs = Date.UTC(2024 + (i % 2), i % 12, (i % 27) + 1);
-    const rankSinceMs = Date.UTC(2026, (i * 2) % 11, ((i * 3) % 27) + 1);
-    const shiftConfig = createShiftConfig(i + 17);
-    const statusState = computeRawOnlineStatus(shiftConfig, nowMs, i);
-    const frameCandidate =
-      i % 3 === 0 ? SIMULATED_ALLOWED_FRAMES[i % SIMULATED_ALLOWED_FRAMES.length]! : null;
-    const tagCandidate =
-      i % 5 === 0 ? SIMULATED_ALLOWED_TAGS[i % SIMULATED_ALLOWED_TAGS.length]! : null;
+      const stats: SimulatedMemberStats = {
+        wins1v1: 12 + ((t * 5) % 45),
+        missions: 35 + t * 4,
+        xp: 4_500 + t * 650,
+      };
 
-    const stats: SimulatedMemberStats = {
-      wins1v1: (i * 3 + (activity.actionType === "duel_1v1" ? 4 : 0)) % 85,
-      missions: 4 + ((i * 7) % 120),
-      xp: 350 + ((i * 313) % 28_000),
-    };
+      const rawTeam: SimulatedMemberRecord = {
+        id: spec.id,
+        nick: spec.nick,
+        war_name: spec.warName,
+        rank: spec.rank,
+        division: SIMULATED_ALLOWED_DIVISIONS[t % SIMULATED_ALLOWED_DIVISIONS.length] ?? "INF",
+        rank_since: new Date(Date.UTC(2026, t % 10, (t % 20) + 1)).toISOString(),
+        created_at: new Date(Date.UTC(2024, t % 12, (t % 25) + 1)).toISOString(),
+        roblox_id: null,
+        discord_username: `${spec.nick.toLowerCase()}#eb`,
+        display_name: spec.warName,
+        group_role: spec.role,
+        equipped_frame: frameCandidate,
+        equipped_tag: tagCandidate,
+        coins: 2_500 + t * 350,
+        isSimulated: true,
+        simIndex: simIdx,
+        dailyAction: "military_mission",
+        coinsEarnedToday: 120,
+        avatarDataUrl: "",
+        stats,
+        statusState: "online",
+        shiftConfig,
+        isTeamAccount: true,
+        teamSector: spec.sector,
+        teamRole: spec.role,
+        extra_data: {
+          last_seen: nowIso,
+          training_status: "concluido",
+          equipped_banner: bannerCandidate,
+          medals: ["Serviço Distinto EB"],
+          sim_online_24_7: true,
+          sim_status_state: "online",
+          sim_daily_action: `Em serviço ativo (${spec.role})`,
+          sim_stats: stats,
+          team_role: spec.role,
+          team_sector: spec.sector,
+        },
+      };
 
-    const rawRecord: SimulatedMemberRecord = {
-      id: `sim_eb_${String(i + 1).padStart(4, "0")}`,
-      nick,
-      war_name: warTitle,
-      rank,
-      division,
-      rank_since: new Date(rankSinceMs).toISOString(),
-      created_at: new Date(joinedMs).toISOString(),
-      roblox_id: realAcc?.userId ?? null,
-      discord_username: i % 4 === 0 ? `${nick.toLowerCase()}#eb` : null,
-      display_name: warTitle,
-      group_role: rank,
-      equipped_frame: frameCandidate,
-      equipped_tag: tagCandidate,
-      coins,
-      isSimulated: true,
-      simIndex: i,
-      dailyAction: activity.actionType,
-      coinsEarnedToday: activity.coinsEarned,
-      avatarDataUrl: realAcc?.avatarUrl ?? "",
-      stats,
-      statusState,
-      shiftConfig,
-      isTeamAccount: false,
-      teamSector: null,
-      teamRole: null,
-      extra_data: {
-        last_seen: nowIso,
-        training_status: trainingStatus,
-        equipped_banner: activity.boughtBanner,
-        medals: i % 4 === 0 ? ["Mérito Tático EB"] : [],
-        sim_online_24_7: statusState !== "resting",
-        sim_status_state: statusState,
-        sim_daily_action: activity.actionLabel,
-        sim_stats: stats,
-      },
-    };
+      team.push(selfHealAccount(rawTeam, usedAvatars, pool));
+    }
 
-    army.push(selfHealAccount(rawRecord, usedAvatars, pool));
-  }
+    applyOnlinePopulationBalance(army, team, nowMs);
 
-  for (let t = 0; t < TEAM_PROFILES_SEED.length; t++) {
-    const spec = TEAM_PROFILES_SEED[t]!;
-    const simIdx = SIMULATED_ARMY_COUNT + t;
-    const shiftConfig = createShiftConfig(simIdx * 13);
-    const frameCandidate = SIMULATED_ALLOWED_FRAMES[t % (SIMULATED_ALLOWED_FRAMES.length - 1)]!;
-    const tagCandidate = SIMULATED_ALLOWED_TAGS[t % (SIMULATED_ALLOWED_TAGS.length - 1)]!;
-    const bannerCandidate = SIMULATED_ALLOWED_BANNERS[t % (SIMULATED_ALLOWED_BANNERS.length - 1)]!;
-
-    const stats: SimulatedMemberStats = {
-      wins1v1: 12 + ((t * 5) % 45),
-      missions: 35 + t * 4,
-      xp: 4_500 + t * 650,
-    };
-
-    const rawTeam: SimulatedMemberRecord = {
-      id: spec.id,
-      nick: spec.nick,
-      war_name: spec.warName,
-      rank: spec.rank,
-      division: SIMULATED_ALLOWED_DIVISIONS[t % SIMULATED_ALLOWED_DIVISIONS.length] ?? "INF",
-      rank_since: new Date(Date.UTC(2026, t % 10, (t % 20) + 1)).toISOString(),
-      created_at: new Date(Date.UTC(2024, t % 12, (t % 25) + 1)).toISOString(),
-      roblox_id: null,
-      discord_username: `${spec.nick.toLowerCase()}#eb`,
-      display_name: spec.warName,
-      group_role: spec.role,
-      equipped_frame: frameCandidate,
-      equipped_tag: tagCandidate,
-      coins: 2_500 + t * 350,
-      isSimulated: true,
-      simIndex: simIdx,
-      dailyAction: "military_mission",
-      coinsEarnedToday: 120,
-      avatarDataUrl: "",
-      stats,
-      statusState: "online",
-      shiftConfig,
-      isTeamAccount: true,
-      teamSector: spec.sector,
-      teamRole: spec.role,
-      extra_data: {
-        last_seen: nowIso,
-        training_status: "concluido",
-        equipped_banner: bannerCandidate,
-        medals: ["Serviço Distinto EB"],
-        sim_online_24_7: true,
-        sim_status_state: "online",
-        sim_daily_action: `Em serviço ativo (${spec.role})`,
-        sim_stats: stats,
-        team_role: spec.role,
-        team_sector: spec.sector,
-      },
-    };
-
-    team.push(selfHealAccount(rawTeam, usedAvatars, pool));
-  }
-
-  applyOnlinePopulationBalance(army, team, nowMs);
-
-  if (!options?.excludeAvatarUrls && !options?.excludeNicks) {
     ramCacheKey = bucketKey;
     ramArmyList = army;
     ramTeamList = team;
@@ -1258,7 +1249,36 @@ function buildArmyAndTeamSnapshot(options?: {
     }
   }
 
-  return { army, team };
+  if (!options?.excludeAvatarUrls && !options?.excludeNicks) {
+    return { army: ramArmyList, team: ramTeamList };
+  }
+
+  const blockedAvatars = new Set<string>(options.excludeAvatarUrls ?? []);
+  const blockedNicks = new Set<string>(
+    Array.from(options.excludeNicks ?? []).map((n) => n.trim().toLowerCase()),
+  );
+  if (blockedAvatars.size === 0 && blockedNicks.size === 0) {
+    return { army: ramArmyList, team: ramTeamList };
+  }
+
+  const pool = getCachedRobloxAvatarPool();
+  const resolveRecord = (rec: SimulatedMemberRecord): SimulatedMemberRecord => {
+    const nickCollision = blockedNicks.has(rec.nick.trim().toLowerCase());
+    const avatarCollision = blockedAvatars.has(rec.avatarDataUrl);
+    if (!nickCollision && !avatarCollision) return rec;
+    return {
+      ...rec,
+      nick: nickCollision ? `${rec.nick}_${rec.simIndex + 1}` : rec.nick,
+      avatarDataUrl: avatarCollision
+        ? createUniqueBotAvatarDataUrl(rec.simIndex, blockedAvatars, pool)
+        : rec.avatarDataUrl,
+    };
+  };
+
+  return {
+    army: ramArmyList.map(resolveRecord),
+    team: ramTeamList.map(resolveRecord),
+  };
 }
 
 export function getSimulatedArmySnapshot(options?: {

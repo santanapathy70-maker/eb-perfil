@@ -100,7 +100,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      { rel: "stylesheet", href: appCss },
+      ...(appCss ? [{ rel: "stylesheet", href: appCss }] : []),
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "manifest", href: "/manifest.json" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
@@ -144,17 +144,19 @@ function RootComponent() {
       if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
     });
 
-    const onLoadSw = () => {
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("/sw.js").catch(() => {});
-      }
-    };
     if ("serviceWorker" in navigator) {
-      if (document.readyState === "complete") {
-        onLoadSw();
-      } else {
-        window.addEventListener("load", onLoadSw, { once: true });
-      }
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
+        .catch(() => {});
+    }
+    if (typeof caches !== "undefined") {
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(keys.filter((k) => k.startsWith("eb-perfil")).map((k) => caches.delete(k))),
+        )
+        .catch(() => {});
     }
 
     let active = true;
@@ -186,7 +188,6 @@ function RootComponent() {
 
     return () => {
       active = false;
-      window.removeEventListener("load", onLoadSw);
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(initialTimer);
       data.subscription.unsubscribe();

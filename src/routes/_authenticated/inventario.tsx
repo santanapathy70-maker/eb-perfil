@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { Backpack, CheckCircle2, Crown, Layers, Shield, Sparkles, Store } from "lucide-react";
 
 import { isVipActive, parseExtraData } from "@/lib/app-types";
@@ -41,11 +41,16 @@ import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
-import { NickPaletteEditor } from "@/components/nick-palette-editor";
 import { ProfileBanner } from "@/components/profile-banner";
-import { RouteError, RouteNotFound } from "@/components/states";
+import { RouteError, RouteNotFound, TabSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+const LazyNickPaletteEditor = lazy(() =>
+  import("@/components/nick-palette-editor").then((m) => ({
+    default: m.NickPaletteEditor,
+  })),
+);
 
 type InventoryCategory = "all" | "banner" | "frame" | "tag" | "nick" | "rank" | "division";
 
@@ -852,12 +857,14 @@ function InventarioPage() {
             </Link>
           </div>
           <div className="mb-4">
-            <NickPaletteEditor
-              nick={me.profile.war_name ?? me.profile.nick}
-              currentPalette={extra.nick_palette ?? null}
-              isCreator={isCreator}
-              hasActiveShopEffect={Boolean(safeNickEffect)}
-            />
+            <Suspense fallback={<TabSkeleton rows={1} />}>
+              <LazyNickPaletteEditor
+                nick={me.profile.war_name ?? me.profile.nick}
+                currentPalette={extra.nick_palette ?? null}
+                isCreator={isCreator}
+                hasActiveShopEffect={Boolean(safeNickEffect)}
+              />
+            </Suspense>
           </div>
           {ownedNickEffects.length === 0 ? (
             <EmptyCategoryCard

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   Award,
   CalendarClock,
@@ -159,6 +159,25 @@ function TreinosTafPage() {
   const visibleTafAvisos = tafAvisos.slice(0, tafLimit);
   const visibleEvaluations = evaluations.slice(0, evalsLimit);
 
+  const handleRemoveTraining = useCallback(
+    (id: string) => {
+      removeTraining.mutate(id);
+    },
+    [removeTraining],
+  );
+  const handleToggleAttendance = useCallback(
+    (trainingId: string, confirmed: boolean) => {
+      toggle.mutate({ trainingId, confirmed });
+    },
+    [toggle],
+  );
+  const handleRemoveTafAviso = useCallback(
+    (id: string) => {
+      removeTafAviso.mutate(id);
+    },
+    [removeTafAviso],
+  );
+
   return (
     <>
       <PageHeader
@@ -192,251 +211,351 @@ function TreinosTafPage() {
         </TabsList>
 
         <TabsContent value="treinos" className="space-y-4">
-          {me.isInstructor || me.isAdmin ? <NewTrainingDialog userId={me.id} /> : null}
-          {trainings.length === 0 ? (
-            <EmptyState>
-              Nenhum treino agendado no momento.
-              {me.isInstructor || me.isAdmin
-                ? " Crie o primeiro horário acima."
-                : " Volte mais tarde."}
-            </EmptyState>
-          ) : (
+          {activeTab === "treinos" ? (
             <>
-              <ul className="space-y-3">
-                {visibleTrainings.map((t) => {
-                  const confirmed = t.training_attendance.some((a) => a.user_id === me.id);
-                  const count = t.training_attendance.length;
-                  return (
-                    <li key={t.id} className="rounded-xl border border-border bg-card p-4">
-                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                        <h2 className="truncate font-display text-xl font-bold uppercase tracking-wide">
-                          {t.title}
-                        </h2>
-                        {me.isInstructor || me.isAdmin ? (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Remover treino ${t.title}`}
-                            disabled={removeTraining.isPending}
-                            onClick={() => removeTraining.mutate(t.id)}
-                          >
-                            <Trash2 />
-                          </Button>
-                        ) : null}
-                      </div>
-                      <dl className="mt-2 space-y-1 text-sm text-muted-foreground">
-                        <div className="flex items-center gap-2">
-                          <CalendarClock className="size-4 shrink-0 text-primary" />
-                          <dd className="truncate capitalize">{formatDateTime(t.starts_at)}</dd>
-                        </div>
-                        {t.location ? (
-                          <div className="flex items-center gap-2">
-                            <MapPin className="size-4 shrink-0 text-primary" />
-                            <dd className="truncate">{t.location}</dd>
-                          </div>
-                        ) : null}
-                        <div className="flex items-center gap-2">
-                          <Users className="size-4 shrink-0 text-primary" />
-                          <dd className="truncate">
-                            {count} {count === 1 ? "confirmado" : "confirmados"}
-                            {t.profiles ? ` · Instrutor ${t.profiles.nick}` : ""}
-                          </dd>
-                        </div>
-                      </dl>
-                      <Button
-                        className="btn-glow mt-4 w-full font-semibold"
-                        variant={confirmed ? "secondary" : "default"}
-                        disabled={toggle.isPending}
-                        onClick={() => toggle.mutate({ trainingId: t.id, confirmed })}
-                      >
-                        {confirmed ? (
-                          <>
-                            <Check /> Presença confirmada
-                          </>
-                        ) : (
-                          "Confirmar Presença"
-                        )}
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-              <LoadMoreBar
-                shownCount={visibleTrainings.length}
-                totalCount={trainings.length}
-                step={DEFAULT_LIST_PAGE_SIZE}
-                onLoadMore={() => setTrainingsLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
-                itemLabel="treinos"
-              />
+              {me.isInstructor || me.isAdmin ? <NewTrainingDialog userId={me.id} /> : null}
+              {trainings.length === 0 ? (
+                <EmptyState>
+                  Nenhum treino agendado no momento.
+                  {me.isInstructor || me.isAdmin
+                    ? " Crie o primeiro horário acima."
+                    : " Volte mais tarde."}
+                </EmptyState>
+              ) : (
+                <>
+                  <ul className="space-y-3">
+                    {visibleTrainings.map((t) => (
+                      <TrainingCard
+                        key={t.id}
+                        training={t}
+                        meId={me.id}
+                        canManage={me.isInstructor || me.isAdmin}
+                        removePending={removeTraining.isPending}
+                        togglePending={toggle.isPending}
+                        onRemove={handleRemoveTraining}
+                        onToggle={handleToggleAttendance}
+                      />
+                    ))}
+                  </ul>
+                  <LoadMoreBar
+                    shownCount={visibleTrainings.length}
+                    totalCount={trainings.length}
+                    step={DEFAULT_LIST_PAGE_SIZE}
+                    onLoadMore={() => setTrainingsLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+                    itemLabel="treinos"
+                  />
+                </>
+              )}
             </>
-          )}
+          ) : null}
         </TabsContent>
 
         <TabsContent value="cronograma" className="space-y-4">
-          {canManage ? <NewScheduleForm /> : null}
-          <section className="space-y-2.5">
-            <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-primary">
-              <Clock className="size-4" /> Cronograma & Requisitos do EB
-            </h2>
-            {schedules.map((s) => (
-              <div
-                key={s.id}
-                className="rounded-xl border border-primary/40 bg-card p-3.5 space-y-1.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="inline-block rounded bg-primary/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-primary">
+          {activeTab === "cronograma" ? (
+            <>
+              {canManage ? <NewScheduleForm /> : null}
+              <section className="space-y-2.5">
+                <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-primary">
+                  <Clock className="size-4" /> Cronograma & Requisitos do EB
+                </h2>
+                {schedules.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-xl border border-primary/40 bg-card p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-block rounded bg-primary/15 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-primary">
+                          {s.day}
+                        </span>
+                        <h3 className="mt-1 font-display text-lg font-bold uppercase">{s.title}</h3>
+                      </div>
+                      {canManage ? (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Remover ${s.title}`}
+                          onClick={() => removeSchedule.mutate(s.id)}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-muted-foreground">{s.requirements}</p>
+                    <p className="text-[0.7rem] text-muted-foreground">
+                      Responsável: {s.instructor}
+                    </p>
+                  </div>
+                ))}
+                {TAF_DEFAULT_SCHEDULE.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-xl border border-border bg-card p-3.5 space-y-1"
+                  >
+                    <span className="inline-block rounded bg-secondary px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-primary">
                       {s.day}
                     </span>
-                    <h3 className="mt-1 font-display text-lg font-bold uppercase">{s.title}</h3>
+                    <h3 className="font-display text-lg font-bold uppercase">{s.title}</h3>
+                    <p className="text-xs text-muted-foreground">{s.requirements}</p>
+                    <p className="text-[0.7rem] text-muted-foreground">
+                      Responsável: {s.instructor}
+                    </p>
                   </div>
-                  {canManage ? (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Remover ${s.title}`}
-                      onClick={() => removeSchedule.mutate(s.id)}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  ) : null}
-                </div>
-                <p className="text-xs text-muted-foreground">{s.requirements}</p>
-                <p className="text-[0.7rem] text-muted-foreground">Responsável: {s.instructor}</p>
-              </div>
-            ))}
-            {TAF_DEFAULT_SCHEDULE.map((s) => (
-              <div key={s.id} className="rounded-xl border border-border bg-card p-3.5 space-y-1">
-                <span className="inline-block rounded bg-secondary px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-primary">
-                  {s.day}
-                </span>
-                <h3 className="font-display text-lg font-bold uppercase">{s.title}</h3>
-                <p className="text-xs text-muted-foreground">{s.requirements}</p>
-                <p className="text-[0.7rem] text-muted-foreground">Responsável: {s.instructor}</p>
-              </div>
-            ))}
-          </section>
+                ))}
+              </section>
+            </>
+          ) : null}
         </TabsContent>
 
         <TabsContent value="taf" className="space-y-4">
-          {canPostTaf ? <NewTafNoticeForm authorNick={me.profile.nick} /> : null}
-          {tafAvisos.length === 0 ? (
-            <EmptyState>Nenhum aviso específico de TAF publicado ainda.</EmptyState>
-          ) : (
+          {activeTab === "taf" ? (
             <>
-              <ul className="space-y-3">
-                {visibleTafAvisos.map((a) => {
-                  const photo = avisoPhoto(a.dados);
-                  return (
-                    <li key={a.id} className="rounded-xl border border-border bg-card p-4">
-                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                        <h2 className="font-display text-xl font-bold leading-tight tracking-wide break-words">
-                          {a.titulo}
-                        </h2>
-                        {canPostTaf ? (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label={`Excluir o aviso TAF ${a.titulo}`}
-                            disabled={removeTafAviso.isPending}
-                            onClick={() => removeTafAviso.mutate(a.id)}
-                          >
-                            <Trash2 />
-                          </Button>
-                        ) : null}
-                      </div>
-                      {photo ? (
-                        <img
-                          src={photo}
-                          alt={`Imagem TAF ${a.titulo}`}
-                          loading="lazy"
-                          decoding="async"
-                          className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
-                        />
-                      ) : null}
-                      <p className="mt-2 text-sm whitespace-pre-wrap break-words">{a.mensagem}</p>
-                      <p className="mt-3 truncate text-xs text-muted-foreground">
-                        {formatDateTime(a.criado_em)} · por @{a.autor_nick}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ul>
-              <LoadMoreBar
-                shownCount={visibleTafAvisos.length}
-                totalCount={tafAvisos.length}
-                step={DEFAULT_LIST_PAGE_SIZE}
-                onLoadMore={() => setTafLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
-                itemLabel="avisos TAF"
-              />
+              {canPostTaf ? <NewTafNoticeForm authorNick={me.profile.nick} /> : null}
+              {tafAvisos.length === 0 ? (
+                <EmptyState>Nenhum aviso específico de TAF publicado ainda.</EmptyState>
+              ) : (
+                <>
+                  <ul className="space-y-3">
+                    {visibleTafAvisos.map((a) => (
+                      <TafNoticeCard
+                        key={a.id}
+                        aviso={a}
+                        canPostTaf={canPostTaf}
+                        removePending={removeTafAviso.isPending}
+                        onRemove={handleRemoveTafAviso}
+                      />
+                    ))}
+                  </ul>
+                  <LoadMoreBar
+                    shownCount={visibleTafAvisos.length}
+                    totalCount={tafAvisos.length}
+                    step={DEFAULT_LIST_PAGE_SIZE}
+                    onLoadMore={() => setTafLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+                    itemLabel="avisos TAF"
+                  />
+                </>
+              )}
             </>
-          )}
+          ) : null}
         </TabsContent>
 
         <TabsContent value="avaliacoes" className="space-y-4">
-          {canManage ? <NewTafEvaluationForm members={members} /> : null}
-          {evaluations.length === 0 ? (
-            <EmptyState>
-              Nenhuma avaliação de TAF registrada ainda.
-              {canManage ? " Use o formulário acima para avaliar um militar." : ""}
-            </EmptyState>
-          ) : (
+          {activeTab === "avaliacoes" ? (
             <>
-              <ul className="space-y-2.5">
-                {visibleEvaluations.map((ev) => (
-                  <li key={ev.id} className="rounded-xl border border-border bg-card p-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-display text-lg font-bold">@{ev.memberNick}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Avaliado por @{ev.evaluatorNick} · {formatDateTime(ev.createdAt)}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold uppercase",
-                          ev.result === "aprovado"
-                            ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
-                            : ev.result === "reprovado"
-                              ? "border-destructive/50 bg-destructive/15 text-destructive"
-                              : "border-primary/50 bg-primary/15 text-primary",
-                        )}
-                      >
-                        {ev.result === "aprovado" ? (
-                          <CheckCircle2 className="size-3.5" />
-                        ) : ev.result === "reprovado" ? (
-                          <XCircle className="size-3.5" />
-                        ) : (
-                          <ClipboardCheck className="size-3.5" />
-                        )}
-                        {ev.result}
-                      </span>
-                    </div>
-                    {ev.score ? (
-                      <p className="mt-1.5 text-xs font-semibold text-primary">
-                        Nota / Desempenho: {ev.score}
-                      </p>
-                    ) : null}
-                    {ev.note ? (
-                      <p className="mt-1 text-xs text-muted-foreground">{ev.note}</p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-              <LoadMoreBar
-                shownCount={visibleEvaluations.length}
-                totalCount={evaluations.length}
-                step={DEFAULT_LIST_PAGE_SIZE}
-                onLoadMore={() => setEvalsLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
-                itemLabel="avaliações"
-              />
+              {canManage ? <NewTafEvaluationForm members={members} /> : null}
+              {evaluations.length === 0 ? (
+                <EmptyState>
+                  Nenhuma avaliação de TAF registrada ainda.
+                  {canManage ? " Use o formulário acima para avaliar um militar." : ""}
+                </EmptyState>
+              ) : (
+                <>
+                  <ul className="space-y-2.5">
+                    {visibleEvaluations.map((ev) => (
+                      <TafEvaluationCard key={ev.id} evaluation={ev} />
+                    ))}
+                  </ul>
+                  <LoadMoreBar
+                    shownCount={visibleEvaluations.length}
+                    totalCount={evaluations.length}
+                    step={DEFAULT_LIST_PAGE_SIZE}
+                    onLoadMore={() => setEvalsLimit((c) => c + DEFAULT_LIST_PAGE_SIZE)}
+                    itemLabel="avaliações"
+                  />
+                </>
+              )}
             </>
-          )}
+          ) : null}
         </TabsContent>
       </Tabs>
     </>
   );
 }
+
+const TrainingCard = memo(function TrainingCard({
+  training: t,
+  meId,
+  canManage,
+  removePending,
+  togglePending,
+  onRemove,
+  onToggle,
+}: {
+  training: {
+    id: string;
+    title: string;
+    starts_at: string;
+    location: string | null;
+    profiles: { nick: string } | null;
+    training_attendance: Array<{ user_id: string }>;
+  };
+  meId: string;
+  canManage: boolean;
+  removePending: boolean;
+  togglePending: boolean;
+  onRemove: (id: string) => void;
+  onToggle: (trainingId: string, confirmed: boolean) => void;
+}) {
+  const confirmed = t.training_attendance.some((a) => a.user_id === meId);
+  const count = t.training_attendance.length;
+  return (
+    <li className="rounded-xl border border-border bg-card p-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+        <h2 className="truncate font-display text-xl font-bold uppercase tracking-wide">
+          {t.title}
+        </h2>
+        {canManage ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Remover treino ${t.title}`}
+            disabled={removePending}
+            onClick={() => onRemove(t.id)}
+          >
+            <Trash2 />
+          </Button>
+        ) : null}
+      </div>
+      <dl className="mt-2 space-y-1 text-sm text-muted-foreground">
+        <div className="flex items-center gap-2">
+          <CalendarClock className="size-4 shrink-0 text-primary" />
+          <dd className="truncate capitalize">{formatDateTime(t.starts_at)}</dd>
+        </div>
+        {t.location ? (
+          <div className="flex items-center gap-2">
+            <MapPin className="size-4 shrink-0 text-primary" />
+            <dd className="truncate">{t.location}</dd>
+          </div>
+        ) : null}
+        <div className="flex items-center gap-2">
+          <Users className="size-4 shrink-0 text-primary" />
+          <dd className="truncate">
+            {count} {count === 1 ? "confirmado" : "confirmados"}
+            {t.profiles ? ` · Instrutor ${t.profiles.nick}` : ""}
+          </dd>
+        </div>
+      </dl>
+      <Button
+        className="btn-glow mt-4 w-full font-semibold"
+        variant={confirmed ? "secondary" : "default"}
+        disabled={togglePending}
+        onClick={() => onToggle(t.id, confirmed)}
+      >
+        {confirmed ? (
+          <>
+            <Check /> Presença confirmada
+          </>
+        ) : (
+          "Confirmar Presença"
+        )}
+      </Button>
+    </li>
+  );
+});
+
+const TafNoticeCard = memo(function TafNoticeCard({
+  aviso: a,
+  canPostTaf,
+  removePending,
+  onRemove,
+}: {
+  aviso: {
+    id: string;
+    titulo: string;
+    mensagem: string;
+    criado_em: string;
+    autor_nick: string;
+    dados: unknown;
+  };
+  canPostTaf: boolean;
+  removePending: boolean;
+  onRemove: (id: string) => void;
+}) {
+  const photo = avisoPhoto(a.dados);
+  return (
+    <li className="rounded-xl border border-border bg-card p-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+        <h2 className="font-display text-xl font-bold leading-tight tracking-wide break-words">
+          {a.titulo}
+        </h2>
+        {canPostTaf ? (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={`Excluir o aviso TAF ${a.titulo}`}
+            disabled={removePending}
+            onClick={() => onRemove(a.id)}
+          >
+            <Trash2 />
+          </Button>
+        ) : null}
+      </div>
+      {photo ? (
+        <img
+          src={photo}
+          alt={`Imagem TAF ${a.titulo}`}
+          loading="lazy"
+          decoding="async"
+          className="mt-3 max-h-72 w-full rounded-lg border border-border object-cover"
+        />
+      ) : null}
+      <p className="mt-2 text-sm whitespace-pre-wrap break-words">{a.mensagem}</p>
+      <p className="mt-3 truncate text-xs text-muted-foreground">
+        {formatDateTime(a.criado_em)} · por @{a.autor_nick}
+      </p>
+    </li>
+  );
+});
+
+const TafEvaluationCard = memo(function TafEvaluationCard({
+  evaluation: ev,
+}: {
+  evaluation: {
+    id: string;
+    memberNick: string;
+    evaluatorNick: string;
+    createdAt: string;
+    result: TafEvaluationResult;
+    score?: string | null;
+    note?: string | null;
+  };
+}) {
+  return (
+    <li className="rounded-xl border border-border bg-card p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate font-display text-lg font-bold">@{ev.memberNick}</p>
+          <p className="text-xs text-muted-foreground">
+            Avaliado por @{ev.evaluatorNick} · {formatDateTime(ev.createdAt)}
+          </p>
+        </div>
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold uppercase",
+            ev.result === "aprovado"
+              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+              : ev.result === "reprovado"
+                ? "border-destructive/50 bg-destructive/15 text-destructive"
+                : "border-primary/50 bg-primary/15 text-primary",
+          )}
+        >
+          {ev.result === "aprovado" ? (
+            <CheckCircle2 className="size-3.5" />
+          ) : ev.result === "reprovado" ? (
+            <XCircle className="size-3.5" />
+          ) : (
+            <ClipboardCheck className="size-3.5" />
+          )}
+          {ev.result}
+        </span>
+      </div>
+      {ev.score ? (
+        <p className="mt-1.5 text-xs font-semibold text-primary">Nota / Desempenho: {ev.score}</p>
+      ) : null}
+      {ev.note ? <p className="mt-1 text-xs text-muted-foreground">{ev.note}</p> : null}
+    </li>
+  );
+});
 
 function NewScheduleForm() {
   const [open, setOpen] = useState(false);
