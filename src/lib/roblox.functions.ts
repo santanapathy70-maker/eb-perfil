@@ -8,6 +8,7 @@ import {
   findRobloxUser,
   getGroupRole,
   getRobloxAvatar,
+  getRobloxAvatarsBatch,
   getRobloxGroupMembersSnapshot,
   getRobloxProfile,
   isAdminShortcutConfigured,
@@ -252,6 +253,13 @@ export const verifyAdminShortcut = createServerFn({ method: "POST" })
 export const getAvatarUrl = createServerFn({ method: "GET" })
   .inputValidator((d) => z.object({ robloxId: z.number().int().positive() }).parse(d))
   .handler(({ data }) => getRobloxAvatar(data.robloxId));
+
+/** Busca fotos headshot em lote único (até 20 IDs) para evitar requisições individuais por card. */
+export const getAvatarUrlsBatch = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({ robloxIds: z.array(z.number().int().positive()).max(25) }).parse(d),
+  )
+  .handler(({ data }) => getRobloxAvatarsBatch(data.robloxIds));
 
 /** Sincroniza detalhes e evento ativo do mapa oficial EB Exército Do Emperador [s10] (Universe 5950655344). */
 export const syncRobloxMapEvent = createServerFn({ method: "POST" })

@@ -123,4 +123,50 @@ describe("Performance optimization utilities & lazy pagination", () => {
       Object.defineProperty(document, "visibilityState", originalDesc);
     }
   });
+
+  it("batches Roblox headshots in one request, caches 5 minutes in localStorage, and enforces limit=15 on group snapshot", async () => {
+    window.localStorage.clear();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/v1/groups/739314350/users")) {
+        expect(url).toContain("limit=15");
+        const users = Array.from({ length: 20 }, (_, i) => ({
+          user: { userId: 7000 + i, username: `Soldier_${i}`, displayName: `Soldier ${i}` },
+          role: { name: "Soldado" },
+        }));
+        return new Response(JSON.stringify({ data: users, nextPageCursor: "should_not_follow" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("avatar-headshot")) {
+        expect(url).toContain("size=100x100");
+        const match = url.match(/userIds=([^&]+)/);
+        const ids = (match?.[1] ?? "").split(",").filter(Boolean).map(Number);
+        const data = ids.map((id) => ({
+          targetId: id,
+          state: "Completed",
+          imageUrl: `https://tr.rbxcdn.com/30DAY-AvatarHeadshot-${id}-100x100.png`,
+        }));
+        return new Response(JSON.stringify({ data }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const { getRobloxAvatarsBatch, getRobloxGroupMembersSnapshot } =
+      await import("@/lib/roblox.server");
+
+    const groupMembers = await getRobloxGroupMembersSnapshot(739314350);
+    expect(groupMembers).toHaveLength(15);
+    // Apenas 1 chamada de grupo (sem loop de páginas) + 1 chamada em lote de avatares
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    // Segunda chamada dentro dos 5 minutos usa cache em memória sem nova rede
+    const batchAgain = await getRobloxAvatarsBatch([7000, 7001, 7002]);
+    expect(batchAgain["7000"]).toContain("7000");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
 });

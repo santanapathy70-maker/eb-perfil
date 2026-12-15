@@ -1,20 +1,12 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import {
-  ChevronLeft,
-  ChevronRight,
-  RefreshCw,
-  Search,
-  Shield,
-  ShieldAlert,
-  Users,
-} from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, RefreshCw, Search, Shield, ShieldAlert, Users } from "lucide-react";
 
 import {
   buildHybridDirectory,
-  mapEventQuery,
   directoryQuery,
+  mapEventQuery,
   meQuery,
   rpcCall,
   type DirectoryMember,
@@ -42,7 +34,6 @@ import {
   createUniqueBotAvatarDataUrl,
   getSimulatedArmySnapshot,
   getTeamAccountsSnapshot,
-  hydrateLiveRobloxAvatars,
   type MemberOnlineStatus,
   type SimulatedMemberRecord,
 } from "@/lib/simulated-army";
@@ -50,9 +41,13 @@ import { useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
 import {
   DEFAULT_CACHE_TTL_MS,
   DEFAULT_NETWORK_TIMEOUT_MS,
-  fetchWithCacheAndTimeout,
+  ttlCacheGet,
+  ttlCacheGetStale,
+  ttlCacheSet,
   useDebouncedValue,
+  withAbortTimeout,
 } from "@/lib/performance";
+import { fetchBatchRobloxAvatars, readCachedBatchAvatars } from "@/lib/roblox-batch-avatars";
 import { isBannedAvatarUrl } from "@/lib/roblox-avatar-filter";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -72,6 +67,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const PAGE_SIZE = 15;
+const MILITARES_DIR_CACHE_KEY = "militares_directory_5m_v1";
+const MILITARES_GROUP_CACHE_KEY = `militares_group_5m_${GROUP_ID}`;
 
 type DirectoryFilterTab = "todos" | "militares" | "equipe";
 
@@ -96,9 +93,15 @@ export const Route = createFileRoute("/_authenticated/militares/")({
     ],
   }),
   loader: ({ context }) => {
-    void context.queryClient.prefetchQuery(directoryQuery);
     void context.queryClient.prefetchQuery(meQuery);
     void context.queryClient.prefetchQuery(mapEventQuery);
+    // Só dispara atualização em segundo plano se o cache local de 5 minutos expirou
+    if (ttlCacheGet<DirectoryMember[]>(MILITARES_DIR_CACHE_KEY) === null) {
+      void context.queryClient.prefetchQuery({
+        ...directoryQuery,
+        staleTime: DEFAULT_CACHE_TTL_MS,
+      });
+    }
   },
   component: MilitaresPage,
   notFoundComponent: RouteNotFound,
@@ -113,6 +116,34 @@ type CombinedDirectoryEntry =
       statusState?: MemberOnlineStatus;
     })
   | SimulatedMemberRecord;
+
+function convertGroupItemsToDirectory(
+  groupMem: Awaited<ReturnType<typeof fetchRobloxGroupMembers>>,
+): DirectoryMember[] {
+  if (!Array.isArray(groupMem) || groupMem.length === 0) return [];
+  const nowIso = new Date().toISOString();
+  return groupMem.slice(0, PAGE_SIZE).map((gm) => ({
+    id: `rbx_grp_${gm.robloxId}`,
+    nick: gm.nick,
+    war_name: gm.displayName || gm.nick,
+    display_name: gm.displayName || gm.nick,
+    rank: gm.rank,
+    rank_since: nowIso,
+    division: null,
+    group_role: gm.roleName,
+    roblox_id: gm.robloxId,
+    equipped_frame: null,
+    equipped_tag: null,
+    discord_username: null,
+    created_at: nowIso,
+    extra_data: {
+      training_status: syncTrainingStatusForRank(gm.rank, gm.roleName),
+      equipped_banner: null,
+      medals: [],
+      roproxy_avatar_url: gm.avatarUrl ?? null,
+    },
+  }));
+}
 
 function StatusPill({ status }: { status: MemberOnlineStatus }) {
   if (status === "playing") {
@@ -148,20 +179,46 @@ function MilitaresPage() {
 }
 
 function MilitaresPageInner() {
-  const { data: realMembersData, refetch, isFetching, isError } = useQuery(directoryQuery);
-  const { data: me } = useSuspenseQuery(meQuery);
-  const { data: mapEvent } = useSuspenseQuery(mapEventQuery);
+  const queryClient = useQueryClient();
   const { q = "" } = Route.useSearch();
   const safeQ = typeof q === "string" ? q : "";
   const navigate = Route.useNavigate();
-  const autoSnap = useAutonomousSnapshot();
 
-  const [groupSyncMembers, setGroupSyncMembers] = useState<DirectoryMember[]>([]);
-  const [livePoolNonce, setLivePoolNonce] = useState(0);
+  // Passo 1 (0ms): Lê cache salvo de 5 minutos imediatamente sem bloquear a tela
+  const [cachedRealSnapshot, setCachedRealSnapshot] = useState<DirectoryMember[]>(
+    () => ttlCacheGetStale<DirectoryMember[]>(MILITARES_DIR_CACHE_KEY) ?? buildHybridDirectory([]),
+  );
+  const [groupSyncMembers, setGroupSyncMembers] = useState<DirectoryMember[]>(
+    () => ttlCacheGetStale<DirectoryMember[]>(MILITARES_GROUP_CACHE_KEY) ?? [],
+  );
+
+  const { data: me } = useQuery(meQuery);
+  const { data: mapEvent } = useQuery(mapEventQuery);
+  const {
+    data: realMembersData,
+    refetch,
+    isFetching,
+    isError,
+  } = useQuery({
+    ...directoryQuery,
+    staleTime: DEFAULT_CACHE_TTL_MS,
+    refetchOnMount: ttlCacheGet<DirectoryMember[]>(MILITARES_DIR_CACHE_KEY) === null,
+  });
+
+  const autoSnap = useAutonomousSnapshot();
   const [filterTab, setFilterTab] = useState<DirectoryFilterTab>("todos");
-  const [page, setPage] = useState(1);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [searchInput, setSearchInput] = useState(safeQ);
   const debouncedQuery = useDebouncedValue(searchInput, 400);
+  const [batchAvatars, setBatchAvatars] = useState<Record<number, string>>({});
+  const lastBatchKeyRef = useRef("");
+  const manualRefreshControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      manualRefreshControllerRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     setSearchInput(safeQ);
@@ -174,56 +231,56 @@ function MilitaresPageInner() {
     }
   }, [debouncedQuery, safeQ, navigate]);
 
+  // Atualiza cache local de 5 minutos quando directoryQuery traz dados novos
   useEffect(() => {
-    let active = true;
-    void hydrateLiveRobloxAvatars().then(() => {
-      if (active) setLivePoolNonce((n) => n + 1);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (Array.isArray(realMembersData) && realMembersData.length > 0) {
+      setCachedRealSnapshot(realMembersData);
+      ttlCacheSet(MILITARES_DIR_CACHE_KEY, realMembersData, DEFAULT_CACHE_TTL_MS);
+    }
+  }, [realMembersData]);
 
+  // Só busca a 1ª página (limit=15) do grupo 739314350 em segundo plano se o cache de 5 min expirou
   useEffect(() => {
+    const freshGroup = ttlCacheGet<DirectoryMember[]>(MILITARES_GROUP_CACHE_KEY);
+    if (freshGroup !== null) {
+      return;
+    }
     let active = true;
-    void fetchWithCacheAndTimeout(`roblox_group_${GROUP_ID}`, () => fetchRobloxGroupMembers(), {
-      ttlMs: DEFAULT_CACHE_TTL_MS,
-      timeoutMs: DEFAULT_NETWORK_TIMEOUT_MS,
-      label: "Membros do Grupo Roblox",
-      fallback: [],
-    })
+    const controller = new AbortController();
+
+    void withAbortTimeout(
+      async (timeoutSignal) => {
+        if (controller.signal.aborted || timeoutSignal.aborted) return [];
+        return await fetchRobloxGroupMembers();
+      },
+      DEFAULT_NETWORK_TIMEOUT_MS,
+      "Membros do Grupo 739314350",
+    )
       .then((groupMem) => {
-        if (!active || !Array.isArray(groupMem) || groupMem.length === 0) return;
-        const converted: DirectoryMember[] = groupMem.map((gm) => ({
-          id: `rbx_grp_${gm.robloxId}`,
-          nick: gm.nick,
-          war_name: gm.displayName || gm.nick,
-          display_name: gm.displayName || gm.nick,
-          rank: gm.rank,
-          rank_since: new Date().toISOString(),
-          division: null,
-          group_role: gm.roleName,
-          roblox_id: gm.robloxId,
-          equipped_frame: null,
-          equipped_tag: null,
-          discord_username: null,
-          created_at: new Date().toISOString(),
-          extra_data: {
-            training_status: syncTrainingStatusForRank(gm.rank, gm.roleName),
-            equipped_banner: null,
-            medals: [],
-            roproxy_avatar_url: gm.avatarUrl ?? null,
-          },
-        }));
-        setGroupSyncMembers(converted);
+        if (!active || controller.signal.aborted) return;
+        const converted = convertGroupItemsToDirectory(groupMem);
+        if (converted.length > 0) {
+          ttlCacheSet(MILITARES_GROUP_CACHE_KEY, converted, DEFAULT_CACHE_TTL_MS);
+          setGroupSyncMembers(converted);
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        // Mantém o cache/fallback local de 0ms em caso de timeout de 3s
+      });
+
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 
-  const viewerIsCreator = isCreatorIdentity(me.profile.roblox_id, me.profile.nick, me.profile.rank);
+  const meId = me?.id ?? "";
+  const meRobloxId = me?.profile.roblox_id ?? null;
+  const viewerIsCreator = isCreatorIdentity(
+    me?.profile.roblox_id,
+    me?.profile.nick,
+    me?.profile.rank,
+  );
   const banAccountAction = useAction(
     (userId: string) => rpcCall("ban_app_account", { _user_id: userId }, "Erro ao banir conta."),
     { refresh: ["directory"], success: () => "Conta banida do aplicativo!" },
@@ -234,12 +291,35 @@ function MilitaresPageInner() {
     [banAccountAction],
   );
 
-  const realMembers = realMembersData ?? buildHybridDirectory([]);
-  const simEnabled = me.globalConfig?.simulatedOnlineEnabled !== false;
+  const handleManualRefresh = useCallback(() => {
+    manualRefreshControllerRef.current?.abort();
+    const controller = new AbortController();
+    manualRefreshControllerRef.current = controller;
+    void Promise.allSettled([
+      withAbortTimeout(() => refetch(), DEFAULT_NETWORK_TIMEOUT_MS, "Atualizar Militares"),
+      withAbortTimeout(
+        async () => {
+          if (controller.signal.aborted) return;
+          const groupMem = await fetchRobloxGroupMembers();
+          if (controller.signal.aborted) return;
+          const converted = convertGroupItemsToDirectory(groupMem);
+          if (converted.length > 0) {
+            ttlCacheSet(MILITARES_GROUP_CACHE_KEY, converted, DEFAULT_CACHE_TTL_MS);
+            setGroupSyncMembers(converted);
+          }
+        },
+        DEFAULT_NETWORK_TIMEOUT_MS,
+        "Grupo Roblox",
+      ),
+    ]);
+  }, [refetch]);
+
+  const realMembers =
+    realMembersData && realMembersData.length > 0 ? realMembersData : cachedRealSnapshot;
+  const simEnabled = me?.globalConfig?.simulatedOnlineEnabled !== false;
+  const themeKey = mapEvent?.themeKey ?? "nova_temporada";
 
   const { simulatedMembers, teamMembers } = useMemo(() => {
-    void livePoolNonce;
-    void autoSnap.tick;
     const excludeNicks = [
       ...realMembers.map((m) => m.nick),
       ...groupSyncMembers.map((m) => m.nick),
@@ -247,15 +327,15 @@ function MilitaresPageInner() {
     return {
       simulatedMembers: getSimulatedArmySnapshot({
         enabled: simEnabled,
-        activeEventTheme: mapEvent.themeKey,
+        activeEventTheme: themeKey,
         excludeNicks,
       }),
       teamMembers: getTeamAccountsSnapshot({
         enabled: simEnabled,
-        activeEventTheme: mapEvent.themeKey,
+        activeEventTheme: themeKey,
       }),
     };
-  }, [simEnabled, mapEvent.themeKey, realMembers, groupSyncMembers, livePoolNonce, autoSnap.tick]);
+  }, [simEnabled, themeKey, realMembers, groupSyncMembers]);
 
   const combinedMembers = useMemo(() => {
     const byId = new Map<string, CombinedDirectoryEntry>();
@@ -329,42 +409,103 @@ function MilitaresPageInner() {
     );
   }, [combinedMembers, debouncedQuery]);
 
-  const totalPages = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-
+  // Sempre volta para os 15 primeiros ao trocar filtro ou busca
   useEffect(() => {
-    setPage(1);
+    setVisibleCount(PAGE_SIZE);
   }, [debouncedQuery, filterTab]);
 
+  const rawShown = useMemo(() => found.slice(0, visibleCount), [found, visibleCount]);
+
+  // Busca avatares em LOTE ÚNICO apenas para os IDs reais visíveis que ainda não estão no cache de 5 min
+  const visibleRealIds = useMemo(() => {
+    const ids: number[] = [];
+    const seen = new Set<number>();
+    for (const member of rawShown) {
+      const uid = member.roblox_id;
+      if (!uid || seen.has(uid)) continue;
+      if (member.isSimulated) continue;
+      if (member.avatarDataUrl && !isBannedAvatarUrl(member.avatarDataUrl)) continue;
+      seen.add(uid);
+      ids.push(uid);
+    }
+    return ids;
+  }, [rawShown]);
+
+  useEffect(() => {
+    if (visibleRealIds.length === 0) return;
+    const syncHits = readCachedBatchAvatars(visibleRealIds);
+    const missing = visibleRealIds.filter((id) => !syncHits[id]);
+
+    if (Object.keys(syncHits).length > 0) {
+      setBatchAvatars((prev) => {
+        let changed = false;
+        for (const [k, v] of Object.entries(syncHits)) {
+          if (prev[Number(k)] !== v) {
+            changed = true;
+            break;
+          }
+        }
+        return changed ? { ...prev, ...syncHits } : prev;
+      });
+    }
+
+    if (missing.length === 0) return;
+    const batchKey = missing.slice(0, 20).join(",");
+    if (lastBatchKeyRef.current === batchKey) return;
+    lastBatchKeyRef.current = batchKey;
+
+    const controller = new AbortController();
+    let active = true;
+
+    void fetchBatchRobloxAvatars(missing.slice(0, 20), {
+      queryClient,
+      signal: controller.signal,
+    }).then((resolved) => {
+      if (!active || controller.signal.aborted) return;
+      if (Object.keys(resolved).length > 0) {
+        setBatchAvatars((prev) => ({ ...prev, ...resolved }));
+      }
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [visibleRealIds, queryClient]);
+
   const shown = useMemo(() => {
-    void livePoolNonce;
-    const start = (safePage - 1) * PAGE_SIZE;
-    const rawSlice = found.slice(start, start + PAGE_SIZE);
     const usedUrls = new Set<string>();
-    return rawSlice.map((member, index): CombinedDirectoryEntry => {
+    return rawShown.map((member, index): CombinedDirectoryEntry => {
+      const batchUrl = member.roblox_id ? batchAvatars[member.roblox_id] : undefined;
+      const candidate = batchUrl && !isBannedAvatarUrl(batchUrl) ? batchUrl : member.avatarDataUrl;
       const isCreator = isCreatorIdentity(member.roblox_id, member.nick, member.rank);
+
       if (isCreator) {
-        if (member.avatarDataUrl && !isBannedAvatarUrl(member.avatarDataUrl)) {
-          usedUrls.add(member.avatarDataUrl);
-          return member;
+        if (candidate && !isBannedAvatarUrl(candidate)) {
+          usedUrls.add(candidate);
+          return member.avatarDataUrl === candidate
+            ? member
+            : { ...member, avatarDataUrl: candidate };
         }
         return member.isSimulated ? member : { ...member, avatarDataUrl: null };
       }
-      const candidate = member.avatarDataUrl;
+
       if (candidate && !isBannedAvatarUrl(candidate) && !usedUrls.has(candidate)) {
         usedUrls.add(candidate);
-        return member;
+        return member.avatarDataUrl === candidate
+          ? member
+          : { ...member, avatarDataUrl: candidate };
       }
-      if (member.roblox_id && (!candidate || isBannedAvatarUrl(candidate)) && !member.isSimulated) {
-        return { ...member, avatarDataUrl: null };
-      }
-      const uniqueFallback = createUniqueBotAvatarDataUrl(start + index * 3 + 1, usedUrls);
+
+      const uniqueFallback = createUniqueBotAvatarDataUrl(index * 3 + 1, usedUrls);
       return {
         ...member,
         avatarDataUrl: uniqueFallback,
       };
     });
-  }, [found, safePage, livePoolNonce]);
+  }, [rawShown, batchAvatars]);
+
+  const hasMore = shown.length < found.length;
 
   return (
     <>
@@ -375,8 +516,8 @@ function MilitaresPageInner() {
           size="sm"
           variant="outline"
           disabled={isFetching}
-          onClick={() => void refetch()}
-          className="gap-1.5 border-primary/40 text-xs font-bold text-primary hover:bg-primary/10"
+          onClick={handleManualRefresh}
+          className="touch-manipulation gap-1.5 border-primary/40 text-xs font-bold text-primary hover:bg-primary/10"
         >
           <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
           {isFetching ? "Atualizando..." : "Tentar de novo / Recarregar"}
@@ -386,15 +527,15 @@ function MilitaresPageInner() {
       {isError ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
           <span>
-            Rede externa instável. Exibindo contingência híbrida local (Creator, contas salvas e
-            6.030 contas ativas).
+            Rede externa instável. Exibindo cache instantâneo local (Creator, contas salvas e
+            diretório salvo).
           </span>
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            onClick={() => void refetch()}
-            className="h-7 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+            onClick={handleManualRefresh}
+            className="h-7 touch-manipulation text-xs font-bold text-amber-300 hover:bg-amber-500/20"
           >
             Tentar de novo
           </Button>
@@ -422,7 +563,7 @@ function MilitaresPageInner() {
             size="sm"
             variant={filterTab === tab.id ? "default" : "outline"}
             onClick={() => setFilterTab(tab.id)}
-            className="text-xs font-bold"
+            className="touch-manipulation text-xs font-bold"
           >
             {tab.id === "equipe" ? <Shield className="mr-1 size-3.5" /> : null}
             {tab.label}
@@ -445,8 +586,8 @@ function MilitaresPageInner() {
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Users className="size-3.5 text-primary" />
-          {found.length.toLocaleString("pt-BR")} {found.length === 1 ? "militar" : "militares"} ·{" "}
-          {GROUP_NAME} · ID {GROUP_ID}
+          Exibindo {shown.length.toLocaleString("pt-BR")} de {found.length.toLocaleString("pt-BR")}{" "}
+          {found.length === 1 ? "militar" : "militares"} · {GROUP_NAME} · ID {GROUP_ID}
         </span>
         {simEnabled ? (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -474,9 +615,9 @@ function MilitaresPageInner() {
             <MilitaryDirectoryCard
               key={m.id}
               member={m}
-              uniqueSeed={(safePage - 1) * PAGE_SIZE + idx + 1}
-              meId={me.id}
-              meRobloxId={me.profile.roblox_id}
+              uniqueSeed={idx + 1}
+              meId={meId}
+              meRobloxId={meRobloxId}
               viewerIsCreator={viewerIsCreator}
               banPending={banAccountAction.isPending}
               onBanAccount={handleBanAccount}
@@ -485,39 +626,21 @@ function MilitaresPageInner() {
         </ul>
       )}
 
-      {/* Paginação sob demanda leve (apenas 15 cards da página atual renderizados) */}
-      {found.length > PAGE_SIZE ? (
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={safePage <= 1}
-            onClick={() => {
-              setPage((p) => Math.max(1, p - 1));
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-            className="gap-1 font-bold"
-          >
-            <ChevronLeft className="size-4" /> Anterior
-          </Button>
-          <span className="font-semibold text-muted-foreground">
-            Página <strong className="text-foreground">{safePage}</strong> de{" "}
-            <strong className="text-foreground">{totalPages}</strong> · Exibindo {shown.length} de{" "}
-            {found.length.toLocaleString("pt-BR")} militares
+      {hasMore ? (
+        <div className="mt-5 flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-xs">
+          <span className="text-muted-foreground">
+            Exibindo <strong className="text-foreground">{shown.length}</strong> de{" "}
+            <strong className="text-foreground">{found.length.toLocaleString("pt-BR")}</strong>{" "}
+            militares
           </span>
           <Button
             type="button"
             variant="default"
             size="sm"
-            disabled={safePage >= totalPages}
-            onClick={() => {
-              setPage((p) => Math.min(totalPages, p + 1));
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-            className="gap-1 font-bold"
+            onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+            className="w-full max-w-xs touch-manipulation font-bold"
           >
-            Carregar mais 15 <ChevronRight className="size-4" />
+            Carregar mais 15
           </Button>
         </div>
       ) : null}
@@ -591,7 +714,7 @@ const MilitaryDirectoryCard = memo(function MilitaryDirectoryCard({
         <Link
           to="/militares/$id"
           params={{ id: m.id }}
-          className="flex min-w-0 flex-1 items-start gap-3"
+          className="flex min-w-0 flex-1 touch-manipulation items-start gap-3"
         >
           <MemberAvatar
             robloxId={m.roblox_id}
@@ -600,6 +723,7 @@ const MilitaryDirectoryCard = memo(function MilitaryDirectoryCard({
             frame={safeFrame}
             className="size-11 shrink-0"
             lite
+            disableIndividualFetch
           />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -668,7 +792,7 @@ const MilitaryDirectoryCard = memo(function MilitaryDirectoryCard({
             disabled={banPending}
             title="Banir conta do aplicativo"
             onClick={() => onBanAccount(m.id)}
-            className="size-8 shrink-0 text-destructive hover:bg-destructive/15"
+            className="size-8 shrink-0 touch-manipulation text-destructive hover:bg-destructive/15"
           >
             <ShieldAlert className="size-4" />
           </Button>

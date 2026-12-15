@@ -182,6 +182,7 @@ export const MemberAvatar = memo(function MemberAvatar({
   studioFrameOverride,
   uniqueSeed = 0,
   lite = false,
+  disableIndividualFetch = false,
   className,
 }: {
   robloxId: number | null;
@@ -190,12 +191,17 @@ export const MemberAvatar = memo(function MemberAvatar({
   studioFrameOverride?: StudioItem | null | undefined;
   uniqueSeed?: number | undefined;
   lite?: boolean | undefined;
+  disableIndividualFetch?: boolean | undefined;
   className?: string | undefined;
 }) {
   const instanceId = useId();
   const ownerKey = robloxId ? `rbx:${robloxId}` : `inst:${instanceId}`;
   const validInputProp = avatarDataUrl && !isBannedAvatarUrl(avatarDataUrl) ? avatarDataUrl : null;
-  const { data: fetchedUrl } = useQuery(avatarQuery(validInputProp ? null : robloxId));
+  const shouldFetchIndividual = !disableIndividualFetch && !validInputProp && Boolean(robloxId);
+  const { data: fetchedUrl } = useQuery({
+    ...avatarQuery(shouldFetchIndividual ? robloxId : null),
+    enabled: shouldFetchIndividual,
+  });
   const [poolVersion, setPoolVersion] = useState(0);
 
   useEffect(() => {
@@ -363,14 +369,14 @@ export const MemberAvatar = memo(function MemberAvatar({
       ) : null}
       <div
         className={cn(
-          "relative z-10 grid size-full place-items-center overflow-hidden rounded-xl bg-background/85",
+          "relative z-10 grid size-full place-items-center overflow-hidden rounded-full bg-zinc-700/60",
           hasFrameMedia ? "ring-2 ring-white/30" : "",
         )}
       >
         <img
           src={imgSrc}
           alt="Avatar 3D Roblox"
-          className="size-full object-cover opacity-100"
+          className="size-full rounded-full bg-zinc-700/60 object-cover opacity-100"
           referrerPolicy="no-referrer"
           loading="lazy"
           decoding="async"

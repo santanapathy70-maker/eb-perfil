@@ -2,7 +2,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { rankForGroupRole, syncTrainingStatusForRank } from "./ranks";
 import { isBannedAvatarUrl, markStarterAvatarUrlBanned } from "./roblox-avatar-filter";
-import { verifyUsersAdvancedSkinsBatch } from "./roblox-avatars.server";
 import { queuedFetchJson } from "./roblox-rate-queue";
 
 export const ROBLOX_GROUP_ID = 739314350;
@@ -197,8 +196,8 @@ export async function getRobloxAvatar(robloxId: number): Promise<string | null> 
     return cached.url;
   }
   const candidates = [
-    `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
-    `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${robloxId}&size=150x150&format=Png&isCircular=false`,
+    `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${robloxId}&size=100x100&format=Png&isCircular=false`,
+    `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${robloxId}&size=100x100&format=Png&isCircular=false`,
     `https://thumbnails.roproxy.com/v1/users/avatar-bust?userIds=${robloxId}&size=420x420&format=Png&isCircular=false`,
   ];
   for (const url of candidates) {
@@ -216,6 +215,91 @@ export async function getRobloxAvatar(robloxId: number): Promise<string | null> 
     }
   }
   return cached?.url ?? null;
+}
+
+/** Busca avatares em lote único (até 20 IDs por chamada) com cache de 5 minutos e timeout de 3 segundos via AbortController. */
+export async function getRobloxAvatarsBatch(
+  robloxIds: readonly number[],
+): Promise<Record<string, string>> {
+  const now = Date.now();
+  const result: Record<string, string> = {};
+  const missingIds: number[] = [];
+  const seen = new Set<number>();
+
+  for (const rawId of robloxIds) {
+    if (!Number.isSafeInteger(rawId) || rawId <= 0 || seen.has(rawId)) continue;
+    seen.add(rawId);
+    const cached = serverAvatarCache.get(rawId);
+    if (cached && cached.expiresAt > now) {
+      if (cached.url && !isBannedAvatarUrl(cached.url)) {
+        result[String(rawId)] = cached.url;
+      }
+      continue;
+    }
+    if (missingIds.length < 20) {
+      missingIds.push(rawId);
+    }
+  }
+
+  if (missingIds.length === 0) return result;
+
+  const idsCsv = missingIds.join(",");
+  const endpoints = [
+    `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=100x100&format=Png&isCircular=false`,
+    `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=100x100&format=Png&isCircular=false`,
+  ];
+
+  for (const endpoint of endpoints) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ROBLOX_PROXY_TIMEOUT_MS);
+    try {
+      const json = (await robloxJson(endpoint, { signal: controller.signal })) as {
+        data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
+      };
+      const rows = Array.isArray(json.data) ? json.data : [];
+      const freq = new Map<string, number>();
+      for (const row of rows) {
+        if (
+          row.state === "Completed" &&
+          typeof row.imageUrl === "string" &&
+          row.imageUrl.startsWith("https://") &&
+          !isBannedAvatarUrl(row.imageUrl)
+        ) {
+          freq.set(row.imageUrl, (freq.get(row.imageUrl) ?? 0) + 1);
+        }
+      }
+
+      for (const row of rows) {
+        if (
+          row.state === "Completed" &&
+          typeof row.targetId === "number" &&
+          typeof row.imageUrl === "string" &&
+          row.imageUrl.startsWith("https://") &&
+          !isBannedAvatarUrl(row.imageUrl)
+        ) {
+          if ((freq.get(row.imageUrl) ?? 0) > 1) {
+            markStarterAvatarUrlBanned(row.imageUrl);
+            continue;
+          }
+          result[String(row.targetId)] = row.imageUrl;
+          serverAvatarCache.set(row.targetId, {
+            url: row.imageUrl,
+            expiresAt: Date.now() + ROBLOX_CACHE_TTL_MS,
+          });
+        }
+      }
+
+      if (Object.keys(result).length > 0 || rows.length > 0) {
+        return result;
+      }
+    } catch {
+      // Try next endpoint
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return result;
 }
 
 /** The member's role name in the EB Emperor group (739314350), or null when not a member. */
@@ -268,7 +352,6 @@ type GroupUsersPage = {
 
 export async function getRobloxGroupMembersSnapshot(
   groupId = ROBLOX_GROUP_ID,
-  maxPages = 1,
 ): Promise<RobloxGroupMemberItem[]> {
   const cached = serverGroupSnapshotCache.get(groupId);
   if (cached && cached.expiresAt > Date.now()) {
@@ -277,137 +360,57 @@ export async function getRobloxGroupMembersSnapshot(
 
   try {
     const byId = new Map<number, RobloxGroupMemberItem>();
-    const seenCursors = new Set<string>();
-    let cursor: string | null = null;
+    const qs = "limit=15&sortOrder=Desc";
+    let usersJson: GroupUsersPage | null = null;
 
-    for (let page = 0; page < Math.max(1, maxPages); page++) {
-      const qs = `limit=25&sortOrder=Desc${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    for (const url of [
+      `https://groups.roproxy.com/v1/groups/${groupId}/users?${qs}`,
+      `https://groups.roblox.com/v1/groups/${groupId}/users?${qs}`,
+    ]) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), ROBLOX_PROXY_TIMEOUT_MS);
-      let usersJson: GroupUsersPage | null = null;
-
       try {
-        usersJson = (await robloxJson(
-          `https://groups.roproxy.com/v1/groups/${groupId}/users?${qs}`,
-          {
-            signal: controller.signal,
-          },
-        )) as typeof usersJson;
+        usersJson = (await robloxJson(url, { signal: controller.signal })) as GroupUsersPage | null;
+        if (usersJson && Array.isArray(usersJson.data)) break;
       } catch {
-        try {
-          usersJson = (await robloxJson(
-            `https://groups.roblox.com/v1/groups/${groupId}/users?${qs}`,
-            { signal: controller.signal },
-          )) as typeof usersJson;
-        } catch {
-          usersJson = null;
-        }
+        usersJson = null;
       } finally {
         clearTimeout(timer);
       }
+    }
 
-      const typedJson = usersJson as GroupUsersPage | null;
-      const rawRows = Array.isArray(typedJson?.data) ? typedJson.data : [];
-      for (const row of rawRows) {
-        const uid = row.user?.userId;
-        const uname = (row.user?.username ?? "").trim();
-        if (!uid || !uname || byId.has(uid)) continue;
-        const roleName = (row.role?.name ?? "Recruta").trim() || "Recruta";
-        const groupRank = rankForGroupRole(roleName);
-        byId.set(uid, {
-          robloxId: uid,
-          nick: uname,
-          displayName: (row.user?.displayName ?? uname).trim() || uname,
-          roleName,
-          rank: groupRank?.rank ?? roleName,
-          avatarUrl: null,
-        });
-      }
-
-      const nextCursor =
-        typeof typedJson?.nextPageCursor === "string" && typedJson.nextPageCursor.trim().length > 0
-          ? typedJson.nextPageCursor.trim()
-          : null;
-      if (!nextCursor || seenCursors.has(nextCursor)) break;
-      seenCursors.add(nextCursor);
-      cursor = nextCursor;
+    const rawRows = Array.isArray(usersJson?.data) ? usersJson.data : [];
+    for (const row of rawRows) {
+      const uid = row.user?.userId;
+      const uname = (row.user?.username ?? "").trim();
+      if (!uid || !uname || byId.has(uid)) continue;
+      const roleName = (row.role?.name ?? "Recruta").trim() || "Recruta";
+      const groupRank = rankForGroupRole(roleName);
+      byId.set(uid, {
+        robloxId: uid,
+        nick: uname,
+        displayName: (row.user?.displayName ?? uname).trim() || uname,
+        roleName,
+        rank: groupRank?.rank ?? roleName,
+        avatarUrl: null,
+      });
+      if (byId.size >= 15) break;
     }
 
     const members = Array.from(byId.values()).slice(0, 15);
     if (members.length === 0) return cached?.items ?? [];
 
-    // Busca rápida de thumbnails Headshot 150x150 com timeout estrito de 3s
-    const thumbMap = new Map<number, string>();
-    const urlFrequency = new Map<string, number>();
-    const idsCsv = members.map((m) => m.robloxId).join(",");
-    try {
-      const hsJson = await queuedFetchJson<{
-        data?: Array<{ targetId?: number; state?: string; imageUrl?: string | null }>;
-      }>(
-        `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${idsCsv}&size=150x150&format=Png&isCircular=false`,
-        undefined,
-        { timeoutMs: ROBLOX_PROXY_TIMEOUT_MS, maxRetries: 0 },
-      );
-
-      for (const t of hsJson?.data ?? []) {
-        if (
-          t.state === "Completed" &&
-          typeof t.targetId === "number" &&
-          typeof t.imageUrl === "string" &&
-          !isBannedAvatarUrl(t.imageUrl)
-        ) {
-          thumbMap.set(t.targetId, t.imageUrl);
-          urlFrequency.set(t.imageUrl, (urlFrequency.get(t.imageUrl) ?? 0) + 1);
-        }
-      }
-    } catch {
-      // Fallback silencioso para o pool único
-    }
-
-    for (const [url, count] of urlFrequency.entries()) {
-      if (count > 1) {
-        markStarterAvatarUrlBanned(url);
-      }
-    }
-
-    const candidateIds = members
-      .map((m) => m.robloxId)
-      .filter((uid) => {
-        const url = thumbMap.get(uid);
-        return Boolean(url && (urlFrequency.get(url) ?? 0) === 1 && !isBannedAvatarUrl(url));
-      });
-
-    const { approvedById, rejectedIds, avatarApiResponded } = await verifyUsersAdvancedSkinsBatch(
-      candidateIds,
-      thumbMap,
-      3,
-    );
-
-    const usedUrls = new Set<string>();
-    const verifiedMembers: RobloxGroupMemberItem[] = [];
-
+    // Busca em lote único de thumbnails 100x100 com timeout de 3s via AbortController
+    const avatarBatch = await getRobloxAvatarsBatch(members.map((m) => m.robloxId));
     for (const m of members) {
-      const candidate = thumbMap.get(m.robloxId);
-      if (!candidate || isBannedAvatarUrl(candidate)) continue;
-      if ((urlFrequency.get(candidate) ?? 0) !== 1 || usedUrls.has(candidate)) continue;
-      if (rejectedIds.has(m.robloxId)) continue;
-      if (avatarApiResponded && !approvedById.has(m.robloxId)) continue;
-      usedUrls.add(candidate);
-      m.avatarUrl = candidate;
-      verifiedMembers.push(m);
+      m.avatarUrl = avatarBatch[String(m.robloxId)] ?? null;
     }
 
-    const finalMembers =
-      verifiedMembers.length > 0
-        ? verifiedMembers
-        : members.filter((m) => !rejectedIds.has(m.robloxId));
-    if (finalMembers.length > 0) {
-      serverGroupSnapshotCache.set(groupId, {
-        items: finalMembers,
-        expiresAt: Date.now() + ROBLOX_CACHE_TTL_MS,
-      });
-    }
-    return finalMembers;
+    serverGroupSnapshotCache.set(groupId, {
+      items: members,
+      expiresAt: Date.now() + ROBLOX_CACHE_TTL_MS,
+    });
+    return members;
   } catch (err) {
     console.warn("getRobloxGroupMembersSnapshot error:", err);
     return cached?.items ?? [];
