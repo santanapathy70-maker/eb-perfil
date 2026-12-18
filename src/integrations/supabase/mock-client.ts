@@ -43,6 +43,8 @@ import {
   ROULETTE_COST_COINS,
   SECRET_BANNER_ID,
   SHOP_CATALOG_SEED,
+  dedupeShopEntries,
+  normalizeShopKey,
   SLOT_COST_COINS,
   SUPREME_CREATOR_BANNER_ID,
   VIP_DAILY_BONUS,
@@ -754,6 +756,7 @@ function hydrateStoreDefaults(store: MockStore): MockStore {
       });
     }
   }
+  store.shop_items = dedupeShopEntries(store.shop_items);
   registerStudioItems(extractStudioItemsFromStore(store));
   registerDynamicRanks(extractCustomRanksFromStore(store));
   registerDynamicDivisions(extractCustomDivisionsFromStore(store));
@@ -1497,6 +1500,16 @@ function publishStudioItemToStore(
   } else {
     if (draft.destination === "coin_shop" || draft.destination === "all_shops") {
       const shopKind = draft.kind === "division" ? "division_special" : draft.kind;
+      const normName = normalizeShopKey(draft.name);
+      store.shop_items = store.shop_items.filter(
+        (s) =>
+          s.id !== id &&
+          !(
+            (s.kind === shopKind || (s.kind === "division" && shopKind === "division_special")) &&
+            normName &&
+            normalizeShopKey(s.name) === normName
+          ),
+      );
       store.shop_items.push({
         id,
         kind: shopKind,

@@ -2,11 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { memo, useCallback, useState, type FormEvent } from "react";
 import { ExternalLink, Headphones, LifeBuoy, Send } from "lucide-react";
+import { toast } from "sonner";
 
+import { askSupportBotReply } from "@/lib/ai.functions";
 import { meQuery, rpcCall, supportTicketsQuery } from "@/lib/queries";
 import type { SupportTicket, TicketCategory, TicketStatus } from "@/lib/app-types";
 import {
-  generateTeamTicketReply,
   getTicketMemory,
   pickActiveSectorMembers,
   useAutonomousSnapshot,
@@ -22,6 +23,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+
+const SUPPORT_BOT_ATTENDANT_ID = "team_tickets_lucas_andrade_eb";
+const SUPPORT_BOT_NICK = "Lucas_AndradeEB";
 
 export const Route = createFileRoute("/_authenticated/suporte")({
   head: () => ({
@@ -79,8 +83,85 @@ function SuportePage() {
   const [message, setMessage] = useState("");
   const [proofUrl, setProofUrl] = useState("");
   const [ticketsLimit, setTicketsLimit] = useState(DEFAULT_LIST_PAGE_SIZE);
+  const [typingTickets, setTypingTickets] = useState<Record<string, boolean>>({});
+  const [sendingTickets, setSendingTickets] = useState<Record<string, boolean>>({});
 
   const activeSupportStaff = pickActiveSectorMembers("tickets");
+
+  const setTicketTyping = useCallback((ticketId: string, isTyping: boolean) => {
+    setTypingTickets((prev) => {
+      if (Boolean(prev[ticketId]) === isTyping) return prev;
+      if (!isTyping) {
+        const next = { ...prev };
+        delete next[ticketId];
+        return next;
+      }
+      return { ...prev, [ticketId]: true };
+    });
+  }, []);
+
+  const setTicketSending = useCallback((ticketId: string, isSending: boolean) => {
+    setSendingTickets((prev) => {
+      if (Boolean(prev[ticketId]) === isSending) return prev;
+      if (!isSending) {
+        const next = { ...prev };
+        delete next[ticketId];
+        return next;
+      }
+      return { ...prev, [ticketId]: true };
+    });
+  }, []);
+
+  const triggerBotReply = useCallback(
+    async (params: {
+      ticketId: string;
+      ticketCategory: string;
+      ticketSubject: string;
+      ticketOriginalMessage: string;
+      userNick: string;
+      history: Array<{
+        authorNick: string;
+        isStaff: boolean;
+        message: string;
+        createdAt?: string | undefined;
+      }>;
+      hasBotSpokenBefore: boolean;
+    }) => {
+      setTicketTyping(params.ticketId, true);
+      try {
+        const bot = await askSupportBotReply({
+          data: {
+            ticketCategory: params.ticketCategory,
+            ticketSubject: params.ticketSubject,
+            ticketOriginalMessage: params.ticketOriginalMessage,
+            userNick: params.userNick,
+            history: params.history,
+            hasBotSpokenBefore: params.hasBotSpokenBefore,
+          },
+        });
+        await rpcCall(
+          "reply_support_ticket",
+          {
+            _ticket_id: params.ticketId,
+            _message: bot.reply,
+            _team_attendant_id: bot.attendantId || SUPPORT_BOT_ATTENDANT_ID,
+            _team_attendant_nick: bot.attendantNick || SUPPORT_BOT_NICK,
+          },
+          "Não foi possível registrar a resposta do atendimento.",
+        );
+        await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Não foi possível obter resposta automática do atendimento agora.";
+        toast.error(msg);
+      } finally {
+        setTicketTyping(params.ticketId, false);
+      }
+    },
+    [queryClient, setTicketTyping],
+  );
 
   const createTicket = useAction(
     async () => {
@@ -88,40 +169,31 @@ function SuportePage() {
       const capturedSubject = subject.trim();
       const capturedMessage = message.trim();
 
-      const ticketId = await rpcCall<string>(
-        "create_support_ticket",
-        {
-          _category: capturedCategory,
-          _subject: capturedSubject,
-          _message: capturedMessage,
-          _proof_url: proofUrl,
-        },
-        "Não foi possível abrir o ticket.",
+      const ticketId = String(
+        await rpcCall<string>(
+          "create_support_ticket",
+          {
+            _category: capturedCategory,
+            _subject: capturedSubject,
+            _message: capturedMessage,
+            _proof_url: proofUrl,
+          },
+          "Não foi possível abrir o ticket.",
+        ),
       );
 
-      // Resposta imediata do Setor A (Suporte EB) com Memória Compartilhada
-      try {
-        const auto = generateTeamTicketReply({
-          ticketId: String(ticketId),
-          userNick: me.profile.nick,
-          category: capturedCategory,
-          subject: capturedSubject,
-          userMessage: capturedMessage,
-          existingReplies: [],
-        });
-        await rpcCall(
-          "reply_support_ticket",
-          {
-            _ticket_id: String(ticketId),
-            _message: auto.replyMessage,
-            _team_attendant_id: auto.attendant.id,
-            _team_attendant_nick: auto.attendant.nick,
-          },
-          "",
-        );
-      } catch {
-        // Silencioso: ticket já foi salvo mesmo se resposta automática falhar
-      }
+      await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
+
+      // Aciona Lucas_AndradeEB via Gemini em segundo plano para não travar a abertura do ticket
+      void triggerBotReply({
+        ticketId,
+        ticketCategory: capturedCategory,
+        ticketSubject: capturedSubject,
+        ticketOriginalMessage: capturedMessage,
+        userNick: me.profile.nick,
+        history: [],
+        hasBotSpokenBefore: false,
+      });
 
       return ticketId;
     },
@@ -131,63 +203,71 @@ function SuportePage() {
         setSubject("");
         setMessage("");
         setProofUrl("");
-        return "🎫 Chamado aberto! O Suporte EB já registrou a triagem inicial.";
+        return "🎫 Chamado aberto! Lucas_AndradeEB já está analisando sua mensagem.";
       },
     },
   );
 
-  const reply = useAction(
-    async ({ ticketId, text }: { ticketId: string; text: string }) => {
-      await rpcCall(
-        "reply_support_ticket",
-        { _ticket_id: ticketId, _message: text },
-        "Não foi possível enviar a resposta.",
-      );
-
-      // Troca de turno silenciosa com memória compartilhada (sem repetir saudação ou pergunta)
-      const targetTicket = tickets.find((t) => t.id === ticketId);
-      if (targetTicket && !me.isAdmin) {
-        try {
-          const auto = generateTeamTicketReply({
-            ticketId,
-            userNick: me.profile.nick,
-            category: targetTicket.category,
-            subject: targetTicket.subject,
-            userMessage: text,
-            existingReplies: targetTicket.replies,
-          });
-          await rpcCall(
-            "reply_support_ticket",
-            {
-              _ticket_id: ticketId,
-              _message: auto.replyMessage,
-              _team_attendant_id: auto.attendant.id,
-              _team_attendant_nick: auto.attendant.nick,
-            },
-            "",
-          );
-          await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
-        } catch {
-          // Silencioso
-        }
-      }
-    },
-    {
-      refresh: ["support-tickets", "admin"],
-      success: () => "Resposta enviada ao chamado!",
-    },
-  );
-
   const handleReplySubmit = useCallback(
-    (ticketId: string, text: string, onDone: () => void) => {
-      reply.mutate(
-        { ticketId, text },
-        {
-          onSuccess: onDone,
-        },
+    async (ticket: SupportTicket, rawText: string, onDone: () => void) => {
+      const text = rawText.trim();
+      if (!text || sendingTickets[ticket.id] || typingTickets[ticket.id]) return;
+
+      setTicketSending(ticket.id, true);
+      try {
+        await rpcCall(
+          "reply_support_ticket",
+          { _ticket_id: ticket.id, _message: text },
+          "Não foi possível enviar a resposta.",
+        );
+        onDone();
+        await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
+        toast.success("Resposta enviada ao chamado!");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Não foi possível enviar a resposta.";
+        toast.error(msg);
+        setTicketSending(ticket.id, false);
+        return;
+      } finally {
+        setTicketSending(ticket.id, false);
+      }
+
+      const hasBotSpokenBefore = ticket.replies.some(
+        (r) => r.isStaff || r.authorNick.toLowerCase() === SUPPORT_BOT_NICK.toLowerCase(),
       );
+      const fullHistory = [
+        ...ticket.replies.map((r) => ({
+          authorNick: r.authorNick,
+          isStaff: Boolean(r.isStaff),
+          message: r.message,
+          createdAt: r.createdAt,
+        })),
+        {
+          authorNick: me.profile.nick,
+          isStaff: false,
+          message: text,
+          createdAt: new Date().toISOString(),
+        },
+      ];
+
+      await triggerBotReply({
+        ticketId: ticket.id,
+        ticketCategory: ticket.category,
+        ticketSubject: ticket.subject,
+        ticketOriginalMessage: ticket.message,
+        userNick: me.profile.nick,
+        history: fullHistory,
+        hasBotSpokenBefore,
+      });
     },
-    [reply],
+    [
+      me.profile.nick,
+      queryClient,
+      sendingTickets,
+      setTicketSending,
+      triggerBotReply,
+      typingTickets,
+    ],
   );
 
   const visibleTickets = me.isAdmin ? tickets : tickets.filter((t) => t.userId === me.id);
@@ -209,19 +289,25 @@ function SuportePage() {
         <div className="flex items-center gap-2 font-semibold text-cyan-200">
           <Headphones className="size-4 text-cyan-400" />
           <span>
-            Setor A · {autoSnap.onlineTicketsStaff} Especialistas Suporte EB Online (Memória
-            Compartilhada Contínua)
+            Setor A · {autoSnap.onlineTicketsStaff} Especialistas Suporte EB Online (Atendimento
+            Automático {SUPPORT_BOT_NICK})
           </span>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {activeSupportStaff.slice(0, 3).map((staff) => (
-            <span
-              key={staff.id}
-              className="rounded-md border border-cyan-400/40 bg-background/70 px-2 py-0.5 text-[0.68rem] font-bold text-cyan-200"
-            >
-              🟢 {staff.nick}
-            </span>
-          ))}
+          <span className="rounded-md border border-cyan-400/50 bg-background/80 px-2 py-0.5 text-[0.68rem] font-bold text-cyan-200">
+            🟢 {SUPPORT_BOT_NICK}
+          </span>
+          {activeSupportStaff
+            .filter((staff) => staff.nick !== SUPPORT_BOT_NICK)
+            .slice(0, 2)
+            .map((staff) => (
+              <span
+                key={staff.id}
+                className="rounded-md border border-cyan-400/40 bg-background/70 px-2 py-0.5 text-[0.68rem] font-bold text-cyan-200"
+              >
+                🟢 {staff.nick}
+              </span>
+            ))}
         </div>
       </div>
 
@@ -306,7 +392,8 @@ function SuportePage() {
               <SupportTicketCard
                 key={t.id}
                 ticket={t}
-                replyPending={reply.isPending}
+                replyPending={Boolean(sendingTickets[t.id])}
+                botTyping={Boolean(typingTickets[t.id])}
                 onReply={handleReplySubmit}
               />
             ))}
@@ -327,11 +414,13 @@ function SuportePage() {
 const SupportTicketCard = memo(function SupportTicketCard({
   ticket: t,
   replyPending,
+  botTyping,
   onReply,
 }: {
   ticket: SupportTicket;
   replyPending: boolean;
-  onReply: (ticketId: string, text: string, onDone: () => void) => void;
+  botTyping: boolean;
+  onReply: (ticket: SupportTicket, text: string, onDone: () => void) => void;
 }) {
   const [draft, setDraft] = useState("");
   const memory = getTicketMemory(t.id);
@@ -365,7 +454,7 @@ const SupportTicketCard = memo(function SupportTicketCard({
         </a>
       ) : null}
 
-      {t.replies.length > 0 ? (
+      {t.replies.length > 0 || botTyping ? (
         <div className="mt-3 space-y-2 border-t border-border pt-3">
           {t.replies.map((r) => (
             <div
@@ -380,9 +469,23 @@ const SupportTicketCard = memo(function SupportTicketCard({
                 @{r.authorNick} {r.isStaff ? "· Staff EB" : ""} ·{" "}
                 <span className="text-muted-foreground">{formatDateTime(r.createdAt)}</span>
               </p>
-              <p className="mt-1 text-sm">{r.message}</p>
+              <p className="mt-1 text-sm whitespace-pre-wrap">{r.message}</p>
             </div>
           ))}
+          {botTyping ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-200"
+            >
+              <span className="inline-flex items-center gap-1" aria-hidden="true">
+                <span className="size-1.5 rounded-full bg-cyan-300 animate-bounce" />
+                <span className="size-1.5 rounded-full bg-cyan-300 animate-bounce [animation-delay:0.15s]" />
+                <span className="size-1.5 rounded-full bg-cyan-300 animate-bounce [animation-delay:0.3s]" />
+              </span>
+              <span>{SUPPORT_BOT_NICK} está digitando...</span>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -390,8 +493,8 @@ const SupportTicketCard = memo(function SupportTicketCard({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!draft.trim()) return;
-            onReply(t.id, draft, () => setDraft(""));
+            if (!draft.trim() || replyPending || botTyping) return;
+            onReply(t, draft, () => setDraft(""));
           }}
           className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2"
         >
@@ -399,9 +502,10 @@ const SupportTicketCard = memo(function SupportTicketCard({
             placeholder="Escrever resposta neste chamado..."
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            disabled={replyPending}
           />
-          <Button type="submit" size="sm" disabled={replyPending || !draft.trim()}>
-            <Send className="size-3.5" /> Responder
+          <Button type="submit" size="sm" disabled={replyPending || botTyping || !draft.trim()}>
+            <Send className="size-3.5" /> {replyPending ? "Enviando..." : "Responder"}
           </Button>
         </form>
       ) : null}

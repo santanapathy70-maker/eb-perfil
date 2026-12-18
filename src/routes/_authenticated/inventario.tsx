@@ -28,6 +28,7 @@ import {
   SECRET_BANNER_ID,
   SUPREME_CREATOR_BANNER_ID,
   bannerInfo,
+  dedupeShopEntries,
   frameInfo,
   hasCreatorPrismaticAccess,
   hasZioSecretBannerAccess,
@@ -235,14 +236,14 @@ function InventarioPage() {
     .map((s) => bannerInfo(s.id))
     .filter((b): b is NonNullable<typeof b> => Boolean(b));
 
-  const ownedBanners = [
+  const ownedBanners = dedupeShopEntries([
     ...ALL_BANNERS_LIST.filter((b) => {
       if (b.id === SUPREME_CREATOR_BANNER_ID) return isCreator;
       if (b.id === SECRET_BANNER_ID) return canSeeZioSecret;
       return shop.owned.includes(b.id);
     }),
     ...studioBanners,
-  ];
+  ]);
 
   // 2. Molduras possuídas ou desbloqueadas (+ Estúdio + Eventos)
   const studioFrameIds = allInventoryStudioItems
@@ -260,9 +261,9 @@ function InventarioPage() {
     ]),
   ).filter((id) => !isCreatorExclusiveCosmetic(id) || isCreator);
 
-  const ownedFrames = knownFrameIds
-    .map((id) => frameInfo(id))
-    .filter((f): f is NonNullable<typeof f> => Boolean(f));
+  const ownedFrames = dedupeShopEntries(
+    knownFrameIds.map((id) => frameInfo(id)).filter((f): f is NonNullable<typeof f> => Boolean(f)),
+  );
 
   // 3. Tags possuídas ou desbloqueadas (+ Estúdio + Eventos)
   const studioTags = allInventoryStudioItems
@@ -270,7 +271,7 @@ function InventarioPage() {
     .map((s) => tagInfo(s.id))
     .filter((t): t is NonNullable<typeof t> => Boolean(t));
 
-  const ownedTags = [
+  const ownedTags = dedupeShopEntries([
     ...ALL_TAGS_LIST.filter((t) => {
       if (isCreatorExclusiveCosmetic(t.id)) return isCreator;
       if (shop.owned.includes(t.id)) return true;
@@ -293,7 +294,7 @@ function InventarioPage() {
       return false;
     }),
     ...studioTags,
-  ];
+  ]);
 
   // 4. Estilos de Nick possuídos + Exclusivo Creator + Estúdio
   const studioNickEffects = shop.studioItems
@@ -301,18 +302,20 @@ function InventarioPage() {
     .map((s) => nickEffectInfo(s.id))
     .filter((n): n is NonNullable<typeof n> => Boolean(n));
 
-  const ownedNickEffects = [
+  const ownedNickEffects = dedupeShopEntries([
     ...(isCreator ? [CREATOR_PRISMATIC_NICK] : []),
     ...NICK_EFFECTS.filter((n) => shop.owned.includes(n.id)),
     ...studioNickEffects,
-  ];
+  ]);
 
   // 5. Patentes Limitadas + Patentes do Estúdio + Patentes nos Slots
   const ownedLimitedRanks = LIMITED_SHOP_ITEMS.filter(
     (li) =>
       li.kind === "rank" && (shop.owned.includes(li.id) || shop.owned.includes(li.rewardValue)),
   );
-  const ownedStudioRanks = shop.studioItems.filter((s) => s.kind === "rank" && ownsStudio(s));
+  const ownedStudioRanks = dedupeShopEntries(
+    shop.studioItems.filter((s) => s.kind === "rank" && ownsStudio(s)),
+  );
 
   // 6. Divisões Especiais + Divisões Limitadas + Divisões do Estúdio
   const ownedSpecialDivisions = SPECIAL_SHOP_DIVISIONS.filter(
@@ -324,8 +327,8 @@ function InventarioPage() {
     );
     return shop.owned.includes(d.code) || (limItem ? shop.owned.includes(limItem.id) : false);
   });
-  const ownedStudioDivisions = shop.studioItems.filter(
-    (s) => s.kind === "division" && ownsStudio(s),
+  const ownedStudioDivisions = dedupeShopEntries(
+    shop.studioItems.filter((s) => s.kind === "division" && ownsStudio(s)),
   );
 
   const totalOwnedCount =

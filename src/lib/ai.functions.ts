@@ -6,6 +6,7 @@ import {
   runCreatorStructureAi,
   runMemberAi,
   runPackageEffectsAi,
+  runSupportBotReply,
   runUniversalSearchAi,
 } from "./ai.server";
 
@@ -173,5 +174,37 @@ export const generatePackageEffectsAi = createServerFn({ method: "POST" })
         typeof runPackageEffectsAi
       >[0]["currentInternalEffect"],
       reasoningMode: data.reasoningMode,
+    });
+  });
+
+const SupportTurnSchema = z.object({
+  authorNick: z.string().min(1).max(80),
+  isStaff: z.boolean().default(false),
+  message: z.string().min(1).max(4000),
+  createdAt: z.string().optional(),
+});
+
+/** Resposta automática da Staff EB (Lucas_AndradeEB) na aba Suporte via Gemini (gemini-2.5-flash). */
+export const askSupportBotReply = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        ticketCategory: z.string().trim().min(1).max(120),
+        ticketSubject: z.string().trim().min(1).max(200),
+        ticketOriginalMessage: z.string().trim().min(1).max(4000),
+        userNick: z.string().trim().min(1).max(80),
+        history: z.array(SupportTurnSchema).max(60).default([]),
+        hasBotSpokenBefore: z.boolean().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    return runSupportBotReply({
+      ticketCategory: data.ticketCategory,
+      ticketSubject: data.ticketSubject,
+      ticketOriginalMessage: data.ticketOriginalMessage,
+      userNick: data.userNick,
+      history: data.history,
+      hasBotSpokenBefore: data.hasBotSpokenBefore,
     });
   });

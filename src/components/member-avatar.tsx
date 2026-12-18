@@ -27,6 +27,8 @@ import {
   frameInfo,
   nickEffectClass,
   nickEffectInfo,
+  specialFrameAnimClass,
+  specialNickAnimClass,
   tagInfo,
 } from "@/lib/shop";
 import {
@@ -301,10 +303,14 @@ export const MemberAvatar = memo(function MemberAvatar({
     [failStep, imgSrc, instanceId, ownerKey, primaryUrl, seedHash],
   );
 
-  const isPrismatic =
-    !studioFrameOverride &&
-    (frame === CREATOR_PRISMATIC_FRAME_ID || isCreatorIdentity(robloxId, null, null));
   const studioItem = studioFrameOverride ?? frameInfo(frame)?.studioItem ?? null;
+  const frameMeta = !studioItem ? frameInfo(frame) : null;
+  const specialFrameAnim = studioItem
+    ? specialFrameAnimClass(`${studioItem.id} ${studioItem.name}`)
+    : specialFrameAnimClass(`${frame ?? ""} ${frameMeta?.name ?? ""}`);
+  const isPrismatic =
+    !studioItem &&
+    (frame === CREATOR_PRISMATIC_FRAME_ID || (!frame && isCreatorIdentity(robloxId, null, null)));
   const safeFrameImage = studioItem ? sanitizeStudioImageUrl(studioItem.imageUrl) : null;
   const safeFrameVideo = studioItem ? sanitizeStudioVideoUrl(studioItem.videoUrl) : null;
   const hasFrameMedia = Boolean(safeFrameImage || safeFrameVideo);
@@ -314,6 +320,7 @@ export const MemberAvatar = memo(function MemberAvatar({
   const swingActive = studioItem ? hasSwingOscillate(studioItem) : false;
   const sandevistanActive = studioItem ? hasSandevistanLayer(studioItem) : false;
   const studioVars = studioItem ? buildStudioVisualVars(studioItem) : undefined;
+  const hasSpecialHalo = Boolean(specialFrameAnim);
   const hasFrameOverlay = Boolean(
     studioItem &&
     ((studioItem.internalEffect && studioItem.internalEffect !== "none") ||
@@ -330,14 +337,14 @@ export const MemberAvatar = memo(function MemberAvatar({
       style={studioVars}
       className={cn(
         "avatar-frame relative size-18 shrink-0",
-        isPrismatic || studioItem?.effectConfig?.effectDirection === "outward"
+        isPrismatic || hasSpecialHalo || studioItem?.effectConfig?.effectDirection === "outward"
           ? "overflow-visible studio-fx-outward"
           : "overflow-hidden",
         studioItem
-          ? "studio-frame-wrap"
+          ? cn("studio-frame-wrap", specialFrameAnim)
           : isPrismatic
             ? "avatar-frame-creator-prismatico creator-zio-avatar-ring"
-            : frameClass(frame),
+            : cn(frameClass(frame), specialFrameAnim),
         hasFrameMedia ? "p-2" : "",
         className,
       )}
@@ -350,11 +357,13 @@ export const MemberAvatar = memo(function MemberAvatar({
       ) : null}
       {studioItem ? (
         <>
-          <span
-            aria-hidden="true"
-            className="studio-frame-spin"
-            style={{ background: studioBorderBackground(studioItem) }}
-          />
+          <span aria-hidden="true" className="studio-frame-spin-mask">
+            <span
+              aria-hidden="true"
+              className="studio-frame-spin"
+              style={{ background: studioBorderBackground(studioItem) }}
+            />
+          </span>
           {!hasFrameMedia ? (
             <span
               aria-hidden="true"
@@ -366,20 +375,24 @@ export const MemberAvatar = memo(function MemberAvatar({
             imageUrl={safeFrameImage}
             videoUrl={safeFrameVideo}
             title={studioItem.name}
-            className="z-[2] rounded-[1rem]"
+            className="z-[2] rounded-[0.95rem]"
           />
         </>
       ) : null}
       <div
         className={cn(
-          "relative z-10 grid size-full place-items-center overflow-hidden rounded-full bg-zinc-700/60",
+          "relative z-10 grid size-full place-items-center overflow-hidden bg-zinc-700/60",
+          studioItem ? "rounded-[0.8rem]" : "rounded-full",
           hasFrameMedia ? "ring-2 ring-white/30" : "",
         )}
       >
         <img
           src={imgSrc}
           alt="Avatar 3D Roblox"
-          className="size-full rounded-full bg-zinc-700/60 object-cover opacity-100"
+          className={cn(
+            "size-full bg-zinc-700/60 object-cover opacity-100",
+            studioItem ? "rounded-[0.8rem]" : "rounded-full",
+          )}
           referrerPolicy="no-referrer"
           loading="lazy"
           decoding="async"
@@ -598,14 +611,16 @@ export const NickDisplay = memo(function NickDisplay({
       );
     }
 
+    const specialNickCls = specialNickAnimClass(`${studioItem.id} ${studioItem.name}`);
     const cls =
-      studioItem.nickTextStyle === "neon"
+      specialNickCls ||
+      (studioItem.nickTextStyle === "neon"
         ? "studio-nick-neon"
         : studioItem.nickTextStyle === "gold"
           ? "studio-nick-gold"
           : studioItem.nickTextStyle === "prismatic"
             ? "studio-nick-prismatic"
-            : "studio-nick-solid";
+            : "studio-nick-solid");
 
     return wrapNick(
       <span

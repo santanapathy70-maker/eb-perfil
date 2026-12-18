@@ -38,6 +38,7 @@ import {
   SECRET_BANNER_ID,
   SUPREME_CREATOR_BANNER_ID,
   actionError,
+  dedupeShopEntries,
   discounted,
   formatBRL,
   hasSupremeCreatorBannerAccess,
@@ -358,7 +359,7 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
   const busy = buy.isPending || equip.isPending || unlockSlot.isPending || deleteShopItem.isPending;
 
   const deletedSet = new Set(shop.deletedShopIds ?? []);
-  const visibleItems = shop.items.filter((item) => !deletedSet.has(item.id));
+  const visibleItems = dedupeShopEntries(shop.items.filter((item) => !deletedSet.has(item.id)));
 
   const bannerItems = visibleItems.filter((item) => {
     if (item.kind !== "banner") return false;
@@ -997,10 +998,10 @@ function LimitedShop({ me, shop }: { me: Me; shop: Shop }) {
       studioItem: st,
     }));
 
-  const combinedLimited: LimitedDisplayItem[] = [
+  const combinedLimited: LimitedDisplayItem[] = dedupeShopEntries([
     ...LIMITED_SHOP_ITEMS.filter((it) => !deletedSet.has(it.id)),
     ...studioLimited,
-  ];
+  ]);
 
   return (
     <div className="space-y-4">

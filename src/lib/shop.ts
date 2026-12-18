@@ -117,12 +117,80 @@ const FRAME_CLASSES: Record<string, string> = {
   frame_creator_prismatico: "avatar-frame-creator-prismatico",
 };
 
+export function normalizeShopKey(value: string | null | undefined): string {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}]/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function dedupeShopEntries<
+  T extends { id: string; name?: string | null; kind?: string | null },
+>(items: readonly T[]): T[] {
+  const seenIds = new Set<string>();
+  const seenKindNames = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    const idKey = item.id.trim().toLowerCase();
+    if (!idKey || seenIds.has(idKey)) continue;
+    const rawKind = (item.kind ?? "").toLowerCase().trim();
+    const normKind = rawKind === "division" ? "division_special" : rawKind;
+    const normName = normalizeShopKey(item.name ?? item.id);
+    const nameKey = normName ? `${normKind}::${normName}` : "";
+    if (nameKey && seenKindNames.has(nameKey)) continue;
+    seenIds.add(idKey);
+    if (nameKey) seenKindNames.add(nameKey);
+    out.push(item);
+  }
+  return out;
+}
+
+export function specialFrameAnimClass(idOrName: string | null | undefined): string {
+  const key = normalizeShopKey(idOrName);
+  if (!key) return "";
+  if (key.includes("glacial") || key.includes("gelo") || key.includes("artico")) {
+    return "frame-anim-glacial";
+  }
+  if (key.includes("espinho") || key.includes("thorn")) {
+    return "frame-anim-espinhos";
+  }
+  if (key.includes("prisma") || key.includes("holograf")) {
+    return "frame-anim-prisma";
+  }
+  if (key.includes("laser") || key.includes("feixe")) {
+    return "frame-anim-laser";
+  }
+  return "";
+}
+
+export function specialNickAnimClass(idOrName: string | null | undefined): string {
+  const key = normalizeShopKey(idOrName);
+  if (!key) return "";
+  if (key.includes("via lactea") || key.includes("vialactea")) {
+    return "nick-effect-via-lactea";
+  }
+  if (key.includes("onda fluor") || key.includes("ondafluor") || key.includes("fluor")) {
+    return "nick-effect-onda-fluor";
+  }
+  if (key.includes("roxo cosmico") || key.includes("roxocosmico")) {
+    return "nick-effect-roxo-cosmico";
+  }
+  return "";
+}
+
 export const frameClass = (id: string | null | undefined) => {
   if (!id) return "avatar-frame-none";
   if (FRAME_CLASSES[id]) return FRAME_CLASSES[id];
   const st = getStudioItem(id);
-  if (st && st.kind === "frame") return "studio-frame-wrap";
-  return "avatar-frame-none";
+  if (st && st.kind === "frame") {
+    const special = specialFrameAnimClass(`${st.id} ${st.name}`);
+    return special ? `studio-frame-wrap ${special}` : "studio-frame-wrap";
+  }
+  const special = specialFrameAnimClass(id);
+  return special || "avatar-frame-none";
 };
 
 export function isKnownFrame(id: string | null | undefined): boolean {
@@ -909,8 +977,12 @@ export function nickEffectInfo(id: string | null | undefined): NickEffectMeta | 
   return null;
 }
 
-export const nickEffectClass = (id: string | null | undefined): string =>
-  nickEffectInfo(id)?.className ?? "";
+export const nickEffectClass = (id: string | null | undefined): string => {
+  const info = nickEffectInfo(id);
+  const special = specialNickAnimClass(`${id ?? ""} ${info?.name ?? ""}`);
+  if (special) return special;
+  return info?.className ?? "";
+};
 
 /** Catálogo completo de itens da Loja de Moedas (ilimitados). */
 export type ShopSeedItem = {
