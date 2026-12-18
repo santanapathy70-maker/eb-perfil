@@ -181,7 +181,7 @@ function RouteTransitionBar() {
       aria-hidden="true"
       className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/30 pointer-events-none"
     >
-      <div className="h-full w-2/3 bg-primary" />
+      <div className="route-progress-bar h-full w-2/3 bg-primary" />
     </div>
   );
 }
@@ -748,7 +748,9 @@ function AppLayout() {
           <main className="px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-0 md:pt-0">
             <ErrorBoundary moduleName="Painel Principal / Abas">
               <Suspense fallback={<TabSkeleton />}>
-                <Outlet />
+                <div key={currentPath} className="tab-enter-anim">
+                  <Outlet />
+                </div>
               </Suspense>
             </ErrorBoundary>
           </main>

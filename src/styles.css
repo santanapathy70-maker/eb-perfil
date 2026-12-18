@@ -184,9 +184,15 @@
 }
 .avatar-frame-ouro {
   background: linear-gradient(135deg, var(--frame-ouro), var(--primary), var(--frame-ouro));
+  background-size: 220% 220%;
+  animation: eb-gradient-shift 3.5s ease infinite;
+  will-change: background-position;
 }
 .avatar-frame-fogo {
   background: linear-gradient(0deg, var(--frame-fogo), var(--primary), var(--frame-ouro));
+  background-size: 200% 200%;
+  animation: eb-gradient-shift 2.2s ease infinite;
+  will-change: background-position;
 }
 .avatar-frame-aura {
   background: conic-gradient(
@@ -196,6 +202,8 @@
     var(--frame-aco),
     var(--frame-aura)
   );
+  animation: eb-hue-pulse 4s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 .avatar-frame-vip-dourada {
   background: conic-gradient(
@@ -205,6 +213,8 @@
     var(--primary),
     var(--frame-vip)
   );
+  animation: eb-badge-glow-pulse 2.4s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 .avatar-frame-zio-secreta {
   background: conic-gradient(
@@ -215,6 +225,8 @@
     oklch(0.18 0.02 150),
     var(--frame-zio)
   );
+  animation: eb-badge-glow-pulse 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 .avatar-frame-plasma-azul {
   background: conic-gradient(
@@ -224,6 +236,7 @@
     oklch(0.42 0.16 255),
     oklch(0.7 0.22 230)
   );
+  animation: eb-hue-pulse 2.8s ease-in-out infinite;
 }
 .avatar-frame-aura-dourada-giratoria {
   background: conic-gradient(
@@ -233,55 +246,80 @@
     oklch(0.95 0.12 95),
     oklch(0.88 0.17 88)
   );
+  animation: eb-badge-glow-pulse 2.6s ease-in-out infinite;
 }
 
-/* Moldura Exclusiva Prismática do Creator */
-.avatar-frame-creator-prismatico {
+/* Moldura Exclusiva Prismática / Neon Arco-Íris do Creator Zio */
+.avatar-frame-creator-prismatico,
+.creator-zio-avatar-ring {
   position: relative;
   padding: 5px;
-  border-radius: 1.15rem;
+  border-radius: 9999px;
   background: transparent;
-  overflow: visible;
+  overflow: visible !important;
+  isolation: isolate;
+}
+.avatar-frame-creator-prismatico::before,
+.creator-zio-avatar-ring::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.76 0.24 25 / 0.65),
+    oklch(0.88 0.2 88 / 0.65),
+    oklch(0.82 0.22 145 / 0.65),
+    oklch(0.82 0.2 205 / 0.65),
+    oklch(0.74 0.23 265 / 0.65),
+    oklch(0.78 0.24 325 / 0.65),
+    oklch(0.76 0.24 25 / 0.65)
+  );
+  filter: blur(8px);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation:
+    eb-spin-slow 4.8s linear infinite,
+    eb-ring-pulse 2.2s ease-in-out infinite;
 }
 .avatar-frame-creator-prismatico-ring-outer {
   position: absolute;
   inset: -4px;
-  border-radius: 1.35rem;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
-    oklch(0.76 0.24 25) 0deg 38deg,
-    transparent 38deg 52deg,
-    oklch(0.88 0.2 88) 52deg 90deg,
-    transparent 90deg 104deg,
-    oklch(0.82 0.22 145) 104deg 144deg,
-    transparent 144deg 158deg,
-    oklch(0.82 0.2 205) 158deg 202deg,
-    transparent 202deg 216deg,
-    oklch(0.74 0.23 265) 216deg 260deg,
-    transparent 260deg 274deg,
-    oklch(0.78 0.24 325) 274deg 344deg,
-    transparent 344deg 360deg
+    oklch(0.76 0.24 25) 0deg 55deg,
+    oklch(0.88 0.2 88) 55deg 115deg,
+    oklch(0.82 0.22 145) 115deg 175deg,
+    oklch(0.82 0.2 205) 175deg 235deg,
+    oklch(0.74 0.23 265) 235deg 295deg,
+    oklch(0.78 0.24 325) 295deg 360deg
   );
   pointer-events: none;
   z-index: 0;
+  will-change: transform, opacity;
+  animation: eb-spin-slow 3.2s linear infinite;
 }
 .avatar-frame-creator-prismatico-ring-inner {
   position: absolute;
-  inset: 0px;
-  border-radius: 1.12rem;
+  inset: -1px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 180deg,
-    oklch(0.92 0.16 95) 0deg 45deg,
-    transparent 45deg 72deg,
-    oklch(0.8 0.22 190) 72deg 130deg,
-    transparent 130deg 162deg,
-    oklch(0.78 0.24 310) 162deg 230deg,
-    transparent 230deg 258deg,
-    oklch(0.76 0.24 25) 258deg 325deg,
-    transparent 325deg 360deg
+    oklch(0.92 0.16 95) 0deg 55deg,
+    transparent 55deg 82deg,
+    oklch(0.8 0.22 190) 82deg 145deg,
+    transparent 145deg 172deg,
+    oklch(0.78 0.24 310) 172deg 240deg,
+    transparent 240deg 268deg,
+    oklch(0.76 0.24 25) 268deg 335deg,
+    transparent 335deg 360deg
   );
   pointer-events: none;
-  z-index: 0;
+  z-index: 1;
+  will-change: transform, opacity;
+  animation: eb-spin-reverse 4.5s linear infinite;
 }
 .avatar-frame-fogo-carmesim-pulsante {
   background: linear-gradient(
@@ -457,40 +495,325 @@
   animation: confetti-fall 2.2s cubic-bezier(0.15, 0.85, 0.35, 1) forwards;
 }
 
+/* Keyframes puros acelerados por GPU (transform, opacity, background-position) */
+@keyframes eb-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eb-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes eb-ring-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes eb-hue-pulse {
+  0%,
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.025);
+  }
+}
+
+@keyframes eb-gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes eb-badge-sheen {
+  0% {
+    transform: translate3d(-160%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.65;
+  }
+  55% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes eb-badge-glow-pulse {
+  0%,
+  100% {
+    opacity: 0.88;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes eb-sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes eb-tab-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes eb-progress-slide {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(160%, 0, 0);
+  }
+}
+
+@keyframes eb-float-y {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+@keyframes eb-particle-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.7);
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(6px, -28px, 0) scale(1.1);
+  }
+}
+
+@keyframes eb-wave-sway {
+  0%,
+  100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(1.5deg);
+  }
+}
+
+@keyframes eb-tremor {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-1px, 0.5px, 0);
+  }
+  50% {
+    transform: translate3d(1px, -0.5px, 0);
+  }
+  75% {
+    transform: translate3d(-0.5px, -0.5px, 0);
+  }
+}
+
+@keyframes eb-zoom-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes eb-sandevistan-slide {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: skewX(-18deg) translate3d(-14px, 0, 0);
+  }
+  50% {
+    opacity: 0.6;
+    transform: skewX(-18deg) translate3d(14px, 0, 0);
+  }
+}
+
+@keyframes eb-crown-bob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0) rotate(4deg);
+  }
+}
+
+.tab-enter-anim {
+  animation: eb-tab-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.route-progress-bar {
+  animation: eb-progress-slide 1.1s linear infinite;
+  will-change: transform;
+}
+
 .roulette-bulb {
   opacity: 0.9;
+  animation: eb-sparkle-twinkle 1.4s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 @utility animate-fade-in {
-  opacity: 1;
+  animation: eb-tab-enter 0.26s ease-out both;
+  will-change: transform, opacity;
 }
 
 .animate-cascade {
-  opacity: 1;
+  animation: eb-tab-enter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
 
 .rank-shimmer {
   font-weight: 700;
-}
-.badge-shimmer {
-  position: relative;
-  overflow: hidden;
-}
-.icon-pulse {
-  display: inline-block;
+  animation: eb-badge-glow-pulse 2.8s ease-in-out infinite;
 }
 
-/* Banners de perfil (GPU ultra-leve, sem animações contínuas) */
+.badge-shimmer,
+.badge-creator-glow,
+.badge-verified-glow,
+.badge-vip-glow {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  will-change: transform, opacity;
+}
+
+.badge-shimmer::after,
+.badge-creator-glow::after,
+.badge-verified-glow::after,
+.badge-vip-glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  will-change: transform, opacity;
+  animation: eb-badge-sheen 2.8s ease-in-out infinite;
+}
+
+.badge-creator-glow {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.62 0.22 65 / 35%),
+    oklch(0.76 0.19 88 / 42%),
+    oklch(0.62 0.24 295 / 32%),
+    oklch(0.62 0.22 65 / 35%)
+  );
+  background-size: 240% 240%;
+  border: 1px solid oklch(0.86 0.17 86 / 75%);
+  animation:
+    eb-gradient-shift 3.6s ease infinite,
+    eb-badge-glow-pulse 2.4s ease-in-out infinite;
+}
+
+.badge-verified-glow {
+  background-size: 220% 220%;
+  animation:
+    eb-gradient-shift 4s ease infinite,
+    eb-badge-glow-pulse 2.8s ease-in-out infinite;
+}
+
+.badge-vip-glow {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.72 0.18 82 / 26%),
+    oklch(0.88 0.17 92 / 38%),
+    oklch(0.68 0.19 65 / 26%)
+  );
+  background-size: 240% 240%;
+  animation:
+    eb-gradient-shift 3.2s ease infinite,
+    eb-badge-glow-pulse 2.2s ease-in-out infinite;
+}
+
+.icon-pulse {
+  display: inline-block;
+  animation: eb-zoom-breathe 2s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Banners de perfil */
 .profile-banner-base {
   position: relative;
   overflow: hidden;
   isolation: isolate;
+  background-size: 220% 220% !important;
+  animation: eb-gradient-shift 9s ease infinite;
+  will-change: background-position;
 }
 
-/* Tags coloridas (sem sombras pesadas ou pulsos em loop) */
+/* Tags coloridas com brilho suave acelerado por GPU */
 .tag-glow {
   position: relative;
   overflow: hidden;
+  isolation: isolate;
+}
+.tag-glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  will-change: transform, opacity;
+  animation: eb-badge-sheen 3.6s ease-in-out infinite;
 }
 .tag-anim-creator,
 .tag-anim-subcreator,
@@ -508,7 +831,8 @@
 .tag-anim-neon,
 .tag-anim-cosmico,
 .tag-anim-fogo {
-  opacity: 1;
+  animation: eb-badge-glow-pulse 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .tag-anim-creator-prismatico {
@@ -525,15 +849,22 @@
     oklch(0.56 0.24 295),
     oklch(0.62 0.24 25)
   );
+  background-size: 260% 260%;
+  animation:
+    eb-gradient-shift 3.5s ease infinite,
+    eb-badge-glow-pulse 2.4s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
 }
 .tag-prism-sparkle {
   position: absolute;
   border-radius: 9999px;
   background: oklch(0.99 0.04 95);
   pointer-events: none;
+  will-change: transform, opacity;
+  animation: eb-sparkle-twinkle 1.6s ease-in-out infinite;
 }
 
-/* Efeitos de Nick (estáticos ultra leves sem reflow/loop contínuo) */
+/* Efeitos de Nick acelerados por GPU */
 .nick-effect-dourado {
   background-image: linear-gradient(
     110deg,
@@ -541,23 +872,29 @@
     oklch(0.98 0.1 95) 50%,
     oklch(0.78 0.18 72) 100%
   );
+  background-size: 220% 220%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: eb-gradient-shift 3.8s ease infinite;
 }
 .nick-effect-fogo {
   background-image: linear-gradient(
     90deg,
     oklch(0.72 0.24 25),
     oklch(0.86 0.2 62),
-    oklch(0.9 0.18 78)
+    oklch(0.9 0.18 78),
+    oklch(0.72 0.24 25)
   );
+  background-size: 240% 240%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: eb-gradient-shift 2.4s ease infinite;
 }
 .nick-effect-neon-azul {
   color: oklch(0.88 0.16 205);
+  animation: eb-badge-glow-pulse 2.2s ease-in-out infinite;
 }
 .nick-effect-rgb {
   background-image: linear-gradient(
@@ -566,22 +903,28 @@
     oklch(0.88 0.2 95),
     oklch(0.8 0.22 148),
     oklch(0.8 0.2 215),
-    oklch(0.76 0.24 305)
+    oklch(0.76 0.24 305),
+    oklch(0.76 0.24 25)
   );
+  background-size: 280% 280%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: eb-gradient-shift 3.2s linear infinite;
 }
 .nick-effect-roxo-cosmico {
   background-image: linear-gradient(
     105deg,
     oklch(0.78 0.23 300),
     oklch(0.92 0.14 325),
-    oklch(0.74 0.22 270)
+    oklch(0.74 0.22 270),
+    oklch(0.78 0.23 300)
   );
+  background-size: 240% 240%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: eb-gradient-shift 4s ease infinite;
 }
 .nick-creator-prismatic-wrap {
   position: relative;
@@ -592,18 +935,31 @@
 .nick-prism-char {
   display: inline-block;
   font-weight: 800;
-  color: oklch(0.92 0.16 88);
+  background-image: linear-gradient(90deg, #ff6b6b, #ffd93d, #6bcb77, #4d96ff, #d66efd, #ff6b6b);
+  background-size: 260% 260%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation:
+    eb-gradient-shift 3s linear infinite,
+    eb-float-y 2.4s ease-in-out infinite;
+  animation-delay: calc(var(--char-i, 0) * 0.08s);
+  will-change: transform, background-position;
 }
 .nick-prism-crown {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  animation: eb-crown-bob 2.2s ease-in-out infinite;
+  will-change: transform;
 }
 .nick-prism-sparkle {
   display: inline-block;
   font-size: 0.72em;
   line-height: 1;
   color: oklch(0.95 0.14 95);
+  animation: eb-sparkle-twinkle 1.5s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .banner-tatico-noturno {
@@ -908,14 +1264,17 @@
   top: 50%;
   width: 240px;
   height: 240px;
-  transform: translate(-50%, -50%);
+  margin-left: -120px;
+  margin-top: -120px;
   background: repeating-conic-gradient(
     from 0deg,
-    oklch(0.92 0.15 88 / 16%) 0deg 14deg,
+    oklch(0.92 0.15 88 / 18%) 0deg 14deg,
     transparent 14deg 30deg
   );
   border-radius: 9999px;
   pointer-events: none;
+  animation: eb-spin-slow 16s linear infinite;
+  will-change: transform;
 }
 
 .banner-particles {
@@ -928,10 +1287,12 @@
 .banner-particle-dot {
   position: absolute;
   border-radius: 9999px;
-  opacity: 0.65;
+  opacity: 0.75;
+  animation: eb-particle-rise 3.4s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
-/* Splash de entrada leve sem brilho pesado */
+/* Splash de entrada leve com pulso suave */
 .splash {
   background: radial-gradient(
     circle at 50% 40%,
@@ -941,13 +1302,16 @@
 }
 .splash-crest {
   opacity: 1;
+  animation: eb-zoom-breathe 2.2s ease-in-out infinite;
+  will-change: transform;
 }
 
 /* =========================================================================
- * Estúdio de Criação — Camadas Estáticas Ultra-Leves (Zero Blur / Zero Sombras Pesadas)
+ * Estúdio de Criação — Camadas Animadas por GPU (transform / opacity / background-position)
  * ========================================================================= */
 .studio-banner-anim {
-  background-size: cover;
+  background-size: 200% 200%;
+  animation: eb-gradient-shift 8s ease infinite;
 }
 
 .studio-frame-wrap {
@@ -961,6 +1325,8 @@
   border-radius: 1.25rem;
   pointer-events: none;
   z-index: 0;
+  animation: eb-spin-slow 6s linear infinite;
+  will-change: transform;
 }
 .studio-frame-inner-ring {
   position: absolute;
@@ -986,27 +1352,14 @@
 }
 
 .studio-nick-gold {
-  background-image: linear-gradient(
-    110deg,
-    #ca8a04 0%,
-    #fef08a 50%,
-    #a16207 100%
-  );
+  background-image: linear-gradient(110deg, #ca8a04 0%, #fef08a 50%, #a16207 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .studio-nick-prismatic {
-  background-image: linear-gradient(
-    90deg,
-    #ff5c77,
-    #ffb703,
-    #4ade80,
-    #38bdf8,
-    #a78bfa,
-    #f472b6
-  );
+  background-image: linear-gradient(90deg, #ff5c77, #ffb703, #4ade80, #38bdf8, #a78bfa, #f472b6);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1036,7 +1389,12 @@
   background: linear-gradient(135deg, rgba(192, 132, 252, 0.24), rgba(56, 189, 248, 0.2));
 }
 .studio-fx-lightning {
-  background: linear-gradient(108deg, transparent 38%, rgba(186, 230, 253, 0.35) 50%, transparent 62%);
+  background: linear-gradient(
+    108deg,
+    transparent 38%,
+    rgba(186, 230, 253, 0.35) 50%,
+    transparent 62%
+  );
 }
 .studio-fx-rays {
   background: repeating-conic-gradient(
@@ -1077,34 +1435,66 @@
   pointer-events: none;
   border-radius: 999px;
   opacity: 0.45;
+  animation: eb-sandevistan-slide 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .sandevistan-ghost-1 {
   left: 12%;
   background: linear-gradient(180deg, transparent, var(--sandevistan-c1, #06b6d4), transparent);
+  animation-delay: 0s;
 }
 .sandevistan-ghost-2 {
   left: 32%;
   background: linear-gradient(180deg, transparent, var(--sandevistan-c2, #22c55e), transparent);
+  animation-delay: 0.2s;
 }
 .sandevistan-ghost-3 {
   left: 52%;
   background: linear-gradient(180deg, transparent, var(--sandevistan-c3, #a855f7), transparent);
+  animation-delay: 0.4s;
 }
 .sandevistan-ghost-4 {
   left: 72%;
   background: linear-gradient(180deg, transparent, var(--sandevistan-c4, #facc15), transparent);
+  animation-delay: 0.6s;
 }
 
-.studio-swing-shell,
-.studio-anim-float,
-.studio-anim-pulse,
-.studio-anim-tremor,
+.studio-swing-shell {
+  transform-origin: center center;
+  animation: eb-wave-sway 2.8s ease-in-out infinite;
+  will-change: transform;
+}
+.studio-anim-float {
+  transform-origin: center center;
+  animation: eb-float-y 3s ease-in-out infinite;
+  will-change: transform;
+}
+.studio-anim-pulse {
+  transform-origin: center center;
+  animation: eb-badge-glow-pulse 2.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.studio-anim-tremor {
+  transform-origin: center center;
+  animation: eb-tremor 0.6s linear infinite;
+  will-change: transform;
+}
 .studio-anim-tilt,
-.studio-anim-zoom,
-.studio-anim-wave,
+.studio-anim-wave {
+  transform-origin: center center;
+  animation: eb-wave-sway 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+.studio-anim-zoom {
+  transform-origin: center center;
+  animation: eb-zoom-breathe 2.6s ease-in-out infinite;
+  will-change: transform;
+}
 .studio-anim-spin {
   transform-origin: center center;
+  animation: eb-spin-slow 8s linear infinite;
+  will-change: transform;
 }
 
 .studio-fx-outward {
@@ -1116,13 +1506,15 @@
 }
 
 .nick-palette-gradient {
+  background-size: 220% 220%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: eb-gradient-shift 3.8s ease infinite;
 }
 
 .nick-palette-pulse {
-  opacity: 1;
+  animation: eb-badge-glow-pulse 2.2s ease-in-out infinite;
 }
 
 .nick-creator-wave-text {
@@ -1133,11 +1525,14 @@
     #4ade80,
     #38bdf8,
     #a855f7,
-    #ec4899
+    #ec4899,
+    #ff4d6d
   );
+  background-size: 280% 280%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: eb-gradient-shift 3s linear infinite;
 }
 
 /* Otimizações ultra leves para 60 FPS no celular */

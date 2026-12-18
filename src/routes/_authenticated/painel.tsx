@@ -479,25 +479,25 @@ function PainelPage() {
             </span>
           ) : null}
           {me.isCreator ? (
-            <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+            <span className="badge-creator-glow inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               👑 Creator
             </span>
           ) : me.profile.rank === "Zio Company" ? (
-            <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               🛡️ Zio Company
             </span>
           ) : me.isAdmin ? (
-            <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               <Shield className="size-3.5" /> Admin
             </span>
           ) : null}
           {me.isInstructor ? (
-            <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+            <span className="badge-shimmer inline-flex items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               <ShieldCheck className="size-3.5" /> Instrutor
             </span>
           ) : null}
           {vipActive ? (
-            <span className="inline-flex items-center gap-1 rounded-md border border-primary/50 bg-primary/15 px-2.5 py-1 font-semibold text-primary">
+            <span className="badge-vip-glow inline-flex items-center gap-1 rounded-md border border-primary/50 bg-primary/15 px-2.5 py-1 font-semibold text-primary">
               🌟 VIP Mensal Ativo
             </span>
           ) : null}

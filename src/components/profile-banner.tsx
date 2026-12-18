@@ -267,24 +267,22 @@ export const ProfileBanner = memo(function ProfileBanner({
   const meta = resolvedMeta;
   const st = meta.studioItem ?? null;
   const isSupreme = meta.id === SUPREME_CREATOR_BANNER_ID;
-  const showParticles = Boolean(
-    !lite && (meta.particles || isSupreme || meta.limited || meta.secret || st),
-  );
+  const showParticles = Boolean(meta.particles || isSupreme || meta.limited || meta.secret || st);
   const safeImageUrl = st ? sanitizeStudioImageUrl(st.imageUrl) : null;
   const safeVideoUrl = st ? sanitizeStudioVideoUrl(st.videoUrl) : null;
   const mediaEmbed = parseVideoEmbedUrl(safeVideoUrl ?? safeImageUrl);
   const hasVisualMedia = Boolean(safeVideoUrl || safeImageUrl);
   const borderColor = st ? resolveStudioColor(st.borderColor, st.borderCustomHex) : null;
-  const swingActive = !lite && st ? hasSwingOscillate(st) : false;
-  const sandevistanActive = !lite && st ? hasSandevistanLayer(st) : false;
+  const swingActive = st ? hasSwingOscillate(st) : false;
+  const sandevistanActive = st ? hasSandevistanLayer(st) : false;
   const studioVars = st ? buildStudioVisualVars(st) : undefined;
   const hasOverlayFx = Boolean(
-    !lite &&
     st &&
     ((st.internalEffect && st.internalEffect !== "none") ||
       sandevistanActive ||
       (st.effectConfig?.layeredEffects?.length ?? 0) > 0),
   );
+  void lite;
 
   const bannerNode = (
     <div
@@ -300,12 +298,9 @@ export const ProfileBanner = memo(function ProfileBanner({
           : undefined
       }
       className={cn(
-        "rounded-xl border border-primary/40 shadow-inner",
-        lite ? "relative overflow-hidden !animate-none !shadow-none" : "profile-banner-base",
-        !lite &&
-          st?.effectConfig?.effectDirection === "outward" &&
-          "overflow-visible studio-fx-outward",
-        !lite ? meta.className : "",
+        "profile-banner-base rounded-xl border border-primary/40 shadow-inner",
+        st?.effectConfig?.effectDirection === "outward" && "overflow-visible studio-fx-outward",
+        meta.className,
         compact ? "h-20 min-h-20 px-3 py-2" : "h-28 min-h-28 px-4 py-3 sm:h-32 sm:min-h-32",
         className,
       )}

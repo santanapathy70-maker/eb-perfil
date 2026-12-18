@@ -449,7 +449,7 @@ const RankingRowCard = memo(function RankingRowCard({
         className="block touch-manipulation rounded-xl border border-border bg-card p-3 transition-colors hover:border-primary/50"
       >
         {canShowBanner ? (
-          <ProfileBanner bannerId={entry.equippedBanner} compact lite className="mb-2" />
+          <ProfileBanner bannerId={entry.equippedBanner} compact className="mb-2" />
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-background/80 font-display text-sm font-bold text-primary">
@@ -460,7 +460,6 @@ const RankingRowCard = memo(function RankingRowCard({
             avatarDataUrl={avatarUrl}
             uniqueSeed={pos}
             frame={entry.equippedFrame}
-            lite
             disableIndividualFetch
             className="size-12"
           />
@@ -476,7 +475,7 @@ const RankingRowCard = memo(function RankingRowCard({
                 />
               </p>
               <span className="text-xs text-muted-foreground">@{entry.nick}</span>
-              <TagBadge tag={entry.equippedTag} lite />
+              <TagBadge tag={entry.equippedTag} />
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
               {rankInfo(entry.rank).studioItem ? (

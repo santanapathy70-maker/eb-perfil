@@ -737,7 +737,7 @@ const MilitaryDirectoryCard = memo(function MilitaryDirectoryCard({
 
   return (
     <li className="overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-primary/40">
-      {safeBanner ? <ProfileBanner bannerId={safeBanner} compact lite /> : null}
+      {safeBanner ? <ProfileBanner bannerId={safeBanner} compact /> : null}
       <div className="flex items-start justify-between gap-2 p-3">
         <Link
           to="/militares/$id"
@@ -750,7 +750,6 @@ const MilitaryDirectoryCard = memo(function MilitaryDirectoryCard({
             uniqueSeed={uniqueSeed}
             frame={safeFrame}
             className="size-11 shrink-0"
-            lite
             disableIndividualFetch
           />
           <div className="min-w-0 flex-1">
@@ -791,7 +790,7 @@ const MilitaryDirectoryCard = memo(function MilitaryDirectoryCard({
               )}
               {m.division ? <DivisionBadge code={m.division} /> : null}
               {m.discord_username ? <DiscordBadge rank={rankLabel} /> : null}
-              <TagBadge tag={safeTag} lite />
+              <TagBadge tag={safeTag} />
               {highOrSpecial ? (
                 <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
                   {TRAINING_STATUS_LABEL[trainingStatus].emoji}{" "}

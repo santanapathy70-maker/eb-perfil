@@ -76,7 +76,7 @@ export const CreatorVerifiedBadge = memo(function CreatorVerifiedBadge({
       title="Conta Oficial Verificada · Creator do EB Emperor (5858801016)"
       aria-label="Verificado Oficial"
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/70 bg-gradient-to-r from-sky-500/25 via-blue-500/20 to-amber-400/25 font-bold text-sky-200",
+        "badge-verified-glow inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/70 bg-gradient-to-r from-sky-500/25 via-blue-500/20 to-amber-400/25 font-bold text-sky-200",
         compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]",
         className,
       )}
@@ -301,7 +301,9 @@ export const MemberAvatar = memo(function MemberAvatar({
     [failStep, imgSrc, instanceId, ownerKey, primaryUrl, seedHash],
   );
 
-  const isPrismatic = !studioFrameOverride && frame === CREATOR_PRISMATIC_FRAME_ID;
+  const isPrismatic =
+    !studioFrameOverride &&
+    (frame === CREATOR_PRISMATIC_FRAME_ID || isCreatorIdentity(robloxId, null, null));
   const studioItem = studioFrameOverride ?? frameInfo(frame)?.studioItem ?? null;
   const safeFrameImage = studioItem ? sanitizeStudioImageUrl(studioItem.imageUrl) : null;
   const safeFrameVideo = studioItem ? sanitizeStudioVideoUrl(studioItem.videoUrl) : null;
@@ -309,11 +311,10 @@ export const MemberAvatar = memo(function MemberAvatar({
   const studioBorder = studioItem
     ? resolveStudioColor(studioItem.borderColor, studioItem.borderCustomHex)
     : null;
-  const swingActive = !lite && studioItem ? hasSwingOscillate(studioItem) : false;
-  const sandevistanActive = !lite && studioItem ? hasSandevistanLayer(studioItem) : false;
+  const swingActive = studioItem ? hasSwingOscillate(studioItem) : false;
+  const sandevistanActive = studioItem ? hasSandevistanLayer(studioItem) : false;
   const studioVars = studioItem ? buildStudioVisualVars(studioItem) : undefined;
   const hasFrameOverlay = Boolean(
-    !lite &&
     studioItem &&
     ((studioItem.internalEffect && studioItem.internalEffect !== "none") ||
       sandevistanActive ||
@@ -321,6 +322,7 @@ export const MemberAvatar = memo(function MemberAvatar({
       studioItem.autoAnimations?.includes("floating_particles") ||
       studioItem.effectConfig?.particlesEnabled),
   );
+  void lite;
 
   const frameNode = (
     <div
@@ -328,16 +330,19 @@ export const MemberAvatar = memo(function MemberAvatar({
       style={studioVars}
       className={cn(
         "avatar-frame relative size-18 shrink-0",
-        !lite && studioItem?.effectConfig?.effectDirection === "outward"
+        isPrismatic || studioItem?.effectConfig?.effectDirection === "outward"
           ? "overflow-visible studio-fx-outward"
           : "overflow-hidden",
-        studioItem ? "studio-frame-wrap" : frameClass(frame),
-        lite ? "!shadow-none !animate-none" : "",
+        studioItem
+          ? "studio-frame-wrap"
+          : isPrismatic
+            ? "avatar-frame-creator-prismatico creator-zio-avatar-ring"
+            : frameClass(frame),
         hasFrameMedia ? "p-2" : "",
         className,
       )}
     >
-      {isPrismatic && !lite ? (
+      {isPrismatic ? (
         <>
           <span aria-hidden="true" className="avatar-frame-creator-prismatico-ring-outer" />
           <span aria-hidden="true" className="avatar-frame-creator-prismatico-ring-inner" />
@@ -345,13 +350,11 @@ export const MemberAvatar = memo(function MemberAvatar({
       ) : null}
       {studioItem ? (
         <>
-          {!lite ? (
-            <span
-              aria-hidden="true"
-              className="studio-frame-spin"
-              style={{ background: studioBorderBackground(studioItem) }}
-            />
-          ) : null}
+          <span
+            aria-hidden="true"
+            className="studio-frame-spin"
+            style={{ background: studioBorderBackground(studioItem) }}
+          />
           {!hasFrameMedia ? (
             <span
               aria-hidden="true"
@@ -787,8 +790,9 @@ export const TagBadge = memo(function TagBadge({
     const safeVid = sanitizeStudioVideoUrl(studioDirect.videoUrl);
     const hasTagMedia = Boolean(safeImg || safeVid);
     const label = studioDirect.shortText || studioDirect.name || "TAG";
-    const swingActive = !lite && hasSwingOscillate(studioDirect);
-    const sandevistanActive = !lite && hasSandevistanLayer(studioDirect);
+    const swingActive = hasSwingOscillate(studioDirect);
+    const sandevistanActive = hasSandevistanLayer(studioDirect);
+    void lite;
 
     const tagNode = (
       <span
@@ -800,9 +804,8 @@ export const TagBadge = memo(function TagBadge({
           color: inner.id === "branco" ? "#0f172a" : border.brightHex,
         }}
         className={cn(
-          "relative inline-flex shrink-0 items-center gap-1.5 rounded-md border-2 px-2.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
-          !lite ? "studio-tag-anim" : "",
-          !lite && studioDirect.effectConfig?.effectDirection === "outward"
+          "studio-tag-anim badge-shimmer relative inline-flex shrink-0 items-center gap-1.5 rounded-md border-2 px-2.5 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider",
+          studioDirect.effectConfig?.effectDirection === "outward"
             ? "overflow-visible studio-fx-outward"
             : "overflow-hidden",
           className,
@@ -814,18 +817,16 @@ export const TagBadge = memo(function TagBadge({
           title={label}
           className="rounded-md"
         />
-        {!lite ? (
-          <StudioInternalEffectOverlay
-            effect={studioDirect.internalEffect}
-            effectConfig={studioDirect.effectConfig}
-            sandevistanActive={sandevistanActive}
-            particlesActive={Boolean(
-              studioDirect.autoAnimations?.includes("floating_particles") ||
-              studioDirect.effectConfig?.particlesEnabled,
-            )}
-            className="rounded-md"
-          />
-        ) : null}
+        <StudioInternalEffectOverlay
+          effect={studioDirect.internalEffect}
+          effectConfig={studioDirect.effectConfig}
+          sandevistanActive={sandevistanActive}
+          particlesActive={Boolean(
+            studioDirect.autoAnimations?.includes("floating_particles") ||
+            studioDirect.effectConfig?.particlesEnabled,
+          )}
+          className="rounded-md"
+        />
         {!hasTagMedia ? (
           <StudioIconGlyph
             icon={studioDirect.internalIcon}
@@ -836,14 +837,13 @@ export const TagBadge = memo(function TagBadge({
         <span
           className={cn(
             "relative z-10",
-            !lite &&
-              (studioDirect.nickTextStyle === "prismatic"
-                ? "studio-nick-prismatic"
-                : studioDirect.nickTextStyle === "gold"
-                  ? "studio-nick-gold"
-                  : studioDirect.nickTextStyle === "neon"
-                    ? "studio-nick-neon"
-                    : ""),
+            studioDirect.nickTextStyle === "prismatic"
+              ? "studio-nick-prismatic"
+              : studioDirect.nickTextStyle === "gold"
+                ? "studio-nick-gold"
+                : studioDirect.nickTextStyle === "neon"
+                  ? "studio-nick-neon"
+                  : "",
           )}
         >
           {label}
@@ -863,32 +863,28 @@ export const TagBadge = memo(function TagBadge({
   const info = tagInfo(tag);
   if (!info) return null;
   const isPrismatic = info.id === CREATOR_PRISMATIC_TAG_ID;
+  void lite;
   return (
     <span
       style={{ "--badge": `var(${info.colorVar})` } as CSSProperties}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-md border border-(color:--badge)/65 bg-(--badge)/20 px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider text-(color:--badge)",
-        !lite ? "tag-glow" : "",
-        !lite ? info.animClass : "",
+        "tag-glow badge-shimmer inline-flex shrink-0 items-center gap-1 rounded-md border border-(color:--badge)/65 bg-(--badge)/20 px-2 py-0.5 text-[0.7rem] font-bold uppercase tracking-wider text-(color:--badge)",
+        info.animClass,
         className,
       )}
     >
       {isPrismatic ? (
         <>
-          {!lite ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="tag-prism-sparkle size-1.5"
-                style={{ top: "2px", left: "4px", animationDelay: "0s" }}
-              />
-              <span
-                aria-hidden="true"
-                className="tag-prism-sparkle size-1"
-                style={{ bottom: "2px", right: "6px", animationDelay: "0.8s" }}
-              />
-            </>
-          ) : null}
+          <span
+            aria-hidden="true"
+            className="tag-prism-sparkle size-1.5"
+            style={{ top: "2px", left: "4px", animationDelay: "0s" }}
+          />
+          <span
+            aria-hidden="true"
+            className="tag-prism-sparkle size-1"
+            style={{ bottom: "2px", right: "6px", animationDelay: "0.8s" }}
+          />
           <PrismaticCrownIcon className="size-3.5" />
           <span className="relative z-10 tracking-[0.14em]">{info.name}</span>
         </>
