@@ -1,19 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { memo, useCallback, useState, type FormEvent } from "react";
-import { ExternalLink, Headphones, LifeBuoy, Send } from "lucide-react";
+import { AlertCircle, ExternalLink, Headphones, LifeBuoy, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 
 import { askSupportBotReply } from "@/lib/ai.functions";
 import { meQuery, rpcCall, supportTicketsQuery } from "@/lib/queries";
-import type { SupportTicket, TicketCategory, TicketStatus } from "@/lib/app-types";
+import type { SupportTicket, TicketCategory, TicketReply, TicketStatus } from "@/lib/app-types";
 import {
   getTicketMemory,
   pickActiveSectorMembers,
   useAutonomousSnapshot,
 } from "@/lib/eb-autonomous-engine";
 import { formatDateTime } from "@/lib/format";
-import { DEFAULT_LIST_PAGE_SIZE } from "@/lib/performance";
+import {
+  DEFAULT_CACHE_TTL_MS,
+  DEFAULT_LIST_PAGE_SIZE,
+  ttlCacheInvalidate,
+  ttlCacheSet,
+} from "@/lib/performance";
 import { useAction } from "@/hooks/use-action";
 import { PageHeader } from "@/components/brand";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -77,6 +83,7 @@ function SuportePage() {
   const { data: me } = useSuspenseQuery(meQuery);
   const { data: tickets } = useSuspenseQuery(supportTicketsQuery);
   const autoSnap = useAutonomousSnapshot();
+  const askBot = useServerFn(askSupportBotReply);
 
   const [category, setCategory] = useState<TicketCategory>("Dúvidas");
   const [subject, setSubject] = useState("");
@@ -85,6 +92,7 @@ function SuportePage() {
   const [ticketsLimit, setTicketsLimit] = useState(DEFAULT_LIST_PAGE_SIZE);
   const [typingTickets, setTypingTickets] = useState<Record<string, boolean>>({});
   const [sendingTickets, setSendingTickets] = useState<Record<string, boolean>>({});
+  const [botErrors, setBotErrors] = useState<Record<string, string>>({});
 
   const activeSupportStaff = pickActiveSectorMembers("tickets");
 
@@ -112,6 +120,58 @@ function SuportePage() {
     });
   }, []);
 
+  const setTicketError = useCallback((ticketId: string, errorMessage: string | null) => {
+    setBotErrors((prev) => {
+      if (!errorMessage) {
+        if (!(ticketId in prev)) return prev;
+        const next = { ...prev };
+        delete next[ticketId];
+        return next;
+      }
+      return { ...prev, [ticketId]: errorMessage };
+    });
+  }, []);
+
+  const prependTicketInCache = useCallback(
+    (newTicket: SupportTicket) => {
+      queryClient.setQueryData<SupportTicket[]>(["support-tickets"], (prev = []) => {
+        const next = prev.some((item) => item.id === newTicket.id)
+          ? prev.map((item) => (item.id === newTicket.id ? newTicket : item))
+          : [newTicket, ...prev];
+        ttlCacheSet("support-tickets", next, DEFAULT_CACHE_TTL_MS);
+        return next;
+      });
+    },
+    [queryClient],
+  );
+
+  const appendReplyInCache = useCallback(
+    (ticketId: string, newReply: TicketReply) => {
+      queryClient.setQueryData<SupportTicket[]>(["support-tickets"], (prev = []) => {
+        const next = prev.map((item) => {
+          if (item.id !== ticketId) return item;
+          if (item.replies.some((r) => r.id === newReply.id)) return item;
+          const nextStatus: TicketStatus =
+            newReply.isStaff && item.status === "aberto" ? "em_atendimento" : item.status;
+          return {
+            ...item,
+            status: nextStatus,
+            replies: [...item.replies, newReply],
+            updatedAt: newReply.createdAt,
+          };
+        });
+        ttlCacheSet("support-tickets", next, DEFAULT_CACHE_TTL_MS);
+        return next;
+      });
+    },
+    [queryClient],
+  );
+
+  const syncTicketsFromBackend = useCallback(async () => {
+    ttlCacheInvalidate("support-tickets");
+    await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
+  }, [queryClient]);
+
   const triggerBotReply = useCallback(
     async (params: {
       ticketId: string;
@@ -128,8 +188,9 @@ function SuportePage() {
       hasBotSpokenBefore: boolean;
     }) => {
       setTicketTyping(params.ticketId, true);
+      setTicketError(params.ticketId, null);
       try {
-        const bot = await askSupportBotReply({
+        const bot = await askBot({
           data: {
             ticketCategory: params.ticketCategory,
             ticketSubject: params.ticketSubject,
@@ -139,28 +200,43 @@ function SuportePage() {
             hasBotSpokenBefore: params.hasBotSpokenBefore,
           },
         });
+        const cleanReply = typeof bot?.reply === "string" ? bot.reply.trim() : "";
+        if (!cleanReply) {
+          throw new Error("A API do Gemini retornou uma resposta vazia para o suporte.");
+        }
+        const attendantId = bot.attendantId || SUPPORT_BOT_ATTENDANT_ID;
+        const attendantNick = bot.attendantNick || SUPPORT_BOT_NICK;
         await rpcCall(
           "reply_support_ticket",
           {
             _ticket_id: params.ticketId,
-            _message: bot.reply,
-            _team_attendant_id: bot.attendantId || SUPPORT_BOT_ATTENDANT_ID,
-            _team_attendant_nick: bot.attendantNick || SUPPORT_BOT_NICK,
+            _message: cleanReply,
+            _team_attendant_id: attendantId,
+            _team_attendant_nick: attendantNick,
           },
           "Não foi possível registrar a resposta do atendimento.",
         );
-        await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
+        appendReplyInCache(params.ticketId, {
+          id: `bot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          authorId: attendantId,
+          authorNick: attendantNick,
+          isStaff: true,
+          message: cleanReply,
+          createdAt: new Date().toISOString(),
+        });
+        await syncTicketsFromBackend();
       } catch (err) {
         const msg =
-          err instanceof Error
-            ? err.message
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
             : "Não foi possível obter resposta automática do atendimento agora.";
+        setTicketError(params.ticketId, msg);
         toast.error(msg);
       } finally {
         setTicketTyping(params.ticketId, false);
       }
     },
-    [queryClient, setTicketTyping],
+    [appendReplyInCache, askBot, setTicketError, setTicketTyping, syncTicketsFromBackend],
   );
 
   const createTicket = useAction(
@@ -168,6 +244,8 @@ function SuportePage() {
       const capturedCategory = category;
       const capturedSubject = subject.trim();
       const capturedMessage = message.trim();
+      const capturedProofUrl = proofUrl.trim();
+      const nowIso = new Date().toISOString();
 
       const ticketId = String(
         await rpcCall<string>(
@@ -176,13 +254,25 @@ function SuportePage() {
             _category: capturedCategory,
             _subject: capturedSubject,
             _message: capturedMessage,
-            _proof_url: proofUrl,
+            _proof_url: capturedProofUrl,
           },
           "Não foi possível abrir o ticket.",
         ),
       );
 
-      await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
+      prependTicketInCache({
+        id: ticketId,
+        userId: me.id,
+        userNick: me.profile.nick,
+        category: capturedCategory,
+        subject: capturedSubject,
+        message: capturedMessage,
+        proofUrl: capturedProofUrl || null,
+        status: "aberto",
+        replies: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
 
       // Aciona Lucas_AndradeEB via Gemini em segundo plano para não travar a abertura do ticket
       void triggerBotReply({
@@ -213,20 +303,29 @@ function SuportePage() {
       const text = rawText.trim();
       if (!text || sendingTickets[ticket.id] || typingTickets[ticket.id]) return;
 
+      const userReplyAt = new Date().toISOString();
       setTicketSending(ticket.id, true);
+      setTicketError(ticket.id, null);
       try {
         await rpcCall(
           "reply_support_ticket",
           { _ticket_id: ticket.id, _message: text },
           "Não foi possível enviar a resposta.",
         );
+        appendReplyInCache(ticket.id, {
+          id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          authorId: me.id,
+          authorNick: me.profile.nick,
+          isStaff: me.isAdmin,
+          message: text,
+          createdAt: userReplyAt,
+        });
         onDone();
-        await queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
+        await syncTicketsFromBackend();
         toast.success("Resposta enviada ao chamado!");
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Não foi possível enviar a resposta.";
         toast.error(msg);
-        setTicketSending(ticket.id, false);
         return;
       } finally {
         setTicketSending(ticket.id, false);
@@ -246,7 +345,7 @@ function SuportePage() {
           authorNick: me.profile.nick,
           isStaff: false,
           message: text,
-          createdAt: new Date().toISOString(),
+          createdAt: userReplyAt,
         },
       ];
 
@@ -261,13 +360,41 @@ function SuportePage() {
       });
     },
     [
+      appendReplyInCache,
+      me.id,
+      me.isAdmin,
       me.profile.nick,
-      queryClient,
       sendingTickets,
+      setTicketError,
       setTicketSending,
+      syncTicketsFromBackend,
       triggerBotReply,
       typingTickets,
     ],
+  );
+
+  const handleRetryBot = useCallback(
+    (ticket: SupportTicket) => {
+      if (typingTickets[ticket.id]) return;
+      const hasBotSpokenBefore = ticket.replies.some(
+        (r) => r.isStaff || r.authorNick.toLowerCase() === SUPPORT_BOT_NICK.toLowerCase(),
+      );
+      void triggerBotReply({
+        ticketId: ticket.id,
+        ticketCategory: ticket.category,
+        ticketSubject: ticket.subject,
+        ticketOriginalMessage: ticket.message,
+        userNick: ticket.userNick,
+        history: ticket.replies.map((r) => ({
+          authorNick: r.authorNick,
+          isStaff: Boolean(r.isStaff),
+          message: r.message,
+          createdAt: r.createdAt,
+        })),
+        hasBotSpokenBefore,
+      });
+    },
+    [triggerBotReply, typingTickets],
   );
 
   const visibleTickets = me.isAdmin ? tickets : tickets.filter((t) => t.userId === me.id);
@@ -394,7 +521,9 @@ function SuportePage() {
                 ticket={t}
                 replyPending={Boolean(sendingTickets[t.id])}
                 botTyping={Boolean(typingTickets[t.id])}
+                botError={botErrors[t.id] ?? null}
                 onReply={handleReplySubmit}
+                onRetryBot={handleRetryBot}
               />
             ))}
           </ul>
@@ -415,12 +544,16 @@ const SupportTicketCard = memo(function SupportTicketCard({
   ticket: t,
   replyPending,
   botTyping,
+  botError,
   onReply,
+  onRetryBot,
 }: {
   ticket: SupportTicket;
   replyPending: boolean;
   botTyping: boolean;
+  botError: string | null;
   onReply: (ticket: SupportTicket, text: string, onDone: () => void) => void;
+  onRetryBot: (ticket: SupportTicket) => void;
 }) {
   const [draft, setDraft] = useState("");
   const memory = getTicketMemory(t.id);
@@ -454,7 +587,7 @@ const SupportTicketCard = memo(function SupportTicketCard({
         </a>
       ) : null}
 
-      {t.replies.length > 0 || botTyping ? (
+      {t.replies.length > 0 || botTyping || botError ? (
         <div className="mt-3 space-y-2 border-t border-border pt-3">
           {t.replies.map((r) => (
             <div
@@ -484,6 +617,29 @@ const SupportTicketCard = memo(function SupportTicketCard({
                 <span className="size-1.5 rounded-full bg-cyan-300 animate-bounce [animation-delay:0.3s]" />
               </span>
               <span>{SUPPORT_BOT_NICK} está digitando...</span>
+            </div>
+          ) : null}
+          {!botTyping && botError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <div className="min-w-0">
+                  <p className="font-semibold">Falha na resposta automática ({SUPPORT_BOT_NICK})</p>
+                  <p className="mt-0.5 break-words text-foreground/90">{botError}</p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                onClick={() => onRetryBot(t)}
+              >
+                <RefreshCw className="size-3.5" /> Tentar novamente
+              </Button>
             </div>
           ) : null}
         </div>

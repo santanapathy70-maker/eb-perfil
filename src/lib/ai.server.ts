@@ -30,9 +30,47 @@ function withAiTimeout<T>(promise: Promise<T>, ms = AI_TIMEOUT_MS): Promise<T> {
       if (timer) clearTimeout(timer);
     }),
     new Promise<T>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("AI timeout after 3000ms")), ms);
+      timer = setTimeout(() => reject(new Error(`AI timeout after ${ms}ms`)), ms);
     }),
   ]);
+}
+
+function extractInteractionOutputText(interaction: {
+  output_text?: string | undefined;
+  steps?:
+    | ReadonlyArray<{
+        type?: string | undefined;
+        content?:
+          ReadonlyArray<{ type?: string | undefined; text?: string | undefined }> | undefined;
+      }>
+    | undefined;
+}): string {
+  const direct = interaction.output_text?.trim();
+  if (direct) return direct;
+  if (Array.isArray(interaction.steps)) {
+    const collected: string[] = [];
+    for (let i = interaction.steps.length - 1; i >= 0; i--) {
+      const step = interaction.steps[i];
+      if (!step) continue;
+      if (step.type === "model_output" && Array.isArray(step.content)) {
+        const blocks = step.content as ReadonlyArray<{
+          type?: string | undefined;
+          text?: string | undefined;
+        }>;
+        const text = blocks
+          .filter((c) => c.type === "text" && typeof c.text === "string")
+          .map((c) => c.text ?? "")
+          .join("")
+          .trim();
+        if (text) collected.unshift(text);
+      } else if (collected.length > 0) {
+        break;
+      }
+    }
+    const joined = collected.join("\n").trim();
+    if (joined) return joined;
+  }
+  return "";
 }
 
 function createAiClient() {
@@ -272,15 +310,12 @@ export async function runMemberAi(params: {
       model: MEMBER_AI_MODEL,
       input: transcriptLines.join("\n"),
       system_instruction: systemInstruction,
-      generation_config: {
-        thinking_level: params.reasoningMode === "balanced" ? "low" : "minimal",
-      },
       store: false,
     }),
     12_000,
   );
 
-  const reply = interaction.output_text?.trim();
+  const reply = extractInteractionOutputText(interaction);
   if (!reply) {
     throw new Error("A API do Gemini retornou uma resposta vazia.");
   }
@@ -1351,13 +1386,12 @@ export async function runSupportBotReply(params: {
       model: SUPPORT_BOT_MODEL,
       input: transcriptLines.join("\n"),
       system_instruction: systemInstruction,
-      generation_config: { thinking_level: "minimal" },
       store: false,
     }),
     12_000,
   );
 
-  const reply = interaction.output_text?.trim();
+  const reply = extractInteractionOutputText(interaction);
   if (!reply) {
     throw new Error("A API do Gemini retornou uma resposta vazia para o suporte.");
   }
