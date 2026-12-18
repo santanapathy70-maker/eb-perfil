@@ -184,7 +184,7 @@ const SupportTurnSchema = z.object({
   createdAt: z.string().optional(),
 });
 
-/** Resposta automática da Staff EB (Lucas_AndradeEB) na aba Suporte via Gemini (gemini-2.5-flash). */
+/** Resposta automática da Staff EB (Lucas_AndradeEB) na aba Suporte via Gemini (gemini-3.5-flash-lite). */
 export const askSupportBotReply = createServerFn({ method: "POST" })
   .inputValidator((d) =>
     z

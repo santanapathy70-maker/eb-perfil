@@ -5,7 +5,7 @@ describe("Sistema de Fallback e Retry da IA Gemini (Erro 503)", () => {
   it("uses fast free-tier Gemini models and excludes retired models", () => {
     expect(AI_MODEL_CHAIN).toContain("gemini-4-hydrogen");
     expect(AI_MODEL_CHAIN).toContain("gemini-3.5-flash-lite");
-    expect(AI_MODEL_CHAIN).toContain("gemini-2.5-flash");
+    expect(AI_MODEL_CHAIN).not.toContain("gemini-2.5-flash");
     expect(AI_MODEL_CHAIN).not.toContain("gemini-2.0-flash-lite");
     expect(AI_MODEL_CHAIN).not.toContain("gemini-2.0-flash");
     expect(AI_MODEL_CHAIN.some((m) => m.includes("1.5") || m.includes("2.0"))).toBe(false);

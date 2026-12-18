@@ -807,35 +807,43 @@ function InventarioPage() {
                   <li
                     key={t.id}
                     className={cn(
-                      "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border bg-card p-3",
+                      "flex flex-col justify-between gap-2.5 rounded-xl border bg-card p-3",
                       equipped ? "border-primary/70" : "border-border",
                     )}
                   >
-                    <TagBadge tag={t.id} />
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold">{t.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {t.creatorOnly
-                          ? "Exclusiva Creator"
-                          : typeof t.shopPrice === "number"
-                            ? "Loja / Evento"
-                            : "Desbloqueio por Patente"}
-                        {equipped ? " · Equipada" : ""}
-                      </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <TagBadge
+                        tag={t.id}
+                        className="max-w-full whitespace-normal text-left leading-tight"
+                      />
                     </div>
-                    <Button
-                      size="sm"
-                      variant={equipped ? "outline" : "default"}
-                      disabled={busy}
-                      onClick={() =>
-                        equipItem.mutate({
-                          kind: "tag",
-                          item: equipped ? null : t.id,
-                        })
-                      }
-                    >
-                      {equipped ? "Desequipar" : "Equipar"}
-                    </Button>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-semibold leading-snug">{t.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {t.creatorOnly
+                            ? "Exclusiva Creator"
+                            : typeof t.shopPrice === "number"
+                              ? "Loja / Evento"
+                              : "Desbloqueio por Patente"}
+                          {equipped ? " · Equipada" : ""}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={equipped ? "outline" : "default"}
+                        className="shrink-0"
+                        disabled={busy}
+                        onClick={() =>
+                          equipItem.mutate({
+                            kind: "tag",
+                            item: equipped ? null : t.id,
+                          })
+                        }
+                      >
+                        {equipped ? "Desequipar" : "Equipar"}
+                      </Button>
+                    </div>
                   </li>
                 );
               })}

@@ -162,14 +162,42 @@
   --div-legiao: oklch(0.8 0.18 55);
 }
 
-/* Moldura em volta da foto do boneco: o fundo do contêiner aparece como borda. */
+/* Moldura em volta da foto do boneco: o fundo do contêiner aparece como borda circular animada. */
 .avatar-frame {
+  position: relative;
   padding: 4px;
-  border-radius: 1rem;
+  border-radius: 9999px;
   background: var(--border);
+  isolation: isolate;
+}
+.avatar-frame.studio-frame-wrap {
+  border-radius: 1.05rem;
+}
+.avatar-frame-none {
+  background: transparent;
+  padding: 0;
 }
 .avatar-frame-ferro {
   background: linear-gradient(135deg, var(--frame-ferro), var(--muted), var(--frame-ferro));
+  background-size: 220% 220%;
+  animation: eb-gradient-shift 3.8s ease infinite;
+  will-change: background-position;
+}
+.avatar-frame-ferro::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 260deg,
+    oklch(0.92 0.02 250 / 0.85) 310deg,
+    transparent 360deg
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 4.2s linear infinite;
 }
 .avatar-frame-camuflagem {
   background: repeating-linear-gradient(
@@ -178,23 +206,111 @@
     var(--muted) 8px 14px,
     var(--background) 14px 18px
   );
+  background-size: 200% 200%;
+  animation: eb-camo-drift 5.5s linear infinite;
+  will-change: background-position;
+}
+.avatar-frame-camuflagem::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.66 0.14 142 / 0.55) 0deg 70deg,
+    transparent 70deg 180deg,
+    oklch(0.58 0.12 125 / 0.45) 180deg 250deg,
+    transparent 250deg 360deg
+  );
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation:
+    eb-spin-slow 7.5s linear infinite,
+    eb-ring-pulse 3s ease-in-out infinite;
 }
 .avatar-frame-aco {
   background: linear-gradient(160deg, var(--foreground), var(--frame-aco) 45%, var(--muted));
+  background-size: 220% 220%;
+  animation: eb-gradient-shift 3.2s ease infinite;
+  will-change: background-position;
+}
+.avatar-frame-aco::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.95 0.02 240 / 0.8) 0deg 50deg,
+    transparent 50deg 180deg,
+    oklch(0.8 0.04 235 / 0.65) 180deg 230deg,
+    transparent 230deg 360deg
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 3.6s linear infinite;
 }
 .avatar-frame-ouro {
   background: linear-gradient(135deg, var(--frame-ouro), var(--primary), var(--frame-ouro));
   background-size: 220% 220%;
-  animation: eb-gradient-shift 3.5s ease infinite;
+  animation: eb-gradient-shift 3s ease infinite;
   will-change: background-position;
+}
+.avatar-frame-ouro::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.94 0.16 90 / 0.85) 0deg 80deg,
+    oklch(0.75 0.16 70 / 0.25) 80deg 180deg,
+    oklch(0.96 0.14 95 / 0.85) 180deg 260deg,
+    oklch(0.75 0.16 70 / 0.25) 260deg 360deg
+  );
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation:
+    eb-spin-slow 3.8s linear infinite,
+    eb-ring-pulse 2.2s ease-in-out infinite;
 }
 .avatar-frame-fogo {
   background: linear-gradient(0deg, var(--frame-fogo), var(--primary), var(--frame-ouro));
   background-size: 200% 200%;
-  animation: eb-gradient-shift 2.2s ease infinite;
+  animation: eb-gradient-shift 1.9s ease infinite;
   will-change: background-position;
 }
+.avatar-frame-fogo::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.68 0.25 25 / 0.9),
+    oklch(0.88 0.2 68 / 0.8),
+    oklch(0.55 0.23 18 / 0.35),
+    oklch(0.76 0.24 38 / 0.9),
+    oklch(0.68 0.25 25 / 0.9)
+  );
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation:
+    eb-spin-slow 2.6s linear infinite,
+    eb-fire-pulse 1.5s ease-in-out infinite;
+}
 .avatar-frame-aura {
+  background: transparent;
+}
+.avatar-frame-aura::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
     var(--frame-aura),
@@ -202,21 +318,62 @@
     var(--frame-aco),
     var(--frame-aura)
   );
-  animation: eb-hue-pulse 4s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 3.6s linear infinite;
+}
+.avatar-frame-aura::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.8 0.18 190 / 0.55), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
   will-change: transform, opacity;
+  animation: eb-aura-breathe 2.4s ease-in-out infinite;
 }
 .avatar-frame-vip-dourada {
+  background: transparent;
+}
+.avatar-frame-vip-dourada::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
     var(--frame-vip),
-    oklch(0.95 0.1 95),
+    oklch(0.97 0.11 95),
     var(--primary),
+    oklch(0.88 0.17 85),
     var(--frame-vip)
   );
-  animation: eb-badge-glow-pulse 2.4s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 3.2s linear infinite;
+}
+.avatar-frame-vip-dourada::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.88 0.18 86 / 0.65), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
   will-change: transform, opacity;
+  animation: eb-aura-breathe 2s ease-in-out infinite;
 }
 .avatar-frame-zio-secreta {
+  background: transparent;
+}
+.avatar-frame-zio-secreta::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
     var(--frame-zio),
@@ -225,28 +382,84 @@
     oklch(0.18 0.02 150),
     var(--frame-zio)
   );
-  animation: eb-badge-glow-pulse 2.6s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 3.8s linear infinite;
+}
+.avatar-frame-zio-secreta::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.82 0.19 82 / 0.55), transparent 74%);
+  pointer-events: none;
+  z-index: -1;
   will-change: transform, opacity;
+  animation: eb-aura-breathe 2.2s ease-in-out infinite;
 }
 .avatar-frame-plasma-azul {
+  background: transparent;
+}
+.avatar-frame-plasma-azul::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
     oklch(0.7 0.22 230),
-    oklch(0.88 0.14 200),
-    oklch(0.42 0.16 255),
+    oklch(0.92 0.14 200),
+    oklch(0.38 0.16 255),
+    oklch(0.78 0.22 215),
     oklch(0.7 0.22 230)
   );
-  animation: eb-hue-pulse 2.8s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 2.8s linear infinite;
+}
+.avatar-frame-plasma-azul::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.75 0.22 215 / 0.6), transparent 74%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-glacial-pulse 2s ease-in-out infinite;
 }
 .avatar-frame-aura-dourada-giratoria {
+  background: transparent;
+}
+.avatar-frame-aura-dourada-giratoria::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
     oklch(0.88 0.17 88),
-    oklch(0.55 0.14 70),
-    oklch(0.95 0.12 95),
+    oklch(0.5 0.13 68),
+    oklch(0.98 0.12 95),
     oklch(0.88 0.17 88)
   );
-  animation: eb-badge-glow-pulse 2.6s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 3.2s linear infinite;
+}
+.avatar-frame-aura-dourada-giratoria::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.88 0.18 88 / 0.58), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-aura-breathe 2.2s ease-in-out infinite;
 }
 
 /* Moldura Exclusiva Prismática / Neon Arco-Íris do Creator Zio */
@@ -322,14 +535,45 @@
   animation: eb-spin-reverse 4.5s linear infinite;
 }
 .avatar-frame-fogo-carmesim-pulsante {
-  background: linear-gradient(
-    135deg,
-    oklch(0.62 0.24 22),
-    oklch(0.82 0.18 55),
-    oklch(0.58 0.22 18)
+  background: transparent;
+}
+.avatar-frame-fogo-carmesim-pulsante::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.62 0.25 20),
+    oklch(0.86 0.2 58),
+    oklch(0.45 0.2 15),
+    oklch(0.78 0.24 34),
+    oklch(0.62 0.25 20)
   );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 2.6s linear infinite;
+}
+.avatar-frame-fogo-carmesim-pulsante::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.68 0.25 28 / 0.72), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-fire-pulse 1.35s ease-in-out infinite;
 }
 .avatar-frame-neon-rgb {
+  background: transparent;
+}
+.avatar-frame-neon-rgb::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
     oklch(0.72 0.24 25),
@@ -339,97 +583,343 @@
     oklch(0.72 0.24 310),
     oklch(0.72 0.24 25)
   );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 2.4s linear infinite;
+}
+.avatar-frame-neon-rgb::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 180deg,
+    oklch(0.78 0.24 310 / 0.5),
+    oklch(0.8 0.22 180 / 0.5),
+    oklch(0.85 0.22 80 / 0.5),
+    oklch(0.78 0.24 310 / 0.5)
+  );
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation:
+    eb-spin-reverse 3.6s linear infinite,
+    eb-ring-pulse 1.8s ease-in-out infinite;
 }
 .avatar-frame-cristal-esmeralda {
+  background: transparent;
+}
+.avatar-frame-cristal-esmeralda::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
     oklch(0.78 0.2 155),
-    oklch(0.92 0.12 165),
-    oklch(0.36 0.12 160),
+    oklch(0.95 0.12 165),
+    oklch(0.32 0.12 160),
+    oklch(0.86 0.18 158),
     oklch(0.78 0.2 155)
   );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 3.8s linear infinite;
+}
+.avatar-frame-cristal-esmeralda::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.8 0.22 155 / 0.6), transparent 74%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-aura-breathe 2.2s ease-in-out infinite;
 }
 .avatar-frame-trovao-violeta {
-  background: conic-gradient(
-    from 0deg,
-    oklch(0.68 0.24 295),
-    oklch(0.92 0.12 275),
-    oklch(0.3 0.14 290),
-    oklch(0.68 0.24 295)
-  );
+  background: transparent;
 }
-.avatar-frame-escudo-ciano {
-  background: linear-gradient(
-    145deg,
-    oklch(0.84 0.17 195),
-    oklch(0.45 0.15 215),
-    oklch(0.88 0.14 185)
-  );
-}
-.avatar-frame-coroa-luz-branca {
-  background: conic-gradient(
-    from 0deg,
-    oklch(0.97 0.02 95),
-    oklch(0.82 0.1 85),
-    oklch(0.99 0.01 90),
-    oklch(0.78 0.06 230),
-    oklch(0.97 0.02 95)
-  );
-}
-.avatar-frame-orbita-estelar {
-  background: conic-gradient(
-    from 0deg,
-    oklch(0.28 0.08 265),
-    oklch(0.86 0.17 85),
-    oklch(0.68 0.21 305),
-    oklch(0.28 0.08 265)
-  );
-}
-.avatar-frame-chama-negra-roxa {
-  background: conic-gradient(
-    from 0deg,
-    oklch(0.18 0.05 290),
-    oklch(0.68 0.25 315),
-    oklch(0.14 0.04 275),
-    oklch(0.72 0.23 295),
-    oklch(0.18 0.05 290)
-  );
-}
-.avatar-frame-radar-militar-verde {
-  background: conic-gradient(
-    from 0deg,
-    oklch(0.78 0.22 145) 0deg 65deg,
-    oklch(0.22 0.05 155) 65deg 360deg
-  );
-}
-.avatar-frame-engrenagem-dourada {
+.avatar-frame-trovao-violeta::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: repeating-conic-gradient(
     from 0deg,
-    oklch(0.86 0.16 84) 0deg 18deg,
-    oklch(0.28 0.06 75) 18deg 36deg
+    oklch(0.76 0.25 295) 0deg 26deg,
+    oklch(0.94 0.14 275) 26deg 34deg,
+    oklch(0.24 0.12 290) 34deg 90deg
   );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 2.2s linear infinite;
 }
-.avatar-frame-estrela-supernova {
+.avatar-frame-trovao-violeta::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.74 0.25 295 / 0.68), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-electric-pulse 1.2s ease-in-out infinite;
+}
+.avatar-frame-escudo-ciano {
+  background: transparent;
+}
+.avatar-frame-escudo-ciano::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
-    oklch(0.92 0.15 88),
-    oklch(0.72 0.24 35),
-    oklch(0.75 0.22 300),
     oklch(0.86 0.18 195),
-    oklch(0.92 0.15 88)
+    oklch(0.36 0.12 215),
+    oklch(0.94 0.12 188),
+    oklch(0.36 0.12 215),
+    oklch(0.86 0.18 195)
   );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 4s linear infinite;
+}
+.avatar-frame-escudo-ciano::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.84 0.19 195 / 0.6), transparent 74%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-glacial-pulse 2s ease-in-out infinite;
+}
+.avatar-frame-coroa-luz-branca {
+  background: transparent;
+}
+.avatar-frame-coroa-luz-branca::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.98 0.02 95),
+    oklch(0.84 0.14 85),
+    oklch(1 0.01 90),
+    oklch(0.76 0.09 225),
+    oklch(0.98 0.02 95)
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 3.5s linear infinite;
+}
+.avatar-frame-coroa-luz-branca::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.96 0.08 90 / 0.58), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-aura-breathe 2s ease-in-out infinite;
+}
+/* Órbita Estelar: anel cósmico com partículas orbitando continuamente */
+.avatar-frame-orbita-estelar {
+  background: transparent;
+}
+.avatar-frame-orbita-estelar::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.24 0.08 265) 0deg 35deg,
+    oklch(0.94 0.18 90) 35deg 52deg,
+    oklch(0.3 0.1 275) 52deg 130deg,
+    oklch(0.8 0.22 305) 130deg 162deg,
+    oklch(0.24 0.08 265) 162deg 255deg,
+    oklch(0.86 0.19 205) 255deg 282deg,
+    oklch(0.24 0.08 265) 282deg 360deg
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 3.2s linear infinite;
+}
+.avatar-frame-orbita-estelar::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 50% 4%, #fef08a 0 3px, transparent 4px),
+    radial-gradient(circle at 92% 68%, #c084fc 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 12% 76%, #67e8f9 0 2.5px, transparent 3.5px);
+  pointer-events: none;
+  z-index: 2;
+  will-change: transform, opacity;
+  animation:
+    eb-spin-reverse 4.6s linear infinite,
+    eb-ring-pulse 2s ease-in-out infinite;
+}
+/* Chama Negra: vórtice roxo-escuro e pulso ardente */
+.avatar-frame-chama-negra-roxa {
+  background: transparent;
+}
+.avatar-frame-chama-negra-roxa::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.14 0.05 290),
+    oklch(0.72 0.27 315),
+    oklch(0.12 0.04 275),
+    oklch(0.78 0.25 292),
+    oklch(0.14 0.05 290)
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-reverse 2.4s linear infinite;
+}
+.avatar-frame-chama-negra-roxa::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    oklch(0.66 0.27 312 / 0.78) 0%,
+    oklch(0.32 0.16 292 / 0.48) 58%,
+    transparent 76%
+  );
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-fire-pulse 1.4s ease-in-out infinite;
+}
+/* Radar Militar: varredura contínua de feixe verde 360° */
+.avatar-frame-radar-militar-verde {
+  background: oklch(0.2 0.06 150);
+}
+.avatar-frame-radar-militar-verde::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.86 0.24 145) 0deg 20deg,
+    oklch(0.78 0.22 145 / 0.55) 20deg 75deg,
+    transparent 75deg 360deg
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 2.2s linear infinite;
+}
+.avatar-frame-radar-militar-verde::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 2px solid oklch(0.8 0.22 145 / 0.65);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-radar-ping 2s ease-out infinite;
+}
+/* Engrenagem Dourada: rotação contínua mecânica de dentes */
+.avatar-frame-engrenagem-dourada {
+  background: transparent;
+}
+.avatar-frame-engrenagem-dourada::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: repeating-conic-gradient(
+    from 0deg,
+    oklch(0.88 0.17 84) 0deg 16deg,
+    oklch(0.26 0.06 72) 16deg 30deg
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 6s linear infinite;
+}
+.avatar-frame-engrenagem-dourada::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: repeating-conic-gradient(
+    from 15deg,
+    oklch(0.92 0.15 88 / 0.45) 0deg 10deg,
+    transparent 10deg 30deg
+  );
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform;
+  animation: eb-spin-reverse 8s linear infinite;
+}
+/* Estrela Supernova: explosão luminosa giratória e pulsante */
+.avatar-frame-estrela-supernova {
+  background: transparent;
+}
+.avatar-frame-estrela-supernova::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.95 0.15 88),
+    oklch(0.74 0.25 32),
+    oklch(0.76 0.24 300),
+    oklch(0.88 0.2 195),
+    oklch(0.95 0.15 88)
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 2.2s linear infinite;
+}
+.avatar-frame-estrela-supernova::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 9999px;
+  background: repeating-conic-gradient(
+    from 0deg,
+    oklch(0.96 0.14 86 / 0.72) 0deg 12deg,
+    transparent 12deg 45deg
+  );
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation:
+    eb-spin-reverse 4s linear infinite,
+    eb-supernova-pulse 1.6s ease-in-out infinite;
 }
 .avatar-frame-aura-glacial-azul,
 .frame-anim-glacial {
   position: relative;
   isolation: isolate;
-  background: conic-gradient(
-    from 0deg,
-    oklch(0.88 0.14 212),
-    oklch(0.98 0.04 220),
-    oklch(0.66 0.2 232),
-    oklch(0.88 0.14 212)
-  );
+  background: transparent;
 }
 .avatar-frame-aura-glacial-azul::before,
 .frame-anim-glacial::before {
@@ -446,7 +936,26 @@
   pointer-events: none;
   z-index: -1;
   will-change: transform, opacity;
-  animation: eb-glacial-pulse 2s ease-in-out infinite;
+  animation: eb-glacial-pulse 1.9s ease-in-out infinite;
+}
+.avatar-frame-aura-glacial-azul::after,
+.frame-anim-glacial::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from 0deg,
+    oklch(0.88 0.15 212),
+    oklch(0.99 0.04 220),
+    oklch(0.62 0.21 232),
+    oklch(0.9 0.15 205),
+    oklch(0.88 0.15 212)
+  );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 4.2s linear infinite;
 }
 .avatar-frame-espinhos-rubi,
 .frame-anim-espinhos {
@@ -468,7 +977,19 @@
   pointer-events: none;
   z-index: 0;
   will-change: transform;
-  animation: eb-spin-slow 9s linear infinite;
+  animation: eb-spin-slow 7s linear infinite;
+}
+.avatar-frame-espinhos-rubi::after,
+.frame-anim-espinhos::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+  background: radial-gradient(circle, oklch(0.66 0.25 22 / 0.52), transparent 74%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-fire-pulse 1.8s ease-in-out infinite;
 }
 .avatar-frame-prisma-holografico,
 .frame-anim-prisma {
@@ -542,16 +1063,45 @@
     eb-gradient-shift 2.8s linear infinite;
 }
 .avatar-frame-lim-coroa-suprema {
+  background: transparent;
+}
+.avatar-frame-lim-coroa-suprema::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
-    oklch(0.95 0.14 88),
+    oklch(0.96 0.14 88),
     oklch(0.32 0.08 65),
     oklch(0.88 0.18 82),
-    oklch(0.98 0.08 92),
-    oklch(0.95 0.14 88)
+    oklch(0.99 0.08 92),
+    oklch(0.96 0.14 88)
   );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 2.8s linear infinite;
+}
+.avatar-frame-lim-coroa-suprema::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.92 0.18 86 / 0.65), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-aura-breathe 1.8s ease-in-out infinite;
 }
 .avatar-frame-lim-trono-cosmico {
+  background: transparent;
+}
+.avatar-frame-lim-trono-cosmico::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
   background: conic-gradient(
     from 0deg,
     oklch(0.75 0.24 305),
@@ -559,6 +1109,21 @@
     oklch(0.72 0.22 215),
     oklch(0.75 0.24 305)
   );
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  animation: eb-spin-slow 2.8s linear infinite;
+}
+.avatar-frame-lim-trono-cosmico::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.74 0.24 295 / 0.65), transparent 74%);
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
+  animation: eb-supernova-pulse 2s ease-in-out infinite;
 }
 
 /* Resposta tática instantânea ao toque */
@@ -628,7 +1193,87 @@
   }
   50% {
     opacity: 1;
+    transform: scale(1.09);
+  }
+}
+
+@keyframes eb-fire-pulse {
+  0%,
+  100% {
+    opacity: 0.52;
+    transform: scale(0.97);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.09);
+  }
+  70% {
+    opacity: 0.72;
+    transform: scale(1.02);
+  }
+}
+
+@keyframes eb-aura-breathe {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.92;
     transform: scale(1.08);
+  }
+}
+
+@keyframes eb-radar-ping {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes eb-electric-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.97);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.09);
+  }
+  32% {
+    opacity: 0.55;
+    transform: scale(0.99);
+  }
+  55% {
+    opacity: 0.98;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes eb-supernova-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes eb-camo-drift {
+  0% {
+    background-position: 0% 0%;
+  }
+  100% {
+    background-position: 100% 100%;
   }
 }
 
@@ -928,7 +1573,7 @@
   will-change: background-position;
 }
 
-/* Tags coloridas com brilho suave acelerado por GPU */
+/* Tags coloridas com animações exclusivas aceleradas por GPU */
 .tag-glow {
   position: relative;
   overflow: hidden;
@@ -938,30 +1583,263 @@
   content: "";
   position: absolute;
   inset: 0;
-  width: 42%;
+  width: 44%;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  z-index: 2;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
   will-change: transform, opacity;
-  animation: eb-badge-sheen 3.6s ease-in-out infinite;
+  animation: eb-badge-sheen 3.2s ease-in-out infinite;
 }
-.tag-anim-creator,
-.tag-anim-subcreator,
-.tag-anim-vip,
-.tag-anim-zio,
-.tag-anim-headadmin,
-.tag-anim-elite,
-.tag-anim-lenda,
-.tag-anim-operacoes,
-.tag-anim-veterano,
-.tag-anim-instrutor,
-.tag-anim-atirador,
-.tag-anim-estrategista,
-.tag-anim-comandante,
-.tag-anim-neon,
-.tag-anim-cosmico,
-.tag-anim-fogo {
-  animation: eb-badge-glow-pulse 2.6s ease-in-out infinite;
+
+/* Veterano: brilho metálico prateado/oliva passando continuamente */
+.tag-anim-veterano {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.32 0.04 140 / 0.55) 0%,
+    oklch(0.86 0.04 100 / 0.38) 38%,
+    oklch(0.32 0.04 140 / 0.55) 56%,
+    oklch(0.78 0.08 95 / 0.32) 78%,
+    oklch(0.32 0.04 140 / 0.55) 100%
+  );
+  background-size: 240% 100%;
+  animation:
+    eb-nick-slide 3.2s linear infinite,
+    eb-badge-glow-pulse 3s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-veterano::after {
+  width: 50%;
+  background: linear-gradient(90deg, transparent, rgba(248, 250, 252, 0.65), transparent);
+  animation: eb-badge-sheen 2.4s ease-in-out infinite;
+}
+
+/* Atirador de Elite: mira pulsante vermelha/âmbar de precisão */
+.tag-anim-atirador {
+  background-image: radial-gradient(
+    circle at 18% 50%,
+    oklch(0.74 0.24 25 / 0.45) 0%,
+    oklch(0.68 0.2 38 / 0.22) 38%,
+    transparent 68%
+  );
+  background-size: 180% 180%;
+  animation:
+    eb-badge-glow-pulse 1.6s ease-in-out infinite,
+    eb-gradient-shift 2.8s ease-in-out infinite;
+  will-change: transform, opacity, background-position;
+}
+.tag-anim-atirador::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: calc(var(--radius-md, 0.375rem) - 1px);
+  border: 1.5px solid oklch(0.84 0.24 28 / 0.95);
+  pointer-events: none;
+  z-index: 1;
   will-change: transform, opacity;
+  animation: eb-fire-pulse 1.3s ease-in-out infinite;
+}
+
+/* Estrategista: ondas táticas verde-esmeralda/petróleo contínuas */
+.tag-anim-estrategista {
+  background-image: repeating-linear-gradient(
+    -35deg,
+    oklch(0.55 0.16 175 / 0.22) 0px 10px,
+    oklch(0.76 0.18 162 / 0.42) 10px 20px,
+    oklch(0.45 0.14 190 / 0.22) 20px 30px
+  );
+  background-size: 200% 200%;
+  animation:
+    eb-camo-drift 3.4s linear infinite,
+    eb-badge-glow-pulse 2.8s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+
+/* Lenda do EB: chamas e brilho dourado intenso */
+.tag-anim-lenda {
+  background-image: linear-gradient(
+    90deg,
+    oklch(0.62 0.22 32 / 0.45),
+    oklch(0.86 0.21 82 / 0.52),
+    oklch(0.68 0.24 42 / 0.42),
+    oklch(0.92 0.18 92 / 0.48),
+    oklch(0.62 0.22 32 / 0.45)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 2.3s linear infinite,
+    eb-fire-pulse 1.5s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+
+/* Comandante Tático: pulso ciano vibrante e varredura tática */
+.tag-anim-comandante {
+  background-image: linear-gradient(
+    110deg,
+    oklch(0.42 0.16 210 / 0.35),
+    oklch(0.84 0.2 195 / 0.48),
+    oklch(0.42 0.16 215 / 0.32),
+    oklch(0.88 0.18 190 / 0.45)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 2.6s linear infinite,
+    eb-glacial-pulse 1.8s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+
+/* Elite Imperial: raios elétricos / neon em pulso veloz */
+.tag-anim-elite {
+  background-image: linear-gradient(
+    120deg,
+    oklch(0.58 0.25 280 / 0.38),
+    oklch(0.88 0.22 195 / 0.55),
+    oklch(0.92 0.2 92 / 0.45),
+    oklch(0.7 0.26 315 / 0.48),
+    oklch(0.58 0.25 280 / 0.38)
+  );
+  background-size: 260% 100%;
+  animation:
+    eb-nick-slide 1.7s linear infinite,
+    eb-electric-pulse 1.3s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-elite::after {
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgba(165, 243, 252, 0.85), transparent);
+  animation: eb-badge-sheen 1.6s ease-in-out infinite;
+}
+
+/* Demais tags: cada família com assinatura visual exclusiva */
+.tag-anim-creator {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.72 0.2 82 / 0.45),
+    oklch(0.62 0.24 295 / 0.38),
+    oklch(0.88 0.18 90 / 0.48),
+    oklch(0.72 0.2 82 / 0.45)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 2.8s linear infinite,
+    eb-badge-glow-pulse 2s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-subcreator {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.78 0.18 75 / 0.35),
+    oklch(0.92 0.16 92 / 0.45),
+    oklch(0.65 0.18 58 / 0.32)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 3s linear infinite,
+    eb-aura-breathe 2.2s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-vip {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.72 0.19 82 / 0.35),
+    oklch(0.94 0.15 95 / 0.5),
+    oklch(0.68 0.18 72 / 0.32)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 2.5s linear infinite,
+    eb-badge-glow-pulse 2s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-zio {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.58 0.18 148 / 0.35),
+    oklch(0.84 0.18 82 / 0.42),
+    oklch(0.58 0.18 148 / 0.35)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 3.2s linear infinite,
+    eb-badge-glow-pulse 2.4s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-headadmin {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.58 0.24 22 / 0.4),
+    oklch(0.85 0.18 78 / 0.4),
+    oklch(0.58 0.24 22 / 0.4)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 2.4s linear infinite,
+    eb-fire-pulse 1.9s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-instrutor {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    oklch(0.56 0.16 145 / 0.22) 0px 8px,
+    oklch(0.78 0.16 115 / 0.38) 8px 16px
+  );
+  background-size: 200% 200%;
+  animation: eb-camo-drift 4s linear infinite;
+  will-change: background-position;
+}
+.tag-anim-operacoes {
+  background-image: linear-gradient(
+    120deg,
+    oklch(0.28 0.08 280 / 0.55),
+    oklch(0.68 0.24 18 / 0.45),
+    oklch(0.28 0.08 280 / 0.55)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 2.6s linear infinite,
+    eb-electric-pulse 2s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-neon {
+  background-image: linear-gradient(
+    105deg,
+    oklch(0.52 0.2 220 / 0.36),
+    oklch(0.88 0.2 195 / 0.55),
+    oklch(0.72 0.22 250 / 0.42),
+    oklch(0.52 0.2 220 / 0.36)
+  );
+  background-size: 240% 100%;
+  animation:
+    eb-nick-slide 1.9s linear infinite,
+    eb-electric-pulse 1.6s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-cosmico {
+  background-image: linear-gradient(
+    115deg,
+    oklch(0.45 0.22 285 / 0.45),
+    oklch(0.72 0.24 315 / 0.45),
+    oklch(0.62 0.22 225 / 0.42),
+    oklch(0.45 0.22 285 / 0.45)
+  );
+  background-size: 240% 100%;
+  animation:
+    eb-nick-slide 3.2s linear infinite,
+    eb-aura-breathe 2.4s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
+}
+.tag-anim-fogo {
+  background-image: linear-gradient(
+    100deg,
+    oklch(0.58 0.24 18 / 0.48),
+    oklch(0.78 0.22 45 / 0.5),
+    oklch(0.88 0.19 78 / 0.42),
+    oklch(0.58 0.24 18 / 0.48)
+  );
+  background-size: 220% 100%;
+  animation:
+    eb-nick-slide 2s linear infinite,
+    eb-fire-pulse 1.4s ease-in-out infinite;
+  will-change: background-position, transform, opacity;
 }
 
 .tag-anim-creator-prismatico {

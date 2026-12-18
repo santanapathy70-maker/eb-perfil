@@ -16,11 +16,9 @@ import {
 
 export type AiReasoningMode = "fast" | "balanced";
 
-export const AI_MODEL_CHAIN = [
-  "gemini-4-hydrogen",
-  "gemini-3.5-flash-lite",
-  "gemini-2.5-flash",
-] as const;
+export const AI_MODEL_CHAIN = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"] as const;
+
+export const MEMBER_AI_MODEL = "gemini-3.5-flash-lite";
 
 const RETRY_DELAYS_MS = [350, 850] as const;
 const AI_TIMEOUT_MS = 3000;
@@ -253,29 +251,41 @@ export async function runMemberAi(params: {
   history: ChatTurn[];
   reasoningMode?: AiReasoningMode | undefined;
 }): Promise<{ reply: string }> {
-  const contents = [
-    ...params.history.slice(-10).map((turn) => ({
-      role: turn.role,
-      parts: [{ text: turn.text }],
-    })),
-    {
-      role: "user" as const,
-      parts: [{ text: params.message }],
-    },
-  ];
+  const ai = createAiClient();
+  const systemInstruction = [
+    "Você é a IA Oficial dos Membros do EB Emperor (Grupo Roblox ID 739314350), dentro do aplicativo EB PERFIL.",
+    "Responda sempre em português do Brasil, de forma objetiva, respeitosa e com temática militar brasileira.",
+    "Ajude os militares com: dúvidas sobre patentes (Praças Iniciais, Taifeiros, Graduados, Praças Especiais, Oficiais Subalternos/Intermediários/Superiores, Oficiais Generais), divisões (Infantaria, Cavalaria, Artilharia, Engenharia, Comunicações, COpEsp, BAC, FE, PQD, CIGS, PE, BGP, AvEx, etc.), funcionamento de CDP, múltiplos slots, treinos na aba Treinos & TAF, coins a cada 16h, Loja de Moedas, Loja Limitada e Suporte.",
+    "Como zerar CDP (Contagem de Dias na Patente): oriente que o militar pode zerar/pular CDP usando códigos ativos resgatáveis no slot (quando disponíveis em eventos/comunicados oficiais ou na aba Códigos/Slots), pelo reset incluído no VIP Mensal (Loja > VIP via Pix), por item de reset de CDP na Loja de Eventos/Loja Limitada ou via liberação administrativa de um Superior/Admin após cumprir os requisitos.",
+    "Regras obrigatórias: NÃO gere imagens ou arquivos visuais para membros comuns, NÃO revele segredos administrativos nem tente executar comandos administrativos.",
+  ].join("\n");
 
-  const { text } = await generateWithFallback({
-    contents,
-    reasoningMode: params.reasoningMode,
-    systemInstruction: [
-      "Você é a IA Oficial dos Membros do EB Emperor (Grupo Roblox ID 739314350), dentro do aplicativo EB PERFIL.",
-      "Responda sempre em português do Brasil, de forma objetiva, respeitosa e com temática militar brasileira.",
-      "Ajude os militares com: dúvidas sobre patentes (Praças Iniciais, Taifeiros, Graduados, Praças Especiais, Oficiais Subalternos/Intermediários/Superiores, Oficiais Generais), divisões (Infantaria, Cavalaria, Artilharia, Engenharia, Comunicações, COpEsp, BAC, FE, PQD, CIGS, PE, BGP, AvEx, etc.), funcionamento de CDP, múltiplos slots, treinos na aba Treinos & TAF, coins a cada 16h, Loja de Moedas, Loja Limitada e Suporte.",
-      "Regras obrigatórias: NÃO gere imagens ou arquivos visuais para membros comuns, NÃO revele segredos administrativos nem tente executar comandos administrativos.",
-    ].join("\n"),
-  });
+  const transcriptLines: string[] = [];
+  for (const turn of params.history.slice(-10)) {
+    const label = turn.role === "model" ? "[IA EB]" : "[Militar]";
+    transcriptLines.push(`${label}: ${turn.text}`);
+  }
+  transcriptLines.push(`[Militar]: ${params.message}`);
 
-  return { reply: text };
+  const interaction = await withAiTimeout(
+    ai.interactions.create({
+      model: MEMBER_AI_MODEL,
+      input: transcriptLines.join("\n"),
+      system_instruction: systemInstruction,
+      generation_config: {
+        thinking_level: params.reasoningMode === "balanced" ? "low" : "minimal",
+      },
+      store: false,
+    }),
+    12_000,
+  );
+
+  const reply = interaction.output_text?.trim();
+  if (!reply) {
+    throw new Error("A API do Gemini retornou uma resposta vazia.");
+  }
+
+  return { reply };
 }
 
 export type AdminAttachment = {
@@ -1267,7 +1277,7 @@ export async function runPackageEffectsAi(params: {
   }
 }
 
-export const SUPPORT_BOT_MODEL = "gemini-2.5-flash";
+export const SUPPORT_BOT_MODEL = "gemini-3.5-flash-lite";
 export const SUPPORT_BOT_ID = "team_tickets_lucas_andrade_eb";
 export const SUPPORT_BOT_NICK = "Lucas_AndradeEB";
 
@@ -1279,7 +1289,7 @@ export type SupportBotHistoryTurn = {
 };
 
 /**
- * Gera a resposta automática do bot Lucas_AndradeEB (Staff EB) via API do Gemini (gemini-2.5-flash)
+ * Gera a resposta automática do bot Lucas_AndradeEB (Staff EB) via API do Gemini (gemini-3.5-flash-lite)
  * usando Interactions API (ai.interactions.create) com todo o histórico do ticket e sem repetir saudação.
  */
 export async function runSupportBotReply(params: {
@@ -1302,7 +1312,7 @@ export async function runSupportBotReply(params: {
     "Responda SEMPRE em português do Brasil, de forma rápida, educada, natural e objetiva (máximo de 2 a 4 frases curtas, salvo quando um passo a passo curto ajudar).",
     "Conhecimentos principais do EB Emperor:",
     "- Grupo oficial: Exército Brasileiro (EB Emperor), ID Roblox 739314350.",
-    "- Como zerar CDP (Contagem de Dias na Patente): o reset de CDP pode ser obtido por 1x reset incluído no VIP Mensal (Loja > VIP via Pix), em itens especiais da Loja de Eventos/Loja Limitada quando disponíveis, ou via liberação administrativa de um Superior/Admin após cumprir requisitos.",
+    "- Como zerar CDP (Contagem de Dias na Patente): o militar pode zerar o CDP usando códigos ativos resgatáveis no slot (quando divulgados nos avisos/eventos oficiais), pelo 1x reset incluído no VIP Mensal (Loja > VIP via Pix), em itens especiais da Loja de Eventos/Loja Limitada quando disponíveis, ou via liberação administrativa de um Superior/Admin após cumprir requisitos.",
     "- Coins diárias: cada militar resgata 500 Emperor Coins a cada 16h (+100 bônus para VIP Mensal).",
     "- Treinos e TAF: os horários e avaliações ficam na aba Operações / Treinos & TAF; aprovações contam para promoção.",
     "- Pagamentos VIP/Pix: oriente a enviar o comprovante/print no ticket ou na aba Loja > VIP para validação rápida.",
@@ -1341,6 +1351,7 @@ export async function runSupportBotReply(params: {
       model: SUPPORT_BOT_MODEL,
       input: transcriptLines.join("\n"),
       system_instruction: systemInstruction,
+      generation_config: { thinking_level: "minimal" },
       store: false,
     }),
     12_000,

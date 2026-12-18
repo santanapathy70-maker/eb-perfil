@@ -626,57 +626,64 @@ function CoinShop({ me, shop }: { me: Me; shop: Shop }) {
               return (
                 <li
                   key={item.id}
-                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border bg-card p-3"
+                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-card p-3"
                 >
-                  <TagBadge tag={item.id} />
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">{item.name}</p>
-                    <p className="text-sm">
-                      {owned ? (
-                        <span className="text-muted-foreground">
-                          {equipped ? "Equipado" : "Comprado"}
-                        </span>
-                      ) : (
-                        <Price
-                          full={item.price}
-                          final={cost}
-                          format={(n) => `${formatCompactCoins(n)} coins`}
-                        />
-                      )}
-                    </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TagBadge
+                      tag={item.id}
+                      className="max-w-full whitespace-normal text-left leading-tight"
+                    />
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {owned ? (
-                      <Button
-                        size="sm"
-                        variant={equipped ? "outline" : "secondary"}
-                        disabled={busy}
-                        onClick={() =>
-                          equip.mutate({ kind: "tag", item: equipped ? null : item.id })
-                        }
-                      >
-                        {equipped ? "Desequipar" : "Equipar"}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        disabled={busy || me.profile.coins < cost}
-                        onClick={() => buy.mutate(item.id)}
-                      >
-                        Comprar
-                      </Button>
-                    )}
-                    {me.isCreator ? (
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        aria-label={`Excluir ${item.name}`}
-                        disabled={busy}
-                        onClick={() => deleteShopItem.mutate(item.id)}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    ) : null}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-semibold leading-snug">{item.name}</p>
+                      <p className="text-xs sm:text-sm">
+                        {owned ? (
+                          <span className="text-muted-foreground">
+                            {equipped ? "Equipado" : "Comprado"}
+                          </span>
+                        ) : (
+                          <Price
+                            full={item.price}
+                            final={cost}
+                            format={(n) => `${formatCompactCoins(n)} coins`}
+                          />
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {owned ? (
+                        <Button
+                          size="sm"
+                          variant={equipped ? "outline" : "secondary"}
+                          disabled={busy}
+                          onClick={() =>
+                            equip.mutate({ kind: "tag", item: equipped ? null : item.id })
+                          }
+                        >
+                          {equipped ? "Desequipar" : "Equipar"}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={busy || me.profile.coins < cost}
+                          onClick={() => buy.mutate(item.id)}
+                        >
+                          Comprar
+                        </Button>
+                      )}
+                      {me.isCreator ? (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          aria-label={`Excluir ${item.name}`}
+                          disabled={busy}
+                          onClick={() => deleteShopItem.mutate(item.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </li>
               );

@@ -331,13 +331,16 @@ export const MemberAvatar = memo(function MemberAvatar({
   );
   void lite;
 
+  const hasAnyFrame = Boolean(
+    studioItem || isPrismatic || hasSpecialHalo || (frame && frame !== "none"),
+  );
   const frameNode = (
     <div
       data-sandevistan={sandevistanActive ? "active" : undefined}
       style={studioVars}
       className={cn(
         "avatar-frame relative size-18 shrink-0",
-        isPrismatic || hasSpecialHalo || studioItem?.effectConfig?.effectDirection === "outward"
+        hasAnyFrame || studioItem?.effectConfig?.effectDirection === "outward"
           ? "overflow-visible studio-fx-outward"
           : "overflow-hidden",
         studioItem
