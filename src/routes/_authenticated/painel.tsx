@@ -66,6 +66,7 @@ import {
 } from "@/lib/roblox.functions";
 import { useAction } from "@/hooks/use-action";
 import { useToggleAttendance } from "@/hooks/use-attendance";
+import { useCdpDiscordWebhook } from "@/hooks/use-cdp-discord-webhook";
 import {
   BrandMark,
   DISCORD_INVITE_URL,
@@ -195,12 +196,22 @@ function PainelPage() {
   const { data: trainings } = useSuspenseQuery(trainingsQuery);
   const toggle = useToggleAttendance(me.id);
   const [mountNow] = useState(() => new Date());
+  const [cdpNow, setCdpNow] = useState<Date>(() => new Date());
   const [confettiKey, setConfettiKey] = useState(0);
+
+  useCdpDiscordWebhook({
+    userId: me.id,
+    discordId: me.profile.discord_username,
+    rank: me.profile.rank,
+    rankSince: me.profile.rank_since,
+    cdpCleared: me.profile.cdp_cleared,
+    onReachedZero: () => setCdpNow(new Date()),
+  });
 
   const cdp = cdpProgress(
     me.profile.rank,
     new Date(me.profile.rank_since),
-    mountNow,
+    cdpNow,
     me.profile.cdp_cleared,
   );
   const upcoming = trainings.slice(0, 8);

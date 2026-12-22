@@ -1,12 +1,54 @@
 // Vinculação simples do Discord: o militar informa o @ e confirma com um código EB-0000.
 // Sincroniza o cargo exibido do Discord automaticamente com a patente no grupo Roblox 739314350.
 
-import { normalizeRankName } from "./ranks";
+import { RANKS, normalizeRankName } from "./ranks";
+
+const DAY_MS = 86_400_000;
 
 /** Tira o "@" e deixa minúsculo; null quando não é um usuário do Discord válido. */
 export function normalizeDiscord(text: string): string | null {
   const clean = text.trim().replace(/^@+/, "").toLowerCase();
   return /^[a-z0-9._]{2,32}$/.test(clean) ? clean : null;
+}
+
+/** Valida um ID numérico (snowflake) ou identificador de Discord sem espaços ou quebras de linha. */
+export function isValidDiscordId(text: string): boolean {
+  const clean = text.trim();
+  if (!clean || clean.length > 64) return false;
+  return /^\d{17,20}$/.test(clean) || /^[a-zA-Z0-9._]{2,32}$/.test(clean);
+}
+
+/** Chave única para evitar reenvio duplicado do webhook no mesmo ciclo de CDP. */
+export function buildCdpWebhookKey(params: {
+  userId: string;
+  rank: string;
+  rankSince: string;
+  cdpCleared: boolean;
+  discordId: string;
+}): string {
+  const cycle = params.cdpCleared ? "cleared" : "timer";
+  return `${params.userId}:${normalizeRankName(params.rank)}:${params.rankSince}:${cycle}:${params.discordId.trim()}`;
+}
+
+/**
+ * Tempo restante (em ms) para o timer de CDP chegar a zero.
+ * Retorna `null` quando a patente não possui próximo nível com CDP.
+ */
+export function getCdpRemainingMs(
+  rank: string,
+  since: Date,
+  now: Date,
+  cleared = false,
+): number | null {
+  const norm = normalizeRankName(rank);
+  const index = RANKS.findIndex((r) => r.name === norm);
+  const current = RANKS[index];
+  const next = RANKS[index + 1];
+  if (!current || !next || current.cdpDays === 0 || next.staff) return null;
+  if (cleared) return 0;
+  const total = current.cdpDays * DAY_MS;
+  const elapsed = Math.max(0, now.getTime() - since.getTime());
+  return Math.max(0, total - elapsed);
 }
 
 export function newDiscordCode() {
