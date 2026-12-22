@@ -39,6 +39,7 @@ import {
 import { ensureEventRewardsRegistered } from "@/lib/map-events";
 import { getAllStudioItems } from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
+import { useProfileDiscordWebhook } from "@/hooks/use-profile-discord-webhook";
 import { PageHeader } from "@/components/brand";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
 import { MemberAvatar, NickDisplay, TagBadge } from "@/components/member-avatar";
@@ -174,12 +175,30 @@ function InventarioPage() {
     },
   );
 
+  const notifyDiscordProfile = useProfileDiscordWebhook();
+
   const selectActiveSlot = useAction(
-    (slotNum: number) =>
-      rpcCall("select_active_slot", { _slot: slotNum }, "Não foi possível trocar o slot ativo."),
+    async (slotNum: number) => {
+      await rpcCall(
+        "select_active_slot",
+        { _slot: slotNum },
+        "Não foi possível trocar o slot ativo.",
+      );
+      return slotNum;
+    },
     {
       refresh: ["me", "members"],
-      success: (slotNum) => `🎖️ Slot ${String(slotNum)} ativado no seu perfil!`,
+      success: (slotNum) => {
+        const chosen = slots.find((s) => s.slot === slotNum);
+        if (chosen) {
+          notifyDiscordProfile({
+            discordId: me.profile.discord_username,
+            rank: chosen.rank,
+            division: chosen.division,
+          });
+        }
+        return `🎖️ Slot ${String(slotNum)} ativado no seu perfil!`;
+      },
     },
   );
 

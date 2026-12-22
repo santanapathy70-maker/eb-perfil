@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Suspense, lazy, useEffect, useState, type FormEvent } from "react";
 import {
   Coins,
@@ -54,6 +54,7 @@ import {
 } from "@/lib/eb-autonomous-engine";
 import { pushLiveNotification } from "@/lib/notifications";
 import { useAction } from "@/hooks/use-action";
+import { useProfileDiscordWebhook } from "@/hooks/use-profile-discord-webhook";
 import { PageHeader } from "@/components/brand";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { DivisionBadge, StudioRankChip } from "@/components/division-badge";
@@ -1167,14 +1168,17 @@ const REWARD_TYPE_LABEL: Record<string, string> = {
 };
 
 function EventShop({ me, shop }: { me: Me; shop: Shop }) {
+  const queryClient = useQueryClient();
+  const notifyDiscordProfile = useProfileDiscordWebhook();
   const buyEvent = useAction(
     async (id: string) => {
+      const purchasedItem = shop.eventItems.find((it) => it.id === id);
       await rpcCall("buy_event_item", { _id: id }, "Não foi possível comprar este item.");
-      return id;
+      return { id, item: purchasedItem };
     },
     {
       refresh: ["me", "shop", "promotions", "admin"],
-      success: (id) => {
+      success: ({ id, item }) => {
         try {
           triggerInstantStoreDelivery({
             buyerNick: me.profile.nick,
@@ -1183,6 +1187,19 @@ function EventShop({ me, shop }: { me: Me; shop: Shop }) {
           });
         } catch {
           // Silencioso
+        }
+        if (item && (item.rewardType === "division" || item.rewardType === "rank")) {
+          void queryClient
+            .fetchQuery(meQuery)
+            .then((freshMe) => {
+              notifyDiscordProfile({
+                discordId: freshMe.profile.discord_username,
+                rank: item.rewardType === "rank" ? item.rewardValue : freshMe.profile.rank,
+                division:
+                  item.rewardType === "division" ? item.rewardValue : freshMe.profile.division,
+              });
+            })
+            .catch(() => {});
         }
         return "🎪 Item de Evento adquirido e entregue instantaneamente!";
       },

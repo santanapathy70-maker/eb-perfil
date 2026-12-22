@@ -1,4 +1,8 @@
-import { isValidDiscordId } from "./discord";
+import {
+  buildRankAndDivisionWebhookMessages,
+  extractRawDiscordId,
+  isValidDiscordId,
+} from "./discord";
 
 const ALLOWED_DISCORD_WEBHOOK_HOSTS = new Set([
   "discord.com",
@@ -145,4 +149,130 @@ export async function sendCdpZeroDiscordWebhook(params: {
     clearTimeout(timeout);
     inFlightCdpWebhooks.delete(params.dedupeKey);
   }
+}
+
+export type RankDivisionWebhookResult = {
+  sent: boolean;
+  configured: boolean;
+  sentCount: number;
+  totalMessages: number;
+  statuses: number[];
+  error?: string;
+};
+
+/**
+ * Envia automaticamente um POST para o Webhook do Discord com:
+ * 1) `{ content: "<@ID_DO_DISCORD> NOME_EXATO_DA_PATENTE" }`
+ * 2) Se o militar também tiver divisão, envia imediatamente um segundo POST com:
+ *    `{ content: "<@ID_DO_DISCORD> NOME_EXATO_DA_DIVISAO" }`
+ */
+export async function sendRankAndDivisionDiscordWebhooks(params: {
+  discordId: string;
+  rank: string;
+  division?: string | null | undefined;
+  webhookUrl?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<RankDivisionWebhookResult> {
+  const rawId = extractRawDiscordId(params.discordId);
+  const messages = buildRankAndDivisionWebhookMessages({
+    discordId: params.discordId,
+    rank: params.rank,
+    division: params.division ?? null,
+  });
+
+  if (!rawId || messages.length === 0) {
+    return {
+      sent: false,
+      configured: true,
+      sentCount: 0,
+      totalMessages: 0,
+      statuses: [],
+      error: "ID do Discord ou patente inválidos.",
+    };
+  }
+
+  const targetUrl = (params.webhookUrl ?? process.env["DISCORD_CDP_WEBHOOK_URL"] ?? "").trim();
+  if (!targetUrl) {
+    return {
+      sent: false,
+      configured: false,
+      sentCount: 0,
+      totalMessages: messages.length,
+      statuses: [],
+      error: "DISCORD_CDP_WEBHOOK_URL não configurada no servidor.",
+    };
+  }
+
+  if (!isValidDiscordWebhookUrl(targetUrl)) {
+    return {
+      sent: false,
+      configured: false,
+      sentCount: 0,
+      totalMessages: messages.length,
+      statuses: [],
+      error:
+        "Configure uma URL completa de Webhook do Discord (https://discord.com/api/webhooks/...) em DISCORD_CDP_WEBHOOK_URL.",
+    };
+  }
+
+  const fetcher = params.fetchImpl ?? fetch;
+  const allowedMentions = /^\d{17,20}$/.test(rawId)
+    ? { parse: [] as string[], users: [rawId] }
+    : { parse: [] as string[] };
+
+  const statuses: number[] = [];
+  let sentCount = 0;
+
+  for (const content of messages) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
+    try {
+      const response = await fetcher(targetUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          content,
+          allowed_mentions: allowedMentions,
+        }),
+        redirect: "error",
+        signal: controller.signal,
+      });
+      statuses.push(response.status);
+      if (!response.ok) {
+        return {
+          sent: false,
+          configured: true,
+          sentCount,
+          totalMessages: messages.length,
+          statuses,
+          error: `Discord respondeu com status ${response.status}.`,
+        };
+      }
+      sentCount += 1;
+    } catch (err) {
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      return {
+        sent: false,
+        configured: true,
+        sentCount,
+        totalMessages: messages.length,
+        statuses,
+        error: isAbort
+          ? "Tempo limite excedido ao chamar o webhook do Discord."
+          : "Falha ao enviar notificação para o webhook do Discord.",
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  return {
+    sent: sentCount === messages.length,
+    configured: true,
+    sentCount,
+    totalMessages: messages.length,
+    statuses,
+  };
 }

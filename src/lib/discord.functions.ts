@@ -1,7 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { buildCdpWebhookKey, getCdpRemainingMs, isValidDiscordId } from "./discord";
-import { sendCdpZeroDiscordWebhook } from "./discord.server";
+import {
+  buildCdpWebhookKey,
+  extractRawDiscordId,
+  getCdpRemainingMs,
+  isValidDiscordId,
+} from "./discord";
+import { sendCdpZeroDiscordWebhook, sendRankAndDivisionDiscordWebhooks } from "./discord.server";
 
 const NotifyCdpZeroInputSchema = z.object({
   userId: z.string().trim().min(1).max(120),
@@ -49,5 +54,31 @@ export const notifyCdpZeroDiscord = createServerFn({ method: "POST" })
     return sendCdpZeroDiscordWebhook({
       discordId: data.discordId,
       dedupeKey,
+    });
+  });
+
+const NotifyRankAndDivisionInputSchema = z.object({
+  discordId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .refine((value) => extractRawDiscordId(value) !== null, "ID do Discord inválido."),
+  rank: z.string().trim().min(1).max(120),
+  division: z.string().trim().max(120).nullable().optional(),
+});
+
+/**
+ * Sempre que um militar salvar o perfil, entrar em uma divisão ou mudar de patente:
+ * 1) POST com `content: "<@ID_DO_DISCORD> NOME_EXATO_DA_PATENTE"`
+ * 2) Se também tiver divisão, 2º POST com `content: "<@ID_DO_DISCORD> NOME_EXATO_DA_DIVISAO"`
+ */
+export const notifyRankAndDivisionDiscord = createServerFn({ method: "POST" })
+  .inputValidator((input) => NotifyRankAndDivisionInputSchema.parse(input))
+  .handler(async ({ data }) => {
+    return sendRankAndDivisionDiscordWebhooks({
+      discordId: data.discordId,
+      rank: data.rank,
+      division: data.division ?? null,
     });
   });

@@ -59,6 +59,7 @@ import {
 import { ensureEventRewardsRegistered } from "@/lib/map-events";
 import { getAllStudioItems } from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
+import { useProfileDiscordWebhook } from "@/hooks/use-profile-discord-webhook";
 import {
   CreatorVerifiedBadge,
   DiscordBadge,
@@ -153,12 +154,30 @@ function PerfilPage() {
 
   const [editingSlot, setEditingSlot] = useState<RankSlot | null>(null);
 
+  const notifyDiscordProfile = useProfileDiscordWebhook();
+
   const selectSlot = useAction(
-    (slotNumber: number) =>
-      rpcCall("select_active_slot", { _slot: slotNumber }, "Não foi possível trocar o slot ativo."),
+    async (slotNumber: number) => {
+      await rpcCall(
+        "select_active_slot",
+        { _slot: slotNumber },
+        "Não foi possível trocar o slot ativo.",
+      );
+      return slotNumber;
+    },
     {
       refresh: ["me", "members"],
-      success: () => "🎖️ Slot ativado! Patente, divisão, banner e tag atualizados.",
+      success: (slotNumber) => {
+        const chosen = slots.find((s) => s.slot === slotNumber);
+        if (chosen) {
+          notifyDiscordProfile({
+            discordId: me.profile.discord_username,
+            rank: chosen.rank,
+            division: chosen.division,
+          });
+        }
+        return "🎖️ Slot ativado! Patente, divisão, banner e tag atualizados.";
+      },
     },
   );
 
@@ -404,9 +423,16 @@ function PerfilPage() {
           </div>
         </div>
 
-        <WarNameForm current={me.profile.war_name} />
+        <WarNameForm
+          current={me.profile.war_name}
+          discordId={me.profile.discord_username}
+          rank={me.profile.rank}
+          division={me.profile.division}
+        />
         <DiscordForm
           current={me.profile.discord_username}
+          rank={me.profile.rank}
+          division={me.profile.division}
           syncedRole={syncedDiscordRole(me.profile.rank, me.profile.group_role)}
         />
 
@@ -556,6 +582,7 @@ function PerfilPage() {
 
       <CustomizeSlotDialog
         slot={editingSlot}
+        discordId={me.profile.discord_username}
         extraData={me.profile.extra_data}
         previewNick={me.profile.war_name ?? me.profile.nick}
         onClose={() => setEditingSlot(null)}
@@ -671,6 +698,7 @@ function PerfilPage() {
 
 function CustomizeSlotDialog({
   slot,
+  discordId,
   extraData,
   previewNick,
   onClose,
@@ -680,6 +708,7 @@ function CustomizeSlotDialog({
   availableSpecialDivisions,
 }: {
   slot: RankSlot | null;
+  discordId: string | null;
   extraData: unknown;
   previewNick: string;
   onClose: () => void;
@@ -710,9 +739,11 @@ function CustomizeSlotDialog({
     setSyncedId(null);
   }
 
+  const notifyDiscordProfile = useProfileDiscordWebhook();
+
   const save = useAction(
-    () =>
-      rpcCall(
+    async () => {
+      await rpcCall(
         "customize_slot",
         {
           _slot: slot?.slot ?? 1,
@@ -723,10 +754,27 @@ function CustomizeSlotDialog({
           _special_division: specialDivisionItem || null,
         },
         "Não foi possível personalizar este slot.",
-      ),
+      );
+      return {
+        rank: slot?.rank ?? "",
+        division:
+          availableSpecialDivisions.find((d) => d.specialItemId === specialDivisionItem)?.code ??
+          slot?.division ??
+          null,
+      };
+    },
     {
       refresh: ["me", "members"],
-      success: () => `✨ Personalização do Slot ${slot?.slot ?? 1} salva!`,
+      success: (res) => {
+        if (res.rank) {
+          notifyDiscordProfile({
+            discordId,
+            rank: res.rank,
+            division: res.division,
+          });
+        }
+        return `✨ Personalização do Slot ${slot?.slot ?? 1} salva!`;
+      },
     },
   );
 
@@ -857,14 +905,31 @@ function CustomizeSlotDialog({
   );
 }
 
-function WarNameForm({ current }: { current: string | null }) {
+function WarNameForm({
+  current,
+  discordId,
+  rank,
+  division,
+}: {
+  current: string | null;
+  discordId: string | null;
+  rank: string;
+  division: string | null;
+}) {
+  const notifyDiscordProfile = useProfileDiscordWebhook();
   const [name, setName] = useState(current ?? "");
   const save = useAction(
     async () => {
       const { error } = await supabase.rpc("set_war_name", { _name: name });
       if (error) throw actionError(error, "Não foi possível salvar o nome de exibição.");
     },
-    { refresh: ["me"], success: () => "Nome de exibição salvo" },
+    {
+      refresh: ["me"],
+      success: () => {
+        notifyDiscordProfile({ discordId, rank, division });
+        return "Nome de exibição salvo";
+      },
+    },
   );
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -894,7 +959,18 @@ function WarNameForm({ current }: { current: string | null }) {
   );
 }
 
-function DiscordForm({ current, syncedRole }: { current: string | null; syncedRole: string }) {
+function DiscordForm({
+  current,
+  rank,
+  division,
+  syncedRole,
+}: {
+  current: string | null;
+  rank: string;
+  division: string | null;
+  syncedRole: string;
+}) {
+  const notifyDiscordProfile = useProfileDiscordWebhook();
   const [username, setUsername] = useState("");
   const [code, setCode] = useState<string | null>(null);
   const clean = normalizeDiscord(username);
@@ -906,8 +982,17 @@ function DiscordForm({ current, syncedRole }: { current: string | null; syncedRo
         _code: code ?? "",
       });
       if (error) throw actionError(error, "Não foi possível vincular o Discord.");
+      return clean ?? "";
     },
-    { refresh: ["me", "members"], success: () => "Discord vinculado e cargo sincronizado!" },
+    {
+      refresh: ["me", "members"],
+      success: (linkedId) => {
+        if (linkedId) {
+          notifyDiscordProfile({ discordId: linkedId, rank, division });
+        }
+        return "Discord vinculado e cargo sincronizado!";
+      },
+    },
   );
   const unlink = useAction(
     async () => {

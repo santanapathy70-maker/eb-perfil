@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildCdpWebhookKey,
+  buildRankAndDivisionWebhookMessages,
+  extractRawDiscordId,
+  formatDiscordMention,
   getCdpRemainingMs,
   isValidDiscordId,
   matchesMember,
@@ -12,6 +15,7 @@ import {
   isValidDiscordWebhookUrl,
   resetCdpWebhookDedupeCache,
   sendCdpZeroDiscordWebhook,
+  sendRankAndDivisionDiscordWebhooks,
 } from "@/lib/discord.server";
 
 const member = {
@@ -149,6 +153,112 @@ describe("webhook do Discord quando o CDP zera", () => {
     });
     expect(bareHost.sent).toBe(false);
     expect(bareHost.configured).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("webhook do Discord para perfil, patente e divisão", () => {
+  it("normalizes Discord IDs into a single <@ID> mention without double-wrapping", () => {
+    expect(extractRawDiscordId("123456789012345678")).toBe("123456789012345678");
+    expect(extractRawDiscordId("<@123456789012345678>")).toBe("123456789012345678");
+    expect(extractRawDiscordId("<@!123456789012345678>")).toBe("123456789012345678");
+    expect(formatDiscordMention("<@123456789012345678>")).toBe("<@123456789012345678>");
+    expect(formatDiscordMention("@123456789012345678")).toBe("<@123456789012345678>");
+    expect(formatDiscordMention("invalido com espaco")).toBeNull();
+  });
+
+  it("builds 1 message for rank only and 2 messages when division is present", () => {
+    expect(
+      buildRankAndDivisionWebhookMessages({
+        discordId: "123456789012345678",
+        rank: "Cabo",
+        division: null,
+      }),
+    ).toEqual(["<@123456789012345678> Cabo"]);
+
+    expect(
+      buildRankAndDivisionWebhookMessages({
+        discordId: "123456789012345678",
+        rank: "Cabo",
+        division: "Sem divisão",
+      }),
+    ).toEqual(["<@123456789012345678> Cabo"]);
+
+    expect(
+      buildRankAndDivisionWebhookMessages({
+        discordId: "<@123456789012345678>",
+        rank: "Cabo\nExtra",
+        division: "Infantaria",
+      }),
+    ).toEqual(["<@123456789012345678> Cabo Extra", "<@123456789012345678> Infantaria"]);
+  });
+
+  it("sends 1 POST for rank only and 2 sequential POSTs when member also has a division", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(null, { status: 204 }));
+    const webhookUrl = "https://discord.com/api/webhooks/987654321/test_token";
+
+    const single = await sendRankAndDivisionDiscordWebhooks({
+      discordId: "123456789012345678",
+      rank: "Soldado",
+      division: null,
+      webhookUrl,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    expect(single).toEqual({
+      sent: true,
+      configured: true,
+      sentCount: 1,
+      totalMessages: 1,
+      statuses: [204],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, firstInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(firstInit.body))).toEqual({
+      content: "<@123456789012345678> Soldado",
+      allowed_mentions: { parse: [], users: ["123456789012345678"] },
+    });
+
+    fetchMock.mockClear();
+
+    const both = await sendRankAndDivisionDiscordWebhooks({
+      discordId: "123456789012345678",
+      rank: "Cabo",
+      division: "Infantaria",
+      webhookUrl,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    expect(both).toEqual({
+      sent: true,
+      configured: true,
+      sentCount: 2,
+      totalMessages: 2,
+      statuses: [204, 204],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, rankInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [, divInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(rankInit.body))).toEqual({
+      content: "<@123456789012345678> Cabo",
+      allowed_mentions: { parse: [], users: ["123456789012345678"] },
+    });
+    expect(JSON.parse(String(divInit.body))).toEqual({
+      content: "<@123456789012345678> Infantaria",
+      allowed_mentions: { parse: [], users: ["123456789012345678"] },
+    });
+  });
+
+  it("blocks invalid bare https://discord.com webhook URLs without fetching", async () => {
+    const fetchMock = vi.fn();
+    const res = await sendRankAndDivisionDiscordWebhooks({
+      discordId: "123456789012345678",
+      rank: "Cabo",
+      division: "Infantaria",
+      webhookUrl: "https://discord.com",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    expect(res.sent).toBe(false);
+    expect(res.configured).toBe(false);
+    expect(res.sentCount).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

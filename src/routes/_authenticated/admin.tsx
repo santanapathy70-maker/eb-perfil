@@ -46,6 +46,10 @@ import {
 import { DEFAULT_LIST_PAGE_SIZE, useDebouncedValue } from "@/lib/performance";
 import { useAction } from "@/hooks/use-action";
 import {
+  fetchMemberDiscordTarget,
+  useProfileDiscordWebhook,
+} from "@/hooks/use-profile-discord-webhook";
+import {
   clampProposalCoins,
   clampProposalDiscountPct,
   createTeamProposal,
@@ -252,18 +256,39 @@ function Bank({ data }: { data: AdminData }) {
   const [note, setNote] = useState("");
   const [ledgerLimit, setLedgerLimit] = useState(DEFAULT_LIST_PAGE_SIZE);
 
+  const notifyDiscordProfile = useProfileDiscordWebhook();
+
   const decide = useAction(
     async ({ id, approve }: { id: string; approve: boolean }) => {
+      const targetOrder = data.orders.find((o) => o.id === id);
       const { error } = approve
         ? await supabase.rpc("approve_pix_order", { _order: id })
         : await supabase.rpc("reject_pix_order", { _order: id });
       if (error) throw actionError(error, "Não foi possível atualizar o pedido.");
-      return approve;
+      return {
+        approve,
+        buyerNick: targetOrder?.buyer?.nick ?? null,
+        division: targetOrder?.division ?? null,
+      };
     },
     {
-      refresh: ["admin", "promotions", "me"],
-      success: (approved) =>
-        approved ? "Pedido aprovado: valor somado e item entregue" : "Pedido recusado",
+      refresh: ["admin", "promotions", "me", "members"],
+      success: (res) => {
+        if (res.approve && res.buyerNick) {
+          void fetchMemberDiscordTarget(res.buyerNick)
+            .then((target) => {
+              if (target?.discord_username) {
+                notifyDiscordProfile({
+                  discordId: target.discord_username,
+                  rank: target.rank,
+                  division: res.division ?? target.division,
+                });
+              }
+            })
+            .catch(() => {});
+        }
+        return res.approve ? "Pedido aprovado: valor somado e item entregue" : "Pedido recusado";
+      },
     },
   );
   const withdraw = useAction(

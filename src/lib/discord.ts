@@ -18,6 +18,48 @@ export function isValidDiscordId(text: string): boolean {
   return /^\d{17,20}$/.test(clean) || /^[a-zA-Z0-9._]{2,32}$/.test(clean);
 }
 
+/** Remove `<@>`, `<@!>`, `>` e `@` iniciais para obter o ID bruto válido (evita `<@<@...>>`). */
+export function extractRawDiscordId(text: string): string | null {
+  const clean = text.trim().replace(/^<@!?/, "").replace(/>$/, "").replace(/^@+/, "").trim();
+  return isValidDiscordId(clean) ? clean : null;
+}
+
+/** Garante o formato `<@ID_DO_DISCORD>` sem duplicar os delimitadores. */
+export function formatDiscordMention(text: string): string | null {
+  const raw = extractRawDiscordId(text);
+  return raw ? `<@${raw}>` : null;
+}
+
+function sanitizeSingleLine(text: string | null | undefined, maxLen = 120): string {
+  return (text ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+/**
+ * Monta as mensagens de webhook para perfil/patente/divisão:
+ * 1) `<@ID_DO_DISCORD> NOME_EXATO_DA_PATENTE`
+ * 2) (se houver divisão) `<@ID_DO_DISCORD> NOME_EXATO_DA_DIVISAO`
+ */
+export function buildRankAndDivisionWebhookMessages(params: {
+  discordId: string;
+  rank: string;
+  division?: string | null;
+}): string[] {
+  const mention = formatDiscordMention(params.discordId);
+  if (!mention) return [];
+  const cleanRank = sanitizeSingleLine(params.rank);
+  const cleanDivision = sanitizeSingleLine(params.division);
+  const messages: string[] = [];
+  if (cleanRank) messages.push(`${mention} ${cleanRank}`);
+  if (cleanDivision && cleanDivision.toLowerCase() !== "sem divisão") {
+    messages.push(`${mention} ${cleanDivision}`);
+  }
+  return messages;
+}
+
 /** Chave única para evitar reenvio duplicado do webhook no mesmo ciclo de CDP. */
 export function buildCdpWebhookKey(params: {
   userId: string;

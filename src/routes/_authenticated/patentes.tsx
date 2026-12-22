@@ -6,6 +6,10 @@ import { z } from "zod";
 
 import { supabase } from "@/integrations/supabase/client";
 import { meQuery, promotionsQuery, rpcCall } from "@/lib/queries";
+import {
+  fetchMemberDiscordTarget,
+  useProfileDiscordWebhook,
+} from "@/hooks/use-profile-discord-webhook";
 import { ALL_DIVISION_CODES, DIVISION_GROUPS, NO_DIVISION, divisionLabel } from "@/lib/divisions";
 import {
   ALL_RANK_NAMES,
@@ -127,6 +131,7 @@ function ActionForm({
   onPromoted: () => void;
 }) {
   const queryClient = useQueryClient();
+  const notifyDiscordProfile = useProfileDiscordWebhook();
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<ActionKind>("promotion");
   const [slot, setSlot] = useState(1);
@@ -181,7 +186,12 @@ function ActionForm({
         },
         "Não foi possível registrar a ação.",
       );
-      return { kind: action.kind, player_nick: action.nick };
+      return {
+        kind: action.kind,
+        player_nick: action.nick,
+        new_rank: action.kind === "promotion" ? action.rank : null,
+        new_division: action.kind === "division" ? action.division || null : null,
+      };
     },
     onSuccess: async (row) => {
       await Promise.all([
@@ -190,6 +200,18 @@ function ActionForm({
         queryClient.invalidateQueries({ queryKey: ["members"] }),
         queryClient.invalidateQueries({ queryKey: ["admin"] }),
       ]);
+      try {
+        const target = await fetchMemberDiscordTarget(row.player_nick);
+        if (target?.discord_username) {
+          notifyDiscordProfile({
+            discordId: target.discord_username,
+            rank: row.new_rank ?? target.rank,
+            division: row.kind === "division" ? row.new_division : target.division,
+          });
+        }
+      } catch {
+        // Notificação Discord é assíncrona e não deve bloquear o registro.
+      }
       onPromoted();
       const what = row.kind === "division" ? "Mudança de divisão" : "Promoção";
       toast.success(`${what} de ${row.player_nick} (Slot ${slot}) registrada!`);
