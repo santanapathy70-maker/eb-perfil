@@ -2,7 +2,7 @@ export const GROUP_NAME = "EB Emperor";
 export const GROUP_ID = "739314350";
 export const GROUP_URL = `https://www.roblox.com/groups/${GROUP_ID}`;
 export const GAME_MAP_URL = `https://www.roblox.com/games/start?placeId=739314350`;
-export const DISCORD_INVITE_URL = "https://discord.com/channels/@me";
+export const DISCORD_INVITE_URL = "https://discord.gg/zq82apwxQw";
 
 export function BrandMark({ className }: { className?: string }) {
   return (

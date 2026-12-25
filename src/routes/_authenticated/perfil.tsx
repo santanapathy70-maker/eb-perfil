@@ -60,6 +60,7 @@ import { ensureEventRewardsRegistered } from "@/lib/map-events";
 import { getAllStudioItems } from "@/lib/studio";
 import { useAction } from "@/hooks/use-action";
 import { useProfileDiscordWebhook } from "@/hooks/use-profile-discord-webhook";
+import { TempPassProfileBadge } from "@/components/discord-verification-gate";
 import {
   CreatorVerifiedBadge,
   DiscordBadge,
@@ -419,6 +420,7 @@ function PerfilPage() {
                   🏷️ {activeSlotObj.title}
                 </span>
               ) : null}
+              <TempPassProfileBadge userId={me.id} />
             </div>
           </div>
         </div>

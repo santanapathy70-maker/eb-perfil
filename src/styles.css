@@ -2602,6 +2602,77 @@
   contain-intrinsic-size: auto 96px;
 }
 
+/* Central de Lives: selo pulsante, banner de presente e explosão leve de emoji */
+@keyframes eb-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes eb-live-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes eb-gift-banner-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes eb-gift-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0) scale(0.7);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, -8px, 0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -92px, 0) scale(0.95);
+  }
+}
+
+.live-pulse-badge {
+  animation: eb-live-pulse 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.live-pulse-dot {
+  animation: eb-live-dot 1.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.gift-banner-slide {
+  animation: eb-gift-banner-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.live-gift-burst {
+  animation: eb-gift-float 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
 @layer base {
   * {
     border-color: var(--color-border);

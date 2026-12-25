@@ -27,6 +27,7 @@ import {
   MessageSquare,
   Palette,
   PanelLeft,
+  Radio,
   ShieldAlert,
   Store,
   Target,
@@ -46,9 +47,12 @@ import { customSystemsQuery, globalAnnouncementsQuery, meQuery } from "@/lib/que
 import { startEbAutonomousEngine, useAutonomousSnapshot } from "@/lib/eb-autonomous-engine";
 import { isDocumentVisible } from "@/lib/performance";
 import { actionError } from "@/lib/shop";
+import { tryRedeemLiveGiftCode, useLiveState } from "@/lib/live-hub";
 import { useAction } from "@/hooks/use-action";
 import { BrandMark } from "@/components/brand";
+import { DiscordVerificationGate } from "@/components/discord-verification-gate";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { LiveGiftBanner } from "@/components/live-gift-banner";
 import { CUSTOM_SYSTEM_ICONS } from "@/components/custom-system-view";
 import { CreatorVerifiedBadge, isCreatorIdentity } from "@/components/member-avatar";
 import { NotificationsBellButton } from "@/components/notifications-bell";
@@ -106,6 +110,7 @@ function AppLayoutShell() {
 
 const TABS = [
   { to: "/painel", label: "Painel", icon: LayoutDashboard },
+  { to: "/live", label: "Live ao Vivo", icon: Radio },
   { to: "/ranking", label: "Ranking", icon: Trophy },
   { to: "/missoes", label: "Missões", icon: Target },
   { to: "/operacoes", label: "Treinos & TAF", icon: Crosshair },
@@ -218,6 +223,10 @@ function SideShortcutLinks({
       <Link to="/painel" onClick={() => handleNav("/painel")} className={linkClass("/painel")}>
         <LayoutDashboard className="size-4 shrink-0 text-primary" />
         <span>Painel Geral</span>
+      </Link>
+      <Link to="/live" onClick={() => handleNav("/live")} className={linkClass("/live")}>
+        <Radio className="size-4 shrink-0 text-destructive" />
+        <span>Live ao Vivo</span>
       </Link>
       <Link to="/perfil" onClick={() => handleNav("/perfil")} className={linkClass("/perfil")}>
         <User className="size-4 shrink-0 text-primary" />
@@ -375,6 +384,7 @@ function AppLayout() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const currentPath = useRouterState({ select: (s) => s.location.pathname });
+  const liveState = useLiveState();
   const [activeTab, setActiveTab] = useState(currentPath);
 
   useEffect(() => {
@@ -462,6 +472,7 @@ function AppLayout() {
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-lg md:max-w-5xl lg:max-w-6xl">
+      <DiscordVerificationGate userId={me.id} nick={me.profile.nick} />
       <RouteTransitionBar />
       {maintenanceActive ? (
         <div
@@ -521,6 +532,19 @@ function AppLayout() {
           aria-label="Atalhos rápidos"
           className="flex flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] px-1 pr-6 whitespace-nowrap"
         >
+          <Link
+            to="/live"
+            onClick={() => setActiveTab("/live")}
+            className={
+              liveState.isLive
+                ? "live-pulse-badge inline-flex shrink-0 items-center gap-1 rounded-lg border border-destructive/70 bg-destructive px-2.5 py-1.5 text-xs font-bold text-destructive-foreground"
+                : activeTab === "/live"
+                  ? "inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/70 bg-primary/15 px-2.5 py-1.5 text-xs font-semibold text-primary"
+                  : "inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground"
+            }
+          >
+            <Radio className="size-3.5" /> {liveState.isLive ? "AO VIVO" : "Live"}
+          </Link>
           <Link
             to="/perfil"
             onClick={() => setActiveTab("/perfil")}
@@ -687,6 +711,8 @@ function AppLayout() {
         </aside>
 
         <div className="min-w-0">
+          {/* Banner animado de NOVO PRESENTE RECEBIDO! */}
+          <LiveGiftBanner />
           {/* Anúncio Global enviado por Zio Company / Sub-Creator / Creator */}
           {activeAnnouncement ? (
             <div
@@ -757,7 +783,7 @@ function AppLayout() {
         </div>
       </div>
 
-      <QuickCodeModal open={quickCodeOpen} onOpenChange={setQuickCodeOpen} />
+      <QuickCodeModal open={quickCodeOpen} onOpenChange={setQuickCodeOpen} userId={me.id} />
 
       <nav
         aria-label="Navegação principal"
@@ -815,24 +841,34 @@ function AppLayout() {
 function QuickCodeModal({
   open,
   onOpenChange,
+  userId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  userId: string;
 }) {
   const [code, setCode] = useState("");
   const redeem = useAction(
     async () => {
       if (code.trim().length < 3) throw new Error("Digite o código promocional.");
+      const liveReward = await tryRedeemLiveGiftCode(code, userId);
+      if (liveReward) {
+        return { kind: "live_gift" as const, liveReward };
+      }
       const { data, error } = await supabase.rpc("redeem_code", { _code: code });
       if (error) throw actionError(error, "Não foi possível resgatar o código.");
-      return redeemResult.parse(data);
+      return { kind: "promo" as const, promo: redeemResult.parse(data) };
     },
     {
       refresh: ["me", "admin"],
-      success: (reward) =>
-        reward.kind === "coins"
-          ? `Código resgatado: +${formatCompactCoins(reward.coins)} Emperor Coins!`
-          : "Código resgatado: seu CDP foi zerado!",
+      success: (res) => {
+        if (res.kind === "live_gift") {
+          return `${res.liveReward.giftEmoji} Código ${res.liveReward.code} resgatado! +${formatCompactCoins(res.liveReward.coins)} coins e itens entregues!`;
+        }
+        return res.promo.kind === "coins"
+          ? `Código resgatado: +${formatCompactCoins(res.promo.coins)} Emperor Coins!`
+          : "Código resgatado: seu CDP foi zerado!";
+      },
     },
   );
 

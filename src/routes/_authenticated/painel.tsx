@@ -64,9 +64,11 @@ import {
   getAdminShortcutStatus,
   verifyAdminShortcut,
 } from "@/lib/roblox.functions";
+import { tryRedeemLiveGiftCode } from "@/lib/live-hub";
 import { useAction } from "@/hooks/use-action";
 import { useToggleAttendance } from "@/hooks/use-attendance";
 import { useCdpDiscordWebhook } from "@/hooks/use-cdp-discord-webhook";
+import { LiveNowBadge } from "@/components/live-gift-banner";
 import {
   BrandMark,
   DISCORD_INVITE_URL,
@@ -336,7 +338,12 @@ function PainelPage() {
       <ConfettiBurst key={confettiKey} active={confettiKey > 0} />
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-        <PageHeader title="Painel" />
+        <div className="min-w-0">
+          <div className="mb-2 empty:hidden">
+            <LiveNowBadge />
+          </div>
+          <PageHeader title="Painel" />
+        </div>
         <div className="flex items-center gap-2">
           <Link
             to="/loja"
@@ -642,7 +649,7 @@ function PainelPage() {
           <Ticket /> Resgatar Código Promocional
         </Button>
       </section>
-      <RedeemCodeDialog open={codeOpen} onOpenChange={setCodeOpen} />
+      <RedeemCodeDialog open={codeOpen} onOpenChange={setCodeOpen} userId={me.id} />
 
       {/* Botões de Acesso Rápido */}
       <section aria-label="Acesso rápido" className="mt-4">
@@ -815,24 +822,34 @@ const redeemResult = z.object({ kind: z.enum(["coins", "cdp"]), coins: z.number(
 function RedeemCodeDialog({
   open,
   onOpenChange,
+  userId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  userId: string;
 }) {
   const [code, setCode] = useState("");
   const redeem = useAction(
     async () => {
       if (code.trim().length < 3) throw new Error("Digite o código.");
+      const liveReward = await tryRedeemLiveGiftCode(code, userId);
+      if (liveReward) {
+        return { kind: "live_gift" as const, liveReward };
+      }
       const { data, error } = await supabase.rpc("redeem_code", { _code: code });
       if (error) throw actionError(error, "Não foi possível resgatar o código.");
-      return redeemResult.parse(data);
+      return { kind: "promo" as const, promo: redeemResult.parse(data) };
     },
     {
       refresh: ["me"],
-      success: (reward) =>
-        reward.kind === "coins"
-          ? `Código resgatado: +${formatCompactCoins(reward.coins)} Emperor Coins!`
-          : "Código resgatado: seu CDP foi zerado!",
+      success: (res) => {
+        if (res.kind === "live_gift") {
+          return `${res.liveReward.giftEmoji} Código ${res.liveReward.code} resgatado! +${formatCompactCoins(res.liveReward.coins)} coins e itens entregues!`;
+        }
+        return res.promo.kind === "coins"
+          ? `Código resgatado: +${formatCompactCoins(res.promo.coins)} Emperor Coins!`
+          : "Código resgatado: seu CDP foi zerado!";
+      },
     },
   );
 

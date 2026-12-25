@@ -26,6 +26,12 @@ const LazyMechanicPanelSection = lazy(() =>
   })),
 );
 
+const LazyCreatorLiveAdminPanel = lazy(() =>
+  import("@/components/creator-live-admin").then((m) => ({
+    default: m.CreatorLiveAdminPanel,
+  })),
+);
+
 import { supabase } from "@/integrations/supabase/client";
 import { askAdminAi } from "@/lib/ai.functions";
 import type { AdminAttachment } from "@/lib/ai.server";
@@ -164,6 +170,7 @@ function AdminPage() {
               ) : null}
             </TabsTrigger>
             <TabsTrigger value="eventos">🎪 Eventos</TabsTrigger>
+            <TabsTrigger value="live">📺 Live</TabsTrigger>
             <TabsTrigger value="suporte" className="gap-1.5">
               🎫 Suporte
               {data.tickets.filter((t) => t.status !== "resolvido").length > 0 ? (
@@ -196,6 +203,14 @@ function AdminPage() {
 
           <TabsContent value="eventos" className="mt-4 space-y-4">
             {activeTab === "eventos" ? <EventShopManager me={me} data={data} /> : null}
+          </TabsContent>
+
+          <TabsContent value="live" className="mt-4 space-y-4">
+            {activeTab === "live" ? (
+              <Suspense fallback={<TabSkeleton />}>
+                <LazyCreatorLiveAdminPanel userId={me.id} nick={me.profile.nick} />
+              </Suspense>
+            ) : null}
           </TabsContent>
 
           <TabsContent value="suporte" className="mt-4 space-y-4">
